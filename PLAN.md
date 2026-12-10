@@ -172,3 +172,23 @@ Your last death returns as a crowned enemy.
 ## Deliberately not included
 Two-archetype capstones, the streak meter, act omens, event rooms, vows, vaults and mid-run resume.
 Revisit them after playing this package. The full scouting report is the workflow output from this session.
+
+---
+
+## Status (built)
+All four phases are implemented and committed: foundations, autopsy, deeds and natures, revenants.
+Headless sim: determinism OK and 0 invariant errors at Grave 0, 3 and 5, for every nature and with `REVENANT=1`.
+
+Changes from the plan, made after sim tuning:
+- Wisp: +15% spirit speed and husks fade 0.8 s sooner (the planned +30% won 23% of runs vs 14% for Drifter).
+- Deed changes, because the sim showed the planned versions were too easy or too hard:
+  - Massacre counts only your own kills.
+  - Last Gasp is under 0.25 s.
+  - Untouched needs an elite floor.
+  - Old Grudge means carrying one host through a whole floor (goal 2).
+  - Before the Toll fired in 79% of runs, so it was replaced by Puppeteer's Feast (8 enemy-on-enemy kills on one floor).
+- Sim win rate moved from about 11–12% to about 14–15% after the RNG-stream change. Draft, door and capstone distributions
+  are identical between old and new code, so this is most likely seed-set variance, though not fully ruled out.
+
+Not yet verified in a real browser: all new screens (prepare, autopsy, ossuary, codex deeds, sealed palettes),
+deed banners, the revenant halo and banner, and copy-to-clipboard.
