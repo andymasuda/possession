@@ -23,7 +23,7 @@
     if (s.act === 1) {
       const m = G.makeEntity(s, 'mother', W / 2, H / 2 - 150, 'enemy', { facing: Math.PI / 2 });
       m.keyholder = true; m.bossUnit = true; m.scripted = true;
-      m.maxHp = m.hp = 56;
+      m.maxHp = m.hp = 50;
       m.summonT = 2.5;
       m.phase = 1;
       m.ringNext = false;
