@@ -40,6 +40,7 @@
     parryInvuln: 0.5, // grace after a successful parry
     parryDamage: 1, // dealt back to a parried melee attacker
     parryStagger: 1.0, // attacker stunned this long (world seconds)
+    parryBossStagger: 1.0, // a boss, likewise (world seconds; what it chained next is lost)
     parryHitStop: 0.14, // real seconds of freeze on contact
     parrySlowmo: 0.35, // real seconds of slow world after, to make your move
     parryCharges: 0, // 0 = unlimited; N = successful parries per ejection

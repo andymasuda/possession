@@ -411,7 +411,11 @@
     s.slowmoT = Math.max(s.slowmoT, b.parrySlowmo);
     if (s.run && s.run.parry) { const P = s.run.parry; P.ok++; P.lead += lead; }
     ev(s, 'deflect', { x: p.x - dirx * p.r, y: p.y - diry * p.r, ang: Math.atan2(-diry, -dirx), id: p.id, n: s.parryChain, lead, host, blast: blastKnock > 0 });
-    if (blastKnock > 0) { p.kx += dirx * blastKnock * 0.8; p.ky += diry * blastKnock * 0.8; p.knockT = 0.2; return; }
+    if (blastKnock > 0) {
+      p.kx += dirx * blastKnock * 0.8; p.ky += diry * blastKnock * 0.8; p.knockT = 0.2;
+      if (src && src.alive && !src.isPlayer && src.def.boss) bossReel(s, src); // a boss's own blast: it reels all the same
+      return;
+    }
     if (!src || !src.alive || src.isPlayer || !B[src.body]) return;
     if (src.poise !== undefined) PZ.Bosses.parried(s, src); // a boss with poise: three parries break its guard
     const a = Math.atan2(src.y - p.y, src.x - p.x);
@@ -422,11 +426,18 @@
       src.stunT = stun;
       if (!src.def.unkillable) src.provokeT = (m.misdirect ? 6 : 3) + stun;
       if (m.misdirect) src.misdirected = true;
-    }
+    } else bossReel(s, src);
     if (!host && m.spite && !src.def.unkillable && !src.painMark) { src.painMark = true; ev(s, 'mark', { id: src.id, x: src.x, y: src.y }); }
     if (!src.def.heavy) { src.kx += Math.cos(a) * 340; src.ky += Math.sin(a) * 340; src.knockT = 0.22; }
     const dmg = host ? b.parryHostDamage : b.parryDamage;
     if (dmg > 0) damage(s, src, dmg, p, Math.cos(a), Math.sin(a), 0, { cause: 'a parry' });
+  }
+
+  // A boss reels from a parried blow too: the blow ends, and so does whatever it would have chained next
+  function bossReel(s, e) {
+    if (e.state !== 'move') { e.state = 'move'; e.st = 0; }
+    e.stunT = Math.max(e.stunT || 0, s.bal.parryBossStagger);
+    if (e.still) { e.grabT = 0; e.blink = null; }
   }
 
   // Readability cue: an attacker glints parryCueLead before its blow would land on you
@@ -725,6 +736,7 @@
             const kl = Math.sqrt(kx * kx + ky * ky);
             const gore = e.isPlayer && s.mods.gore;
             damage(s, t, a.dmg + (gore ? 1 : 0), e, kx / kl, ky / kl, a.knock * (gore ? 1.6 : 1), { atk: true, base: a.dmg });
+            if (e.state !== 'strike') return; // parried: the dash ends where it was caught (nothing chains off it)
             if (!a.pierce) stop = true;
           }
         }

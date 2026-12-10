@@ -91,6 +91,59 @@ function firstStrike(s, m, dist) {
   run(s, () => ({ wait: true }), () => s.t > 0.05, 100, evs);
   check('the Hollow\'s phases are phase turns too', evs.some((e) => e.type === 'bossphase' && e.phase === 2) && h.angry && h.stunT > 0);
 }
+// ---------------------------------------------------------------- a parried boss blow stuns it for a second
+// hold the player `dist` below the boss and parry its first blow just before it lands
+function parryFirstBlow(s, m, dist) {
+  const evs = [], seen = [];
+  let pressedAt = -1, stun = 0;
+  run(s, () => {
+    const p = s.player;
+    if (pressedAt < 0) { p.x = p.px = m.x; p.y = p.py = Math.min(s.arena.H - 30, m.y + dist); p.vx = p.vy = 0; } else stun = Math.max(stun, m.stunT || 0);
+    if (m.pattern && seen.indexOf(m.pattern) < 0) seen.push(m.pattern);
+    if (pressedAt < 0 && m.state !== 'move' && m.atk) {
+      let impact = m.state === 'windup' ? m.atk.windup * (m.wmul || 1) - m.st : 0;
+      if (m.atk.kind === 'dash') impact += Math.max(0, V.dist(p.x, p.y, m.x, m.y) - p.r - m.r) / (m.atk.dist / m.atk.strike);
+      if (impact <= 0.05) { pressedAt = s.t; return { parry: true, wait: true }; }
+    }
+    return { wait: true };
+  }, () => (pressedAt >= 0 && s.t > pressedAt + 1.2) || s.t > 10, 5000, evs);
+  return { evs, stun, seen, hurt: s.player.hp < s.player.maxHp };
+}
+const stunned = (r) => has(r.evs, 'deflect') && !r.hurt && r.stun >= 0.9 && r.stun <= 1.1;
+{
+  const s = bossFloor(4); const m = s.bossUnits[0];
+  const r = parryFirstBlow(s, m, 120);
+  check('parrying the Mother\'s blast stuns her for a second (its push still lands)', stunned(r) && r.seen[0] === 'blast', 'stun=' + r.stun.toFixed(2) + ' ' + r.seen);
+}
+{
+  const s = bossFloor(4); const m = s.bossUnits[0];
+  const r = parryFirstBlow(s, m, 230);
+  check('parrying the Mother\'s ring stuns her too', stunned(r) && r.seen[0] === 'ring', 'stun=' + r.stun.toFixed(2) + ' ' + r.seen);
+}
+{
+  const s = bossFloor(4); const m = s.bossUnits[0];
+  m.phase = 2; m.angry = true; m.summonT = 99; // no rats nipping at you
+  const r = parryFirstBlow(s, m, 330);
+  check('parrying her lurch stops it dead and stuns her', stunned(r) && r.seen[0] === 'lurch' && m.state !== 'strike', 'stun=' + r.stun.toFixed(2) + ' ' + r.seen);
+}
+{
+  const s = bossFloor(8); const wk = s.bossUnits[0];
+  s.bossUnits[1].wakeIn = 99;
+  const r = parryFirstBlow(s, wk, 200);
+  check('parrying the Waking\'s charge stuns it, and the reap it would chain is lost', stunned(r) && r.seen[0] === 'charge' && r.seen.indexOf('reap') < 0, 'stun=' + r.stun.toFixed(2) + ' ' + r.seen);
+}
+{
+  const s = bossFloor(12); const h = s.bossUnits[0];
+  const r = parryFirstBlow(s, h, 170);
+  check('parrying the Hollow\'s sweep stuns it (and cracks its guard)', stunned(r) && r.seen[0] === 'sweep' && h.poise === h.poiseMax - 1, 'stun=' + r.stun.toFixed(2) + ' poise=' + h.poise);
+}
+{
+  // its guard break still stuns longer than a single parry
+  const s = bossFloor(12); const h = s.bossUnits[0];
+  h.poise = 1;
+  const r = parryFirstBlow(s, h, 170);
+  check('  the parry that breaks its guard stuns it longer (1.8 s)', has(r.evs, 'guardbreak') && r.stun > 1.7, 'stun=' + r.stun.toFixed(2));
+}
 // ---------------------------------------------------------------- your allies carry the perks that fit them
 {
   const s = setup('caller');

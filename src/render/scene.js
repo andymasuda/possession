@@ -1432,11 +1432,12 @@
         }
         // Reeling from a parry: three ticks circling the head
         if (e.stunT > 0) {
-          const hy = y - e.r - 12;
+          const k = Math.max(1, e.r / 30); // wider over a big head (a reeling boss)
+          const hy = y - e.r - 12 * k;
           ctx.fillStyle = G(1);
           for (let i = 0; i < 3; i++) {
             const a = t * 6 + (i / 3) * TAU;
-            ctx.beginPath(); ctx.arc(x + Math.cos(a) * 9, hy + Math.sin(a) * 3, 1.8 * U, 0, TAU); ctx.fill();
+            ctx.beginPath(); ctx.arc(x + Math.cos(a) * 9 * k, hy + Math.sin(a) * 3 * k, 1.8 * U * Math.sqrt(k), 0, TAU); ctx.fill();
           }
         }
         // Provoke: a jagged spark over the head while it hunts its own
