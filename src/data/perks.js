@@ -54,8 +54,8 @@
     { id: 'riposte', name: 'Riposte', tag: 'form', kind: 'arc', rarity: 'rare', desc: 'Arc attacks catch enemy bolts and send them back.', apply: (m) => { m.riposte = true; } },
     { id: 'gore', name: 'Gore', tag: 'form', kind: 'dash', rarity: 'common', desc: 'Dashes deal +1 damage and fling enemies aside.', apply: (m) => { m.gore = true; } },
     { id: 'skewer', name: 'Skewer', tag: 'form', kind: 'dash', rarity: 'rare', desc: 'Your dashes pierce every enemy and travel 30% further.', apply: (m) => { m.skewer = true; } },
-    { id: 'volley', name: 'Volley', tag: 'form', kind: 'shot', rarity: 'rare', desc: 'Your shots fire three bolts in a fan.', apply: (m) => { m.volley = true; } },
-    { id: 'ricochet', name: 'Ricochet', tag: 'form', kind: 'shot', rarity: 'common', desc: 'Your bolts bounce off walls twice.', apply: (m) => { m.ricochet = true; } },
+    { id: 'volley', name: 'Volley', tag: 'form', kind: 'shot', rarity: 'rare', desc: 'Your shots fire three bolts in a fan, and bolts you parry or riposte split in three.', apply: (m) => { m.volley = true; } },
+    { id: 'ricochet', name: 'Ricochet', tag: 'form', kind: 'shot', rarity: 'common', desc: 'Every bolt you own bounces off walls twice: shots, parried bolts, shrapnel, echoes.', apply: (m) => { m.ricochet = true; } },
     { id: 'shrapnel', name: 'Shrapnel', tag: 'form', kind: 'blast', rarity: 'common', desc: 'Explosions you cause (a Bomber host, Haunt) fling 6 bolts.', apply: (m) => { m.shrapnel = true; } },
     { id: 'mercies', name: 'Small Mercies', tag: 'form', kind: 'small', rarity: 'common', desc: 'Hosts born with 2 HP or less deal +1 damage.', apply: (m) => { m.mercies = true; } },
     // ---- Economy / route ----

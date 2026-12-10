@@ -70,6 +70,7 @@
     eliteChanceByAct: [0, 0.0, 0.25, 0.45],
     extraElites: 0,
     eliteCost: 2, // elites consume extra budget: fewer, tougher enemies
+    formCall: 0.5, // each owned form perk makes bodies it fits this much likelier to spawn (max 2 counted per body)
     maxAttackersBase: 3, // simultaneous enemy wind-ups: base + act
     enemySleepRadius: 0, // enemies wake when player is hosted
 

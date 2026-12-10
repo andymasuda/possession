@@ -493,8 +493,23 @@
       id: s.nextId++, x, y, px: x, py: y, vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed,
       r, dmg, team, ownerId, life: 2.2, knock: knock || 60, alive: true, owner: null,
     };
+    if (team === 'player' && s.mods.ricochet) p.bounces = 2; // Ricochet: every bolt you own, from any body
     s.projs.push(p);
     return p;
+  }
+
+  // A bolt turned to your side (parried, riposted): it is yours now, so your shot forms apply to it
+  function claimBolt(s, pr, ownerId) {
+    pr.team = 'player'; pr.ownerId = ownerId; pr.atk = true;
+    if (s.mods.ricochet) pr.bounces = 2;
+    if (s.mods.volley) {
+      // Volley: a claimed bolt splits in three
+      const sp = Math.sqrt(pr.vx * pr.vx + pr.vy * pr.vy), a = Math.atan2(pr.vy, pr.vx);
+      for (const d of [-0.17, 0.17]) {
+        const q = spawnProj(s, pr.x, pr.y, a + d, sp, pr.r, pr.dmg, 'player', ownerId, pr.knock);
+        q.atk = true; q.life = pr.life;
+      }
+    }
   }
 
   function strikeStart(s, e) {
@@ -532,7 +547,7 @@
           const ang = e.adir + (i - (n - 1) / 2) * 0.17;
           const p = spawnProj(s, e.x + Math.cos(ang) * (e.r + 4), e.y + Math.sin(ang) * (e.r + 4), ang, a.projSpeed, a.projR, a.dmg, e.team, e.id, a.knock);
           p.range = a.range;
-          if (e.isPlayer) { p.atk = true; if (s.mods.ricochet) p.bounces = 2; }
+          if (e.isPlayer) p.atk = true;
         }
         if (e.isPlayer && s.mods.echo) s.echoes.push({ t: s.t + 0.3, kind: 'shot', x: e.x + ca * (e.r + 4), y: e.y + sa * (e.r + 4), ang: e.adir, speed: a.projSpeed, r: a.projR });
         break;
@@ -599,7 +614,8 @@
       if (!V.circleInArc(pr.x, pr.y, pr.r + 6, ox, oy, a.R + 14, e.adir, a.half + 0.2)) continue;
       const sp = Math.max(520, Math.sqrt(pr.vx * pr.vx + pr.vy * pr.vy) * 1.25);
       pr.vx = Math.cos(e.adir) * sp; pr.vy = Math.sin(e.adir) * sp;
-      pr.team = 'player'; pr.ownerId = e.id; pr.atk = true; pr.life = 2; pr.dmg = Math.max(pr.dmg, 1) + 1;
+      pr.life = 2; pr.dmg = Math.max(pr.dmg, 1) + 1;
+      claimBolt(s, pr, e.id);
       ev(s, 'reflect', { x: pr.x, y: pr.y, ang: e.adir });
     }
   }
@@ -809,11 +825,17 @@
     const chance = bal.eliteChanceByAct[act];
     let forced = bal.extraElites + s.mods.extraElites + (type === 'elite' ? 1 : 0);
     const picks = []; // {body, elite}
+    // your build calls to its kind: bodies your form perks fit turn up more often
+    const fit = {};
+    for (const id of s.run ? s.run.perks : []) {
+      const p = PZ.PERK_BY_ID[id];
+      if (p.kind) for (const b of PZ.formBodies(p.kind)) fit[b] = (fit[b] || 0) + 1;
+    }
     let guard = 0;
     while (budget > 0 && guard++ < 200) {
       const options = avail.filter((b) => B[b].cost <= budget);
       if (!options.length) break;
-      const b = rng.weighted(options, (k) => (B[k].act === act ? 1.7 : 1) * (k === 'caller' ? 0.6 : 1));
+      const b = rng.weighted(options, (k) => (B[k].act === act ? 1.7 : 1) * (k === 'caller' ? 0.6 : 1) * (1 + bal.formCall * Math.min(2, fit[k] || 0)));
       let elite = null;
       if (b !== 'rat' && (forced > 0 || rng.chance(chance))) {
         elite = rng.pick(PZ.ELITE_KEYS);
@@ -1120,7 +1142,8 @@
               deflect(s, t, null, pr.vx / sp, pr.vy / sp);
               const v = Math.max(520, sp * 1.4);
               pr.vx = Math.cos(ang) * v; pr.vy = Math.sin(ang) * v;
-              pr.team = 'player'; pr.ownerId = t.id; pr.atk = true; pr.life = 2; pr.dmg = Math.max(pr.dmg, 1) + 1;
+              pr.life = 2; pr.dmg = Math.max(pr.dmg, 1) + 1;
+              claimBolt(s, pr, t.id);
               ev(s, 'reflect', { x: pr.x, y: pr.y, ang });
               break;
             }
