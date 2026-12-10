@@ -30,20 +30,22 @@ const { PZ, G, run, check, summary } = require('./harness');
   check('Grave 7 prices still scale by act (perk 9 -> 18 in act 3)', PZ.Run.shrinePrice(r, 'shrinePerk') === 18, 'perk=' + PZ.Run.shrinePrice(r, 'shrinePerk'));
 }
 
-// ---------------------------------------------------------------- the Twin Lances: no farm after they fall
+// ---------------------------------------------------------------- the act-2 twins: no squire farm after they fall
 {
   const r = PZ.Run.newRun('twins', 0);
   r.floor = 8; r.carry = { body: 'brute', hp: 99, maxHp: 99, elite: null, rot: 0 };
   const s = PZ.Run.beginFloor(r);
   s.player.invuln = 1e9;
-  run(s, () => ({ wait: true }), () => s.t > 8, 4000); // let squires arrive
-  const before = s.entities.filter((e) => e.alive && e.squire).length;
+  const arrivals = (evs) => evs.filter((e) => e.type === 'summon' && !e.ally).length;
+  const during = [];
+  run(s, () => ({ wait: true }), () => s.t > 8, 4000, during); // let squires arrive
   for (const u of s.bossUnits) G.kill(s, u, s.player);
   const essAtDeath = s.stats.essence;
-  run(s, () => ({ wait: true }), () => s.t > 40, 6000);
-  const after = s.entities.filter((e) => e.alive && e.squire).length;
-  check('Twin Lances: squires had been arriving during the fight', before > 0, 'squires=' + before);
-  check('  once both fall, no more squires come', after === 0 && s.portalOpen, 'squires after 30 s=' + after);
+  const after = [];
+  run(s, () => ({ wait: true }), () => s.t > 40, 6000, after);
+  const alive = s.entities.filter((e) => e.alive && e.squire).length;
+  check('twins: squires arrive during the fight', arrivals(during) > 0, 'arrived=' + arrivals(during));
+  check('  once both fall, no more squires come', arrivals(after) === 0 && alive === 0 && s.portalOpen, 'arrived after=' + arrivals(after) + ' alive=' + alive);
   check('  and the stragglers scatter without paying essence', s.stats.essence === essAtDeath, 'essence ' + essAtDeath + ' -> ' + s.stats.essence);
 }
 

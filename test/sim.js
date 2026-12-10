@@ -52,10 +52,12 @@ function telegraphThreat(s, e, p) {
 function makeBot(s) {
   const grid = PZ.Arena.makeGrid(s.arena, 16, true);
   let flowT = 0, goalX = 0, goalY = 0;
+  const pause = { next: 1.5, left: 0 }; // BOTSTILL=1: stop to think now and then, with time frozen
   const dir = { x: 0, y: 0 };
   return function input() {
     const p = s.player;
     const inp = { mx: 0, my: 0, ax: p.x + 1, ay: p.y, attack: false, alt: false, possess: false, wait: false };
+    let dodging = false;
     let gx = p.x, gy = p.y;
     let nearestEnemy = null, nd = 1e9;
     for (const e of s.entities) {
@@ -118,7 +120,7 @@ function makeBot(s) {
       const ca = Math.cos(err), sa = Math.sin(err);
       const rx = ax * ca - ay * sa, ry = ax * sa + ay * ca;
       const l = Math.hypot(rx, ry) || 1;
-      mx = rx / l * 3; my = ry / l * 3; moving = true;
+      mx = rx / l * 3; my = ry / l * 3; moving = true; dodging = true;
       inp.attack = false;
     }
 
@@ -156,6 +158,12 @@ function makeBot(s) {
     if (Math.hypot(p.vx, p.vy) < p.speed * 0.15 && moving) {
       inp.wait = true;
       const t = inp.mx; inp.mx = -inp.my * 0.7 + inp.mx * 0.3; inp.my = t * 0.7 + inp.my * 0.3;
+    }
+    // a person stops to read the field: every couple of seconds, half a second of frozen time (unless dodging)
+    if (process.env.BOTSTILL && !dodging && !s.startPhase) {
+      pause.next -= STEP;
+      if (pause.next <= 0 && pause.left <= 0) { pause.left = 0.5; pause.next = 2.2; }
+      if (pause.left > 0) { pause.left -= STEP; inp.mx = 0; inp.my = 0; inp.wait = false; inp.attack = false; inp.parry = false; }
     }
     return inp;
   };

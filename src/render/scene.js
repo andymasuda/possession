@@ -626,6 +626,17 @@
             cam.addTrauma(0.9); cam.punch(0.07);
             if (this.onBanner) this.onBanner(ev.title, ev.sub);
             break;
+          case 'creep':
+            A.creep();
+            break;
+          case 'grabwindup':
+            fx.ring(ev.x, ev.y, 70, 30, 0.5, 2, 1);
+            break;
+          case 'grab':
+            A.grab();
+            fx.star(ev.x, ev.y, 30, ev.ang, 0.18, 1);
+            cam.addTrauma(0.35);
+            break;
           case 'shed':
             // a body tears away from it and stands up
             fx.burst(ev.fromX + (ev.x - ev.fromX) * 0.6, ev.fromY + (ev.y - ev.fromY) * 0.6, 16, 300, 0.4, 2, 1, { kind: 1 });
@@ -1211,6 +1222,7 @@
         if (e.invuln > 0 && Math.floor(t * 18) % 2) P.outline = G(0.4);
       } else {
         if (e.body === 'phantom') P = flash ? { fill: G(1), detail: G(0), outline: G(1), lw: 2 * U } : { fill: this.hatchPattern(true), detail: G(0), outline: G(1), lw: 2 * U };
+        else if (e.still && e.frozen) P = flash ? { fill: G(1), detail: G(0), outline: G(1), lw: 2 * U } : { fill: this.hatchPattern(false), detail: G(0), outline: G(1), lw: 2.4 * U }; // stone
         else P = flash ? { fill: G(0), detail: G(1), outline: G(1), lw: 2 * U } : { fill: G(1), detail: G(0), outline: null, lw: 2 * U };
         if (e.enraged && Math.floor(t * 10) % 2) P = { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 * U };
       }
@@ -1326,6 +1338,19 @@
           for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; ctx.moveTo(Math.cos(a) * R0, Math.sin(a) * R0); ctx.lineTo(Math.cos(a) * R1, Math.sin(a) * R1); }
           ctx.stroke();
           ctx.restore();
+        }
+        // the Still's reach: shown when you are near it, filling as it closes its hands
+        if (e.still && e.alive) {
+          const p = s.player, d = V.dist(p.x, p.y, e.x, e.y);
+          const R0 = e.r + PZ.Bosses.GRAB.reach + p.r;
+          if (d < R0 + 160) {
+            ctx.strokeStyle = G(e.frozen ? 0.45 : 1); ctx.lineWidth = 1.5 * U; ctx.setLineDash([4 * U, 5 * U]);
+            ctx.beginPath(); ctx.arc(x, y, R0, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+          }
+          if (e.grabT > 0) {
+            ctx.fillStyle = this.hatchPattern(true);
+            ctx.beginPath(); ctx.arc(x, y, R0 * Math.min(1, e.grabT / PZ.Bosses.GRAB.windup), 0, TAU); ctx.fill();
+          }
         }
         // a broken guard: a flickering ring while it takes double damage
         if (e.vulnT > 0 && Math.floor(t * 12) % 2) {

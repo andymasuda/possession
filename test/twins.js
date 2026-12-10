@@ -1,0 +1,105 @@
+// Scripted scenarios for the act-2 boss: the Waking (moves with the world) and the Still (moves only
+// while the world is frozen, i.e. while you stand still). Usage: node test/twins.js
+const { PZ, G, run, has, check, summary } = require('./harness');
+const V = PZ.V;
+
+function twinsFloor(body) {
+  const r = PZ.Run.newRun('twins-scn', 0);
+  r.floor = 8;
+  r.carry = { body: body || 'brute', hp: 30, maxHp: 30, elite: null, rot: 0 };
+  const s = PZ.Run.beginFloor(r);
+  s.arena.obstacles = s.arena.obstacles.filter((o) => o.border);
+  s.arena.bells.length = 0;
+  s.startPhase = false;
+  s.squireT = 1e9; // no squires unless a test wants them
+  const p = s.player; p.x = p.px = 640; p.y = p.py = 600; p.invuln = 0;
+  return s;
+}
+const waking = (s) => s.bossUnits[0], still = (s) => s.bossUnits[1];
+const standStill = () => ({ wait: false, mx: 0, my: 0 });
+const keepTime = () => ({ wait: true });
+
+{
+  const s = twinsFloor();
+  check('two bosses: the Waking and the Still', waking(s).body === 'waking' && still(s).body === 'still' && s.bossUnits.length === 2);
+}
+{
+  // holding Space (time flowing): the Still is stone
+  const s = twinsFloor();
+  const st = still(s); st.wakeIn = 0; waking(s).stunT = 1e9;
+  const x0 = st.x, y0 = st.y;
+  run(s, () => { s.player.invuln = 1; return keepTime(); }, () => s.realT > 3, 600);
+  check('while time flows, the Still is stone and does not move', V.dist(x0, y0, st.x, st.y) < 1 && st.frozen, 'moved ' + V.dist(x0, y0, st.x, st.y).toFixed(1));
+}
+{
+  // standing still (time frozen): it creeps toward you
+  const s = twinsFloor();
+  const st = still(s); st.wakeIn = 0; waking(s).stunT = 1e9;
+  const d0 = V.dist(st.x, st.y, s.player.x, s.player.y);
+  run(s, standStill, () => s.realT > 1.5, 600);
+  const d1 = V.dist(st.x, st.y, s.player.x, s.player.y);
+  check('standing still, the Still creeps toward you', d0 - d1 > 120 && !st.frozen, 'closed ' + (d0 - d1).toFixed(0) + ' px');
+}
+{
+  // a moment's grace before it first stirs
+  const s = twinsFloor();
+  const st = still(s); waking(s).stunT = 1e9;
+  const x0 = st.x, y0 = st.y;
+  run(s, standStill, () => s.realT > 1.0, 600);
+  check('it waits a moment before it first stirs', V.dist(x0, y0, st.x, st.y) < 1);
+}
+{
+  // stay still in its reach and it takes you
+  const s = twinsFloor();
+  const st = still(s); st.wakeIn = 0; waking(s).stunT = 1e9;
+  st.x = st.px = s.player.x; st.y = st.py = s.player.y - (st.r + s.player.r + 20);
+  const hp0 = s.player.hp;
+  const evs = [];
+  run(s, standStill, () => has(evs, 'grab') || s.realT > 3, 900, evs);
+  check('stay still in its reach and it closes its hands', has(evs, 'grab') && s.player.hp === hp0 - PZ.Bosses.GRAB.dmg, 'hp ' + hp0 + ' -> ' + s.player.hp);
+}
+{
+  // move while it reaches: it freezes mid-reach
+  const s = twinsFloor();
+  const st = still(s); st.wakeIn = 0; waking(s).stunT = 1e9;
+  st.x = st.px = s.player.x; st.y = st.py = s.player.y - (st.r + s.player.r + 20);
+  run(s, standStill, () => st.grabT > 0.2, 900);
+  const g = st.grabT;
+  run(s, () => { s.player.x = s.player.px = 640; s.player.y = s.player.py = 600; return keepTime(); }, () => s.realT > 3, 900);
+  check('move while it reaches and it freezes mid-reach', Math.abs(st.grabT - g) < 1e-9 && s.player.hp === s.player.maxHp, 'grabT ' + g.toFixed(2) + ' -> ' + st.grabT.toFixed(2));
+}
+{
+  // possession and ejection slow-motion don't count as standing still
+  const s = twinsFloor();
+  const st = still(s); st.wakeIn = 0; waking(s).stunT = 1e9;
+  s.slowmoT = 5;
+  const x0 = st.x;
+  PZ.Bosses.updateStill(s, 0.5);
+  check('ejection slow-motion is not you standing still', Math.abs(st.x - x0) < 1e-9);
+}
+{
+  // the Waking: sweeps close in, charges from range
+  const s = twinsFloor();
+  const wk = waking(s); still(s).wakeIn = 1e9;
+  wk.x = wk.px = s.player.x; wk.y = wk.py = s.player.y - 90;
+  const evs = [];
+  run(s, () => { s.player.invuln = 1; return keepTime(); }, () => evs.some((e) => e.type === 'strike' && e.id === wk.id), 900, evs);
+  check('close in, the Waking sweeps', evs.find((e) => e.type === 'strike' && e.id === wk.id).kind === 'arc');
+  wk.x = wk.px = s.player.x; wk.y = wk.py = s.player.y - 300; wk.cd = 0; wk.state = 'move';
+  const evs2 = [];
+  run(s, () => { s.player.invuln = 1; s.player.x = 640; s.player.y = 600; return keepTime(); }, () => evs2.some((e) => e.type === 'strike' && e.id === wk.id), 900, evs2);
+  check('from range, it charges', evs2.find((e) => e.type === 'strike' && e.id === wk.id).kind === 'dash');
+}
+{
+  // kill one and the other is enraged
+  const s = twinsFloor();
+  G.kill(s, waking(s), s.player);
+  check('kill the Waking and the Still is enraged', still(s).enraged === true);
+  const s2 = twinsFloor();
+  G.kill(s2, still(s2), s2.player);
+  check('kill the Still and the Waking is enraged', waking(s2).enraged === true);
+  G.kill(s2, waking(s2), s2.player);
+  check('both down: the way opens', s2.portalOpen);
+}
+
+summary('twin scenarios');

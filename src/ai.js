@@ -71,7 +71,7 @@
   }
 
   function update(s, e, wdt) {
-    if (e.body === 'hollow') return; // controlled by Bosses
+    if (e.body === 'hollow' || e.still) return; // controlled by Bosses
     if (e.stunT > 0) { e.stunT -= wdt; e.vx *= 0.85; e.vy *= 0.85; return; } // reeling from a parry
     if (e.asleep) {
       const p = s.player;

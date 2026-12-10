@@ -89,7 +89,7 @@
       if (snap.keyholder && snap.keyholder.hp <= 2) out.push([10 - snap.keyholder.hp * 2, `The Keyholder had ${snap.keyholder.hp} HP left.`]);
       if (snap.bossLeft) {
         const b = snap.bossLeft;
-        if (b.frac !== undefined && b.frac <= 0.3) out.push([9 - b.frac * 10, `${b.name} ${/^The .+s$/.test(b.name) ? 'were' : 'was'} at ${Math.max(1, Math.round(b.frac * 100))}%.`]);
+        if (b.frac !== undefined && b.frac <= 0.3) out.push([9 - b.frac * 10, `${b.name} ${/^The .+s$|&/.test(b.name) ? 'were' : 'was'} at ${Math.max(1, Math.round(b.frac * 100))}%.`]);
       }
       if (snap.portal) { const n = steps(snap.portal.d); out.push([9, `The way was open, ${n} step${n > 1 ? 's' : ''} away.`]); }
       if (snap.husk && snap.husk.d < 4 * STEP_PX) {

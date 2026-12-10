@@ -118,6 +118,22 @@
       ai: { engage: 170, style: 'boss' },
       spring: { f: 1.4, z: 0.4, r: 0.3 }, accel: 0.2,
     },
+    // act 2 boss: twins in opposite time (bosses.js). The Waking moves with the world; the Still only
+    // while the world is frozen (when you stand still), and is stone the moment you move.
+    waking: {
+      name: 'The Waking', hp: 28, r: 26, speed: 175, act: 0, cost: 0, boss: true,
+      desc: 'It moves when you move.',
+      attack: { kind: 'arc', R: 118, half: 80 * D, windup: 0.95, pWindup: 0.2, strike: 0.12, recover: 0.45, cd: 1.2, dmg: 2, knock: 320, lunge: 30 },
+      ai: { engage: 110, style: 'press' },
+      spring: { f: 2.6, z: 0.45, r: 0.8 }, accel: 0.1,
+    },
+    still: {
+      name: 'The Still', hp: 14, r: 26, speed: 150, act: 0, cost: 0, boss: true,
+      desc: 'It moves only when you are still.',
+      attack: null,
+      ai: { engage: 0, style: 'boss' },
+      spring: { f: 1.4, z: 0.6, r: 0.3 }, accel: 0.2,
+    },
     twin: {
       name: 'Twin Lance', hp: 10, r: 20, speed: 160, act: 0, cost: 0, boss: true,
       desc: 'Two blades, one will.',

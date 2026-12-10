@@ -4,12 +4,12 @@
   const V = PZ.V;
   const B = PZ.BODIES;
 
-  const NAMES = { 1: 'The Ossuary Mother', 2: 'The Twin Lances', 3: 'The Hollow' };
-  const SUBTITLES = { 1: 'she births the dead', 2: 'two blades, one will', 3: 'it wears them all' };
+  const NAMES = { 1: 'The Ossuary Mother', 2: 'The Waking & the Still', 3: 'The Hollow' };
+  const SUBTITLES = { 1: 'she births the dead', 2: 'one moves when you move', 3: 'it wears them all' };
   // codex lines
   const DESCS = {
     1: 'Rats pour from her, and their husks are yours to take. Past half, her blast becomes a ring you must stand inside.',
-    2: 'Two lances charge in turn while squires are fed to them. Kill one and the other is enraged.',
+    2: 'Twins in opposite time. The Waking moves with the world; the Still only while you stand still, and is stone the moment you move. Stop near the Still and it takes you. Kill one and the other is enraged.',
     3: 'A colossus stitched from every body you wore. Parry four of its blows to break its guard. As it sheds what it wore, it grows desperate.',
   };
 
@@ -34,19 +34,20 @@
       };
       s.bossUnits.push(m);
     } else if (s.act === 2) {
-      for (const sx of [-1, 1]) {
-        const t = G.makeEntity(s, 'twin', W / 2 + sx * 260, 190, 'enemy', { facing: Math.PI / 2 });
-        t.keyholder = true; t.bossUnit = true; t.cd = sx > 0 ? 1.2 : 0.4;
-        t.onStrikeEnd = (s, e) => {
-          if (extra || e.enraged) {
-            const p = s.player;
-            const a = Math.atan2(p.y - e.y, p.x - e.x);
-            const n = e.enraged && extra ? 5 : 3;
-            for (let i = 0; i < n; i++) G.spawnProj(s, e.x, e.y, a + (i - (n - 1) / 2) * 0.22, 420, 6, 1, 'enemy', e.id, 90);
-          }
-        };
-        s.bossUnits.push(t);
-      }
+      // the Waking moves with the world; the Still only while the world is frozen
+      const wk = G.makeEntity(s, 'waking', W / 2 - 230, 210, 'enemy', { facing: Math.PI / 2 });
+      wk.keyholder = true; wk.bossUnit = true; wk.scripted = true; wk.cd = 1.0;
+      wk.onStrikeEnd = (s, e) => {
+        if (e.pattern === 'charge' && (extra || e.enraged)) {
+          const p = s.player, a = Math.atan2(p.y - e.y, p.x - e.x);
+          const n = e.enraged && extra ? 5 : 3;
+          for (let i = 0; i < n; i++) G.spawnProj(s, e.x, e.y, a + (i - (n - 1) / 2) * 0.22, 420, 6, 1, 'enemy', e.id, 90);
+        }
+      };
+      const st = G.makeEntity(s, 'still', W / 2 + 230, 210, 'enemy', { facing: Math.PI / 2 });
+      st.keyholder = true; st.bossUnit = true; st.still = true; st.frozen = true;
+      st.grabT = 0; st.grabCd = 0; st.wakeIn = 2.0; // a moment's grace before it first stirs
+      s.bossUnits.push(wk, st);
     } else {
       hollowSetup(s);
     }
@@ -55,6 +56,61 @@
   function ringAtk(s) {
     // longer than her close blast: escaping the band takes more travel than escaping the blast
     return { kind: 'ring', r0: 105, r1: 280, windup: 1.45 * s.bal.windupMulByAct[1], strike: 0.12, recover: 0.6, cd: 1.6, dmg: 2, knock: 320 };
+  }
+
+  // ------------------------------------------------------------------ act 2: the Waking & the Still
+  const GRAB = { reach: 30, windup: 0.55, dmg: 2, knock: 300, creep: 150 };
+
+  function wakingAtk(s, e, name) {
+    const wm = s.bal.windupMulByAct[1] * (e.enraged ? 0.75 : 1);
+    if (name === 'sweep') return { kind: 'arc', R: 118, half: 80 * Math.PI / 180, windup: 0.95 * wm, strike: 0.12, recover: 0.45, cd: 1.1, dmg: 2, knock: 320, lunge: 30 };
+    return { kind: 'dash', dist: 340, width: 22, windup: 1.0 * wm, strike: 0.26, recover: 0.5, cd: 1.1, dmg: 2, knock: 300 };
+  }
+  function wakingUpdate(s) {
+    const e = s.bossUnits[0], p = s.player;
+    if (!e || !e.alive || e.state !== 'move' || e.cd > 0 || e.stunT > 0 || !p.alive) return;
+    const d = V.dist(p.x, p.y, e.x, e.y) - p.r - e.r;
+    const name = d < 105 ? 'sweep' : d < 360 ? 'charge' : null;
+    if (!name) return;
+    e.atk = wakingAtk(s, e, name); e.pattern = name;
+    const frenzy = p.body === 'spirit' ? (s.mods.calmDead ? s.bal.frenzyMul + (1 - s.bal.frenzyMul) / 3 : s.bal.frenzyMul) : 1;
+    PZ.Game.beginAttack(s, e, Math.atan2(p.y - e.y, p.x - e.x), frenzy);
+  }
+
+  // The Still lives in inverted time: real time scaled by how frozen the world is. When you stand still
+  // it creeps toward you and reaches; the moment you move (or hold Space) it is stone. Called every step.
+  function updateStill(s, dt) {
+    if (s.act !== 2 || !s.bossUnits) return;
+    const st = s.bossUnits[1], p = s.player;
+    if (!st || !st.alive || !p.alive || s.outcome) return;
+    // possession and ejection slow-motion are not you standing still; and it turns to stone the instant
+    // you move (keyed to the time you ask for, not the time still ramping up)
+    const k = s.possessT > 0 || s.slowmoT > 0 || s.tsTarget > 0.2 ? 0 : Math.max(0, 1 - s.timeScale);
+    st.frozen = k < 0.2;
+    const sdt = dt * k;
+    if (sdt <= 0) return;
+    if (st.wakeIn > 0) { st.wakeIn -= sdt; return; }
+    if (st.grabCd > 0) st.grabCd -= sdt;
+    const G = PZ.Game, mul = st.enraged ? 1.4 : 1;
+    const d = V.dist(p.x, p.y, st.x, st.y) - p.r - st.r;
+    const a = Math.atan2(p.y - st.y, p.x - st.x);
+    st.facing = a;
+    if (st.grabT > 0) {
+      // reaching: it closes its hands if you are still in reach when the reach completes
+      st.grabT += sdt * mul;
+      if (st.grabT >= GRAB.windup) {
+        st.grabT = 0; st.grabCd = 1.0;
+        G.ev(s, 'grab', { x: st.x + Math.cos(a) * st.r, y: st.y + Math.sin(a) * st.r, ang: a, id: st.id });
+        if (d < GRAB.reach + 12) G.damage(s, p, GRAB.dmg, st, Math.cos(a), Math.sin(a), GRAB.knock, { cause: 'the Still' });
+      }
+      return;
+    }
+    if (d < GRAB.reach && !(st.grabCd > 0)) { st.grabT = 1e-4; G.ev(s, 'grabwindup', { x: st.x, y: st.y, id: st.id }); return; }
+    const step = GRAB.creep * mul * sdt;
+    PZ.Physics.move(s, st, Math.cos(a) * step, Math.sin(a) * step);
+    st.dist += step;
+    st.creepSoundT = (st.creepSoundT || 0) - sdt;
+    if (st.creepSoundT <= 0) { st.creepSoundT = 0.45; G.ev(s, 'creep', { x: st.x, y: st.y, id: st.id }); }
   }
 
   // ------------------------------------------------------------------ act 3: the Hollow
@@ -200,7 +256,7 @@
         PZ.Game.computeAtk(s, u);
         PZ.Game.ev(s, 'enrage', { x: u.x, y: u.y, id: u.id });
       }
-      // both lances down: the squires scatter (no essence for stragglers)
+      // both twins down: the squires scatter (no essence for stragglers)
       if (allDead(s)) for (const o of s.entities) if (o.alive && o.squire && o.team === 'enemy') { o.summoned = true; PZ.Game.kill(s, o, null); }
     }
     if (s.act === 1) {
@@ -241,8 +297,9 @@
         }
       }
     } else if (s.act === 2) {
-      // squires: fodder that the lances' charges skewer — and bodies for you
-      if (allDead(s)) return; // no squires once both lances have fallen
+      wakingUpdate(s);
+      // squires: fodder, and bodies for you
+      if (allDead(s)) return; // no squires once both twins have fallen
       s.squireT = (s.squireT === undefined ? 3 : s.squireT) - wdt;
       if (s.squireT <= 0) {
         s.squireT = 7;
@@ -266,5 +323,5 @@
     }
   }
 
-  PZ.Bosses = { setup, update, allDead, onBossDeath, parried, NAMES, SUBTITLES, DESCS };
+  PZ.Bosses = { setup, update, updateStill, allDead, onBossDeath, parried, NAMES, SUBTITLES, DESCS, GRAB };
 })();

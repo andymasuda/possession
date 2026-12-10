@@ -231,6 +231,42 @@
     ctx.moveTo(-0.2 * r, 0.6 * r); ctx.lineTo(-0.9 * r, 1.3 * r); ctx.lineTo(-0.5 * r, 0.4 * r); paint(ctx, P);
   };
 
+  // The Waking: a hooded reaper, its scythe raised through the wind-up
+  RIG.waking = (ctx, r, P, a, e) => {
+    const lift = e.state === 'windup' ? V.ease.outCubic(attackProgress(e)) : e.state === 'strike' ? -0.6 : 0;
+    ctx.beginPath();
+    ctx.moveTo(1.0 * r, 0);
+    ctx.quadraticCurveTo(0.2 * r, -1.15 * r, -0.9 * r, -0.7 * r);
+    ctx.lineTo(-0.7 * r, 0); ctx.lineTo(-0.9 * r, 0.7 * r);
+    ctx.quadraticCurveTo(0.2 * r, 1.15 * r, 1.0 * r, 0);
+    paint(ctx, P);
+    ctx.fillStyle = P.detail; ctx.beginPath(); ellipse(ctx, 0.35 * r, 0, 0.32 * r, 0.22 * r, 0); ctx.fill();
+    // the scythe: haft from the shoulder, blade sweeping round
+    const ang = -1.2 + lift * 1.6;
+    const hx = Math.cos(ang) * 1.6 * r, hy = Math.sin(ang) * 1.6 * r;
+    ctx.strokeStyle = P.outline || P.fill; ctx.lineWidth = 0.16 * r; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 0.55 * r); ctx.lineTo(hx, hy); ctx.stroke();
+    ctx.lineWidth = 0.22 * r;
+    ctx.beginPath(); ctx.arc(hx - Math.cos(ang) * 0.9 * r, hy - Math.sin(ang) * 0.9 * r, 0.9 * r, ang - 0.2, ang + 1.4); ctx.stroke();
+  };
+
+  // The Still: tall and thin, long hands reaching. Stone (hatched) while frozen, an open eye while it moves.
+  RIG.still = (ctx, r, P, a, e) => {
+    const reach = e.grabT > 0 ? Math.min(1, e.grabT / 0.55) : 0;
+    ctx.strokeStyle = P.outline || P.fill; ctx.lineWidth = 0.14 * r; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const sy of [-1, 1]) {
+      const ex = (0.9 + 0.7 * reach) * r, ey = sy * (0.75 - 0.35 * reach) * r;
+      ctx.moveTo(0.1 * r, sy * 0.45 * r); ctx.lineTo(ex, ey);
+      for (let f = -1; f <= 1; f++) { ctx.moveTo(ex, ey); ctx.lineTo(ex + 0.35 * r, ey + f * 0.14 * r); }
+    }
+    ctx.stroke();
+    ctx.beginPath(); ellipse(ctx, -0.1 * r, 0, 0.62 * r, 0.82 * r, 0); paint(ctx, P);
+    ctx.fillStyle = P.detail;
+    if (e.frozen) { ctx.beginPath(); ctx.rect(0.15 * r, -0.05 * r, 0.32 * r, 0.1 * r); ctx.fill(); }
+    else { ctx.beginPath(); circle(ctx, 0.3 * r, 0, 0.17 * r); ctx.fill(); }
+  };
+
   RIG.phantom = (ctx, r, P, a, e) => {
     ctx.beginPath();
     ctx.arc(0.25 * r, 0, r, -Math.PI / 2, Math.PI / 2);

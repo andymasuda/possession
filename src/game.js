@@ -968,6 +968,8 @@
       updateBells(s, wdt);
       updateRot(s, wdt);
     }
+    // the Still lives in inverted time: it moves while the world is frozen
+    if (s.boss) PZ.Bosses.updateStill(s, dt);
     PZ.Physics.separate(s);
     for (const e of s.entities) if (e.alive) {
       PZ.Physics.move(s, e, 0, 0);
