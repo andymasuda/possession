@@ -180,10 +180,11 @@
     },
     death() {
       if (!this.gate('death', 0.3)) return;
-      this.tone(130, 22, 1.4, 'sine', 0.9, this.master);
-      this.noise(1.2, 'lowpass', 2400, 80, 0.7, 0.55, this.master);
-      this.bell(98, 0.18, 3, this.master, 0.05);
-      this.bell(103.6, 0.12, 3, this.master, 0.06);
+      const v = 0.7; // death sat too loud against the rest of the mix
+      this.tone(130, 22, 1.4, 'sine', 0.9 * v, this.master);
+      this.noise(1.2, 'lowpass', 2400, 80, 0.7, 0.55 * v, this.master);
+      this.bell(98, 0.18 * v, 3, this.master, 0.05);
+      this.bell(103.6, 0.12 * v, 3, this.master, 0.06);
     },
     toll() { if (this.gate('toll', 1)) { this.bell(110, 0.28, 4.5, this.master); this.noise(0.05, 'bandpass', 1800, 1800, 2, 0.15, this.master); } },
     bellPulse() { if (this.gate('bellp', 0.2)) this.bell(330, 0.1, 1.4, null); },
