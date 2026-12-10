@@ -140,7 +140,7 @@
     }
     // status
     let st;
-    if (p.body === 'spirit') st = s.startPhase ? 'choose a body' : s.parryCd > 0 ? 'exposed — parry recovering' : 'exposed — click to parry';
+    if (p.body === 'spirit') st = s.startPhase ? 'choose a body' : s.parryCd > 0 ? 'exposed — parry recovering' : 'exposed — right-click to parry';
     else if (s.mods.noSwap) st = 'tethered — no swapping';
     else st = s.swapCd > 0 ? `swap in ${Math.ceil(s.swapCd)}s` : 'swap ready';
     if (hud.status !== st) { hud.status = st; $('hud-status').textContent = st; }
@@ -199,7 +199,7 @@
     // hint
     let hint;
     if (s.startPhase) hint = 'Touch a husk to possess it';
-    else if (p.body === 'spirit') hint = 'One hit ends you · <kbd>Click</kbd> parry as it lands, on the move · reach a husk';
+    else if (p.body === 'spirit') hint = 'One hit ends you · <kbd>Right-click</kbd> parry as it lands, on the move · reach a husk';
     else if (s.portalOpen) hint = 'The way is open';
     else hint = `<kbd>WASD</kbd> move · <kbd>Click</kbd> strike${s.bal.parryHost ? ' · <kbd>Right-click</kbd> parry' : ''}${s.mods.noSwap ? '' : ' · <kbd>E</kbd> swap'} · <kbd>Space</kbd> let time pass`;
     if (hud.hint !== hint) { hud.hint = hint; $('hint').innerHTML = hint; }
@@ -616,7 +616,7 @@
         <kbd>E</kbd> swap into a husk (cooldown) · <kbd>Space</kbd> let time pass<br>
         Parry as the blow lands: its owner reels, and a host's next strike is ready at once.<br>
         Only while time flows (move, or hold <kbd>Space</kbd>): a frozen world can't be parried in. Blasts still push you.<br>
-        A bare spirit can't strike, so its <kbd>Click</kbd> parries too<br>
+
         Kill the crowned Keyholder to open the way. Husks fade — and weaken as they fade.
       </div>
       ${app.run ? parryLine(app.run) + buildHTML(app.run, false) : ''}

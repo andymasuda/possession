@@ -1053,16 +1053,15 @@
     }
 
     if (!p.alive) return; // detonated
-    // parry: right-click / K anywhere; a bare spirit can't attack, so its left-click parries too.
-    // A host must be between swings to parry.
-    const wantParry = input.parry || (p.body === 'spirit' && input.attack);
+    // parry: right-click / K, as a spirit or a host. A host must be between swings to parry.
+    const wantParry = input.parry;
     const free = p.body === 'spirit' || (s.bal.parryHost && p.state === 'move');
     if (wantParry && free && !locked && !(s.parryCd > 0) && !parrying && canParry(s, p) && s.timeScale < s.bal.parryMinTime) {
       // too still: time is (nearly) frozen. Refused, with a tell, and no cost
-      if (input.parry) s.consumed.parry = true; else s.consumed.attack = true;
+      s.consumed.parry = true;
       ev(s, 'parryfail', { x: p.x, y: p.y, id: p.id });
     } else if (wantParry && free && !locked && !(s.parryCd > 0) && !parrying && canParry(s, p)) {
-      if (input.parry) s.consumed.parry = true; else s.consumed.attack = true;
+      s.consumed.parry = true;
       p.parryT = s.bal.parryWindow; p.parryHit = false;
       s.parryCd = s.bal.parryCooldown;
       if (s.run) (s.run.parry || (s.run.parry = { press: 0, ok: 0, lead: 0 })).press++;

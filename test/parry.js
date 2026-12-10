@@ -76,13 +76,13 @@ function bomberDetonates(playerBody, at, opts) {
 }
 {
   const r = bomberDetonates('spirit', 0.05, { key: 'attack' });
-  check('spirit, left-click parry in time: you survive the blast', !r.s.outcome && r.p.alive && has(r.evs, 'deflect'), 'outcome=' + r.s.outcome);
-  check('  the bomber still blows itself up and leaves a husk', !r.b.alive && r.s.husks.some((h) => h.body === 'bomber'), 'bomberAlive=' + r.b.alive + ' husks=' + r.s.husks.map((h) => h.body));
-  check('  exactly one explosion (parry damage does not set off a second)', r.evs.filter((e) => e.type === 'blast').length === 1, 'blasts=' + r.evs.filter((e) => e.type === 'blast').length);
+  check('spirit, left-click does not parry: the blast kills you', r.s.outcome === 'dead' && !has(r.evs, 'parry') && !has(r.evs, 'deflect'), 'outcome=' + r.s.outcome);
 }
 {
   const r = bomberDetonates('spirit', 0.05, { key: 'parry' });
-  check('spirit, right-click parry in time: you survive', !r.s.outcome && r.p.alive && has(r.evs, 'deflect'));
+  check('spirit, right-click parry in time: you survive the blast', !r.s.outcome && r.p.alive && has(r.evs, 'deflect'), 'outcome=' + r.s.outcome);
+  check('  the bomber still blows itself up and leaves a husk', !r.b.alive && r.s.husks.some((h) => h.body === 'bomber'), 'bomberAlive=' + r.b.alive + ' husks=' + r.s.husks.map((h) => h.body));
+  check('  exactly one explosion (parry damage does not set off a second)', r.evs.filter((e) => e.type === 'blast').length === 1, 'blasts=' + r.evs.filter((e) => e.type === 'blast').length);
 }
 {
   const r = bomberDetonates('spirit', 0.45);
@@ -230,7 +230,7 @@ function bomberDetonates(playerBody, at, opts) {
   const evs = run(s, (s, i) => {
     if (i === 0) return { attack: true };
     if (s.player.body === 'spirit' && !armed) { armed = true; b.x = s.player.x + 55; b.y = s.player.y; G.beginAttack(s, b, Math.PI); }
-    if (armed && !pressed && b.state === 'windup' && remaining(b) <= 0.05) { pressed = true; return { attack: true }; }
+    if (armed && !pressed && b.state === 'windup' && remaining(b) <= 0.05) { pressed = true; return { parry: true }; }
   }, () => armed && !b.alive && s.t > 2.5, 1500);
   check('as a bomber: after your detonation ejects you, the spirit parries the next blast', !s.outcome && has(evs, 'deflect'), 'outcome=' + s.outcome + ' armed=' + armed + ' bomberAlive=' + b.alive);
 }
