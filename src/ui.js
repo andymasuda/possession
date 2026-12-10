@@ -707,7 +707,7 @@
     };
     const render = () => {
       const [h, count] = tabs[codexTab]();
-      const row = CODEX_TABS.map(([k, l], i) => `<button class="tab ${k === codexTab ? 'on' : ''}" data-tab="${k}">${l} <span class="dim">${i + 1}</span></button>`).join('');
+      const row = CODEX_TABS.map(([k, l]) => `<button class="tab ${k === codexTab ? 'on' : ''}" data-tab="${k}">${l}</button>`).join('');
       setScreen(`<div class="scr deep"><h2>Codex</h2><div class="tabs">${row}</div><div class="sub dim">${count}</div><div class="codex">${h}</div><button class="btn" data-a="back">Back</button></div>`);
     };
     render();
@@ -719,8 +719,7 @@
     keys((ev) => {
       if (ev.key === 'Escape') { title(app); return true; }
       const i = CODEX_TABS.findIndex(([k]) => k === codexTab);
-      const n = parseInt(ev.key, 10);
-      const j = n >= 1 && n <= CODEX_TABS.length ? n - 1 : ev.key === 'ArrowRight' ? (i + 1) % CODEX_TABS.length : ev.key === 'ArrowLeft' ? (i + CODEX_TABS.length - 1) % CODEX_TABS.length : -1;
+      const j = ev.key === 'ArrowRight' ? (i + 1) % CODEX_TABS.length : ev.key === 'ArrowLeft' ? (i + CODEX_TABS.length - 1) % CODEX_TABS.length : -1;
       if (j >= 0) { codexTab = CODEX_TABS[j][0]; render(); return true; }
     });
   }
