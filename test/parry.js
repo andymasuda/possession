@@ -36,7 +36,9 @@ function bomberDetonates(playerBody, at, opts) {
 }
 {
   const r = bomberDetonates('spirit', 0.15);
-  check('spirit, parry 0.15 s before impact: outside the 0.1 s window, too early', r.s.outcome === 'dead' && !has(r.evs, 'deflect'), 'outcome=' + r.s.outcome);
+  const late = bomberDetonates('spirit', 0.115);
+  check('spirit, parry 0.115 s before impact: inside the 0.125 s window', !late.s.outcome && has(late.evs, 'deflect'), 'outcome=' + late.s.outcome);
+  check('spirit, parry 0.15 s before impact: outside the 0.125 s window, too early', r.s.outcome === 'dead' && !has(r.evs, 'deflect'), 'outcome=' + r.s.outcome);
 }
 {
   const r = bomberDetonates('rat', null);

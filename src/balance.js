@@ -31,7 +31,7 @@
 
     // spirit parry (prototype): click as a bare spirit. Time flows while you parry, so you commit to it.
     // Tuned by hand in playtests: one window, caught or not.
-    parryWindow: 0.1, // world seconds the parry is live
+    parryWindow: 0.125, // world seconds the parry is live (7.5 frames at 60 fps)
     parryMinTime: 0.5, // the world must be moving at least this fast (time scale) to parry: no frozen-time parries
     parryCue: true, // attackers glint (and tink) shortly before their blow lands
     parryCueLead: 0.2, // world seconds before impact the glint fires (a warning, earlier than the window itself)
