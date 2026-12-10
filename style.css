@@ -198,14 +198,22 @@ body { cursor: crosshair; }
 .stats div { padding: 12px 14px; border-right: 1px solid var(--fg); }
 .stats div:last-child { border-right: none; }
 .stats b { display: block; font-size: 20px; letter-spacing: .1em; margin-bottom: 6px; }
-.stats.six { grid-template-columns: repeat(6, minmax(96px, 1fr)); }
-.sum { gap: 20px; }
+.stats.three { grid-template-columns: repeat(3, minmax(150px, 1fr)); }
+.sum { gap: 22px; }
+.hook { background: var(--bg); padding: 4px 14px; font-size: 11px; letter-spacing: .16em; text-transform: uppercase; border-left: 2px solid var(--fg); max-width: 760px; text-align: center; }
+.hook.big { background: var(--fg); color: var(--bg); border-left: none; padding: 6px 16px; letter-spacing: .2em; }
+.chain .lnk b { font-size: 10px; letter-spacing: .05em; }
+.sum-build { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; max-width: 560px; }
+.sum-build .perk-ico, .sum-build .res-chip { background-color: var(--bg); }
+.sum-build .perk-ico.relic, .sum-build .res-chip.awake { background: var(--fg); }
+.sum-foot { display: flex; gap: 28px; justify-content: center; flex-wrap: wrap; font-size: 11px; letter-spacing: .14em; background: var(--bg); padding: 4px 12px; }
+.lnkbtn { background: none; border: none; color: var(--fg); font: inherit; letter-spacing: inherit; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.lnkbtn:hover, .lnkbtn:focus-visible { text-decoration-style: double; outline: none; }
 .epitaph { background: var(--bg); padding: 6px 14px; max-width: 760px; text-align: center; font-size: 14px; line-height: 1.6; letter-spacing: .04em; font-style: italic; }
-.misses { display: flex; flex-direction: column; gap: 4px; align-items: center; }
-.misses div { background: var(--bg); padding: 3px 12px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; border-left: 2px solid var(--fg); }
+
 .morgue { font-family: var(--mono); font-size: 11px; width: min(760px, 92vw); background: var(--bg); color: var(--fg); border: 1px dashed var(--fg); padding: 8px 10px; }
 .morgue.hidden { display: none; }
-@media (max-width: 760px) { .stats.six { grid-template-columns: repeat(3, minmax(90px, 1fr)); } .stats.six div:nth-child(3) { border-right: none; } }
+@media (max-width: 560px) { .stats.three { grid-template-columns: repeat(3, minmax(90px, 1fr)); } }
 .stats span { font-size: 10px; letter-spacing: .25em; text-transform: uppercase; }
 
 /* settings */
@@ -226,8 +234,7 @@ body { cursor: crosshair; }
 .nature.on { background: var(--fg); color: var(--bg); }
 .nature.locked { border-style: dotted; cursor: default; }
 .nature.locked:hover { transform: none; }
-.deeds-new { display: flex; flex-direction: column; gap: 6px; align-items: center; }
-.deeds-new div { background: var(--fg); color: var(--bg); padding: 5px 14px; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; display: flex; gap: 14px; }
+
 .cx em { font-style: normal; font-size: 9px; letter-spacing: .2em; text-transform: uppercase; margin-top: auto; }
 .cx.deed { border-style: dashed; }
 .cx.deed.done { border-style: solid; border-width: 2px; }

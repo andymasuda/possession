@@ -476,53 +476,81 @@
 
   const fmtTime = (t) => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
 
-  // prev: this Grave's record before the run ended (for "new best" marks and near misses)
+  // The host chain, compressed: repeats fold into "×n", and only the last few bodies show
+  const CHAIN_SHOW = 8;
+  function chainHTML(run, win) {
+    const toks = []; // { b, n, x: host died after it }
+    for (const b of run.chain) {
+      if (b === '✕') { if (toks.length) toks[toks.length - 1].x = true; continue; }
+      const last = toks[toks.length - 1];
+      if (last && last.b === b && !last.x) last.n++; else toks.push({ b, n: 1, x: false });
+    }
+    const hidden = Math.max(0, toks.length - CHAIN_SHOW);
+    let h = hidden ? `<span class="lnk dim">+${hidden} earlier</span>` : `<span class="lnk">${glyphHTML('spirit')}</span>`;
+    toks.slice(hidden).forEach((k, i) => {
+      h += `<span class="lnk" style="animation-delay:${i * 50}ms"><span class="arrow dim">→</span>${glyphHTML(k.b)}${k.n > 1 ? `<b>×${k.n}</b>` : ''}</span>`;
+      if (k.x) h += `<span class="lnk x">✕</span>`;
+    });
+    if (!win) h += `<span class="lnk x">☠</span>`;
+    return h;
+  }
+
+  // One line worth reading: a new deed or grave, a revenant laid to rest, else the closest near miss
+  function hookHTML(app, run, snap, prev, unlockedTier) {
+    const fresh = run.deedsNew || [];
+    if (unlockedTier) return `<div class="hook big">grave ${unlockedTier} unsealed</div>`;
+    if (fresh.length) {
+      const d = PZ.DEED_BY_ID[fresh[0]];
+      const more = fresh.length > 1 ? ` · +${fresh.length - 1} more` : '';
+      return `<div class="hook big">deed · ${esc(d.name)} — ${esc(PZ.Meta.rewardText(d))}${more}</div>`;
+    }
+    if (run.revenant && run.revenant.slain) return `<div class="hook">${esc(run.revenant.name)} was laid to rest</div>`;
+    const m = PZ.Autopsy.nearMisses(run, snap, prev, app.deedMisses ? app.deedMisses(run) : [])[0];
+    return m ? `<div class="hook">${esc(m)}</div>` : '';
+  }
+
+  // The build as a row of icons (names on hover)
+  function buildIcons(run) {
+    let h = '';
+    for (const t in PZ.RESONANCE) if (run.mods.resonant[t]) h += `<span class="res-chip awake" title="${esc(PZ.RESONANCE[t].desc)}">${PZ.TAG_GLYPH[t]}<b>${esc(PZ.RESONANCE[t].name)}</b></span>`;
+    for (const id of run.relics) h += perkIco(id, 'relic');
+    for (const id of run.perks) h += perkIco(id, '');
+    for (const id of run.curses) h += perkIco(id, 'curse');
+    return h ? `<div class="sum-build">${h}</div>` : '';
+  }
+
+  // prev: this Grave's record before the run ended (for "best" marks and near misses)
   function summary(app, run, newRecord, unlockedTier, prev) {
     const win = run.outcome === 'victory';
     const A = PZ.Autopsy, snap = run.autopsy || null;
     prev = prev || {};
-    const misses = A.nearMisses(run, snap, prev, app.deedMisses ? app.deedMisses(run) : []);
-    const floor = win ? run.bal.floors : run.deathFloor;
-    const rec = [];
-    rec.push(`best floor ${Math.max(prev.best || 0, floor)}${floor > (prev.best || 0) && prev.best ? ' ✦ new' : ''}`);
-    rec.push(`best score ${Math.max(prev.score || 0, PZ.Run.score(run))}${newRecord && prev.score ? ' ✦ new' : ''}`);
-    if (win || prev.fastest) {
-      const fast = win && (!prev.fastest || run.stats.time < prev.fastest);
-      rec.push(`fastest ascent ${fmtTime(fast ? run.stats.time : prev.fastest)}${fast && prev.fastest ? ' ✦ new' : ''}`);
-    }
-    let chain = `<span class="lnk">${glyphHTML('spirit')}</span>`;
-    let i = 0;
-    for (const b of run.chain) {
-      if (b === '✕') chain += `<span class="lnk x" style="animation-delay:${(i++) * 40}ms">✕</span>`;
-      else chain += `<span class="lnk" style="animation-delay:${(i++) * 40}ms"><span class="arrow dim">→</span>${glyphHTML(b)}</span>`;
-    }
-    if (!win) chain += `<span class="lnk x">☠</span>`;
+    const score = PZ.Run.score(run);
+    const best = (b, isNew) => (isNew && b ? '✦ new best' : b ? 'best ' + b : '');
+    // three numbers: how far (or how fast, on a win), how many, and the score, each with its record
+    let first;
+    if (win) {
+      const fast = !prev.fastest || run.stats.time < prev.fastest;
+      first = [fmtTime(run.stats.time), 'ascent', best(prev.fastest ? fmtTime(prev.fastest) : 0, fast)];
+    } else first = [run.deathFloor, 'floor', best(prev.best, run.deathFloor > (prev.best || 0))];
+    const cells = [first, [run.stats.kills, 'slain', ''], [score, 'score', best(prev.score, newRecord)]];
+    const foot = ['seed ' + esc(run.seed), fmtTime(run.stats.time)];
+    if (run.tier) foot.push('grave ' + run.tier);
+    if (run.nature !== 'drifter') foot.push(esc(PZ.NATURE_BY_ID[run.nature].name.toLowerCase()));
     const morgue = A.morgue(run);
     setScreen(`<div class="scr deep sum">
       <div class="sum-title">${win ? 'Ascended' : 'Unmade'}</div>
-      <div class="epitaph">${esc(A.epitaph(run, snap))}${run.tier ? ` <span class="dim">· grave ${run.tier}</span>` : ''}</div>
-      <div class="chain">${chain}</div>
-      ${run.revenant && run.revenant.slain ? `<div class="sub">${esc(run.revenant.name)} was laid to rest</div>` : ''}
-      ${misses.length ? `<div class="misses">${misses.map((m) => `<div>${esc(m)}</div>`).join('')}</div>` : ''}
-      ${(run.deedsNew || []).length ? `<div class="deeds-new">${run.deedsNew.map((id) => { const d = PZ.DEED_BY_ID[id]; return `<div><b>DEED · ${esc(d.name)}</b><span>${esc(PZ.Meta.rewardText(d))}</span></div>`; }).join('')}</div>` : ''}
-      <div class="stats six">
-        <div><b>${floor}</b><span>floor</span></div>
-        <div><b>${run.stats.kills}</b><span>slain</span></div>
-        <div><b>${run.stats.possessions}</b><span>bodies</span></div>
-        <div><b>${run.stats.ejections}</b><span>ejections</span></div>
-        <div><b>${run.stats.essence}</b><span>essence</span></div>
-        <div><b>${PZ.Run.score(run)}</b><span>score</span></div>
-      </div>
-      <div class="sub">${rec.join(' · ')}</div>
-      ${parryLine(run)}
-      ${buildHTML(run, true)}
-      <div class="sub dim">seed ${esc(run.seed)} · ${fmtTime(run.stats.time)} of world time${unlockedTier ? ` · grave ${unlockedTier} unsealed` : ''}</div>
-      <div class="row"><button class="btn" data-a="again">Descend again <span class="dim">[R]</span></button><button class="btn ghost" data-a="seed">Same seed</button><button class="btn ghost" data-a="copy">Copy</button><button class="btn ghost" data-a="title">Title</button></div>
+      <div class="epitaph">${esc(A.epitaph(run, snap))}</div>
+      <div class="chain">${chainHTML(run, win)}</div>
+      ${hookHTML(app, run, snap, prev, unlockedTier)}
+      <div class="stats three">${cells.map(([v, l, b]) => `<div><b>${v}</b><span>${l}${b ? ' · ' + b : ''}</span></div>`).join('')}</div>
+      ${buildIcons(run)}
+      <button class="btn" data-a="again">Descend again <span class="dim">[R]</span></button>
+      <div class="sum-foot"><span><button class="lnkbtn" data-a="seed">same seed</button> · <button class="lnkbtn" data-a="copy">copy</button> · <button class="lnkbtn" data-a="title">title</button></span><span class="dim">${foot.join(' · ')}</span></div>
       <input class="morgue hidden" readonly value="${esc(morgue)}" />
     </div>`);
     const copy = (btn) => {
-      const done = () => { btn.textContent = 'Copied'; };
-      const fallback = () => { const m = screen().querySelector('.morgue'); m.classList.remove('hidden'); m.focus(); m.select(); btn.textContent = 'Ctrl+C'; };
+      const done = () => { btn.textContent = 'copied'; };
+      const fallback = () => { const m = screen().querySelector('.morgue'); m.classList.remove('hidden'); m.focus(); m.select(); btn.textContent = 'ctrl+c'; };
       try { navigator.clipboard.writeText(morgue).then(done, fallback); } catch (e) { fallback(); }
     };
     screen().onclick = (ev) => {
