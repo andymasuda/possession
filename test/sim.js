@@ -8,6 +8,7 @@ const ROOT = path.join(__dirname, '..');
 const FILES = [
   'src/rng.js', 'src/vec.js', 'src/balance.js', 'src/data/bodies.js', 'src/data/perks.js',
   'src/arena.js', 'src/physics.js', 'src/game.js', 'src/ai.js', 'src/data/bosses.js', 'src/run.js',
+  'src/autopsy.js',
 ];
 for (const f of FILES) vm.runInThisContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), { filename: f });
 const PZ = globalThis.PZ;
@@ -213,6 +214,7 @@ function playRun(seed, tier, opts) {
       log.floors.push({ floor: run.floor, type, t: s.t, outcome: s.outcome });
       const fs_ = FS[run.floor] || (FS[run.floor] = { n: 0, t: 0, ej: 0, dmg: 0, enemies: 0, kills: 0, toll: 0 });
       fs_.n++; fs_.t += s.t; fs_.ej += s.stats.ejections; fs_.dmg += s.stats.damageTaken; fs_.kills += s.stats.kills; fs_.toll += s.dreadTolled ? 1 : 0;
+      if (s.outcome === 'dead') run.autopsy = PZ.Autopsy.snapshot(s);
       const r = PZ.Run.endFloor(run, s);
       if (r === 'dead' || r === 'victory') break;
       if (r === 'ossuary') PZ.Run.ossuaryClaim(run, PZ.Run.canOssuaryMend(run) ? 'mend' : 'essence');
@@ -231,6 +233,11 @@ function playRun(seed, tier, opts) {
     const doors = PZ.Run.makeDoors(run);
     PZ.Run.chooseDoor(run, rng.pick(doors));
   }
+  // the death screen's text must build for every outcome
+  const misses = PZ.Autopsy.nearMisses(run, run.autopsy, { best: 6, score: 1 }, []);
+  log.autopsy = PZ.Autopsy.epitaph(run, run.autopsy) + (misses.length ? '  | ' + misses.join(' | ') : '');
+  log.morgue = PZ.Autopsy.morgue(run);
+  if (!log.autopsy || /undefined|NaN/.test(log.autopsy + log.morgue)) errors.push('autopsy text: ' + log.autopsy + ' / ' + log.morgue);
   return { run, errors, log };
 }
 
@@ -268,6 +275,7 @@ if (process.env.PERKTEST) {
 
 const t0 = Date.now();
 const deaths = {}, causes = {}, byType = {};
+const autopsySamples = [];
 let wins = 0, possessions = 0, ejections = 0, essence = 0, errCount = 0, timeouts = 0, floorTime = 0, floorsPlayed = 0;
 const errSamples = new Set();
 for (let i = 0; i < RUNS; i++) {
@@ -284,6 +292,7 @@ for (let i = 0; i < RUNS; i++) {
   }
   possessions += run.stats.possessions; ejections += run.stats.ejections; essence += run.stats.essence;
   for (const f of log.floors) { floorTime += f.t; floorsPlayed++; byType[f.type] = (byType[f.type] || 0) + 1; }
+  if (i < 6) autopsySamples.push(log.autopsy, '    ' + log.morgue);
 }
 const secs = ((Date.now() - t0) / 1000).toFixed(1);
 console.log(`\n${RUNS} runs at Grave ${TIER} in ${secs}s`);
@@ -299,6 +308,8 @@ console.log(`ejections: ${EJ.n}  avg nearest husk ${(EJ.nearSum / Math.max(1, EJ
 console.log('per floor: n  time  ejections  dmg  kills  tolled%');
 for (let f = 1; f <= 12; f++) { const x = FS[f]; if (!x) continue; console.log(`  ${String(f).padStart(2)}: ${String(x.n).padStart(3)}  ${(x.t / x.n).toFixed(1).padStart(5)}s  ${(x.ej / x.n).toFixed(2)}  ${(x.dmg / x.n).toFixed(1)}  ${(x.kills / x.n).toFixed(1)}  ${(100 * x.toll / x.n).toFixed(0)}%`); }
 console.log('chain events:', JSON.stringify(EVC), ' best multi-kill:', maxCombo);
+console.log('autopsy samples:');
+for (const a of autopsySamples) console.log('  ', a);
 console.log('invariant errors:', errCount);
 for (const e of [...errSamples].slice(0, 8)) console.log('  ', e);
 if (errCount) process.exitCode = 1;

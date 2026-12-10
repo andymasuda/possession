@@ -131,6 +131,7 @@
       t.alive = false;
       s.outcome = 'dead';
       s.deathCause = src ? (B[src.body] ? B[src.body].name : src.body) : opts.cause || 'the dark';
+      s.killer = src && B[src.body] ? { body: src.body, elite: src.elite || null, revenant: src.revenant || null } : null;
       s.hitStop = Math.max(s.hitStop, 0.12);
       ev(s, 'spiritdeath', { x: t.x, y: t.y, dirx, diry, id: t.id });
       return true;
@@ -342,6 +343,7 @@
     s.stats.ejections++;
     s.hostFloors = 0;
     s.prevBody = host.body;
+    s.prevElite = host.elite;
     ev(s, 'eject', { x: host.x, y: host.y, id: sp.id, hostId: host.id, body: host.body });
     if (s.startPhase === false && s.run) s.run.chain.push('✕');
   }
@@ -865,7 +867,8 @@
       let left = 0;
       for (const e of s.entities) if (e.alive && e.team === 'enemy' && e.body !== 'shade') left++;
       s.clean = left === 0;
-      if (s.clean) s.stats.essence += s.bal.cleanBonus + (s.mods.robber ? 1 : 0);
+      s.cleanBonus = s.clean ? s.bal.cleanBonus + (s.mods.robber ? 1 : 0) : 0;
+      s.stats.essence += s.cleanBonus;
       ev(s, 'exit', { x: pl.x, y: pl.y });
     }
   }

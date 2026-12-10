@@ -276,7 +276,7 @@
       const t = PZ.TIERS[i];
       const locked = i > st.unlocked;
       const rec = st.records[i];
-      h += `<button class="tier ${locked ? 'locked' : ''}" data-t="${i}" ${locked ? 'disabled' : ''}><b>${t.name.toUpperCase()}</b><span>${locked ? '— sealed —' : esc(t.desc)}${rec ? `<br>best floor ${rec.best || 0}${rec.wins ? ' · ' + rec.wins + ' wins' : ''}` : ''}</span></button>`;
+      h += `<button class="tier ${locked ? 'locked' : ''}" data-t="${i}" ${locked ? 'disabled' : ''}><b>${t.name.toUpperCase()}</b><span>${locked ? '— sealed —' : esc(t.desc)}${rec ? `<br>best floor ${rec.best || 0}${rec.score ? ' · ' + rec.score + ' pts' : ''}${rec.wins ? ' · ' + rec.wins + ' wins' : ''}${rec.fastest ? ' · ' + fmtTime(rec.fastest) : ''}` : ''}</span></button>`;
     }
     setScreen(`<div class="scr deep"><h2>Choose your grave</h2><div class="sub dim">tiers stack: each includes all before it</div><div class="tiers">${h}</div><button class="btn ghost" data-a="back">Back</button></div>`);
     screen().onclick = (ev) => {
@@ -326,6 +326,7 @@
     const relic = kind === 'relic';
     const titleTxt = relic ? 'Claim a relic' : kind === 'draft-rare' ? 'A rare gift' : 'Choose a gift';
     setScreen(`<div class="scr"><h2>${titleTxt}</h2><div class="sub dim">${relic ? 'the boss leaves something behind' : 'perks stay with your spirit across every body'}</div>
+      ${app.run.lastClean ? `<div class="sub">cleared clean · +${app.run.lastClean} ◆</div>` : ''}
       <div class="row">${ids.map((id, i) => cardHTML(id, i, `<div class="c-key dim">[${i + 1}]</div>`, app.run)).join('')}</div>
       ${relic ? '' : `<button class="btn ghost" data-a="skip">Skip · +${app.run.bal.skipDraftEssence} ◆</button>`}</div>`);
     screen().querySelectorAll('.card').forEach(tilt);
@@ -443,8 +444,22 @@
     return `<div class="build${compact ? ' compact' : ''}">${res ? `<div class="b-resos">${res}</div>` : ''}<div class="b-list">${list}</div></div>`;
   }
 
-  function summary(app, run, newRecord, unlockedTier) {
+  const fmtTime = (t) => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+
+  // prev: this Grave's record before the run ended (for "new best" marks and near misses)
+  function summary(app, run, newRecord, unlockedTier, prev) {
     const win = run.outcome === 'victory';
+    const A = PZ.Autopsy, snap = run.autopsy || null;
+    prev = prev || {};
+    const misses = A.nearMisses(run, snap, prev, app.deedMisses ? app.deedMisses(run) : []);
+    const floor = win ? run.bal.floors : run.deathFloor;
+    const rec = [];
+    rec.push(`best floor ${Math.max(prev.best || 0, floor)}${floor > (prev.best || 0) && prev.best ? ' ✦ new' : ''}`);
+    rec.push(`best score ${Math.max(prev.score || 0, PZ.Run.score(run))}${newRecord && prev.score ? ' ✦ new' : ''}`);
+    if (win || prev.fastest) {
+      const fast = win && (!prev.fastest || run.stats.time < prev.fastest);
+      rec.push(`fastest ascent ${fmtTime(fast ? run.stats.time : prev.fastest)}${fast && prev.fastest ? ' ✦ new' : ''}`);
+    }
     let chain = `<span class="lnk">${glyphHTML('spirit')}</span>`;
     let i = 0;
     for (const b of run.chain) {
@@ -452,28 +467,47 @@
       else chain += `<span class="lnk" style="animation-delay:${(i++) * 40}ms"><span class="arrow dim">→</span>${glyphHTML(b)}</span>`;
     }
     if (!win) chain += `<span class="lnk x">☠</span>`;
-    const mins = Math.floor(run.stats.time / 60), secs = Math.floor(run.stats.time % 60);
-    setScreen(`<div class="scr deep">
+    const morgue = A.morgue(run);
+    setScreen(`<div class="scr deep sum">
       <div class="sum-title">${win ? 'Ascended' : 'Unmade'}</div>
-      <div class="sub">${win ? 'you walked out of the dark' : `floor ${run.deathFloor} · undone by ${esc(run.deathCause || 'the dark')}`}${run.tier ? ' · grave ' + run.tier : ''}</div>
+      <div class="epitaph">${esc(A.epitaph(run, snap))}${run.tier ? ` <span class="dim">· grave ${run.tier}</span>` : ''}</div>
       <div class="chain">${chain}</div>
-      <div class="stats">
-        <div><b>${win ? 12 : run.deathFloor}</b><span>floor</span></div>
+      ${misses.length ? `<div class="misses">${misses.map((m) => `<div>${esc(m)}</div>`).join('')}</div>` : ''}
+      <div class="stats six">
+        <div><b>${floor}</b><span>floor</span></div>
         <div><b>${run.stats.kills}</b><span>slain</span></div>
         <div><b>${run.stats.possessions}</b><span>bodies</span></div>
-        <div><b>${PZ.Run.score(run)}</b><span>score${newRecord ? ' · best' : ''}</span></div>
+        <div><b>${run.stats.ejections}</b><span>ejections</span></div>
+        <div><b>${run.stats.essence}</b><span>essence</span></div>
+        <div><b>${PZ.Run.score(run)}</b><span>score</span></div>
       </div>
+      <div class="sub">${rec.join(' · ')}</div>
       ${buildHTML(run, true)}
-      <div class="sub dim">seed ${esc(run.seed)} · ${mins}:${String(secs).padStart(2, '0')} of world time${unlockedTier ? ` · grave ${unlockedTier} unsealed` : ''}</div>
-      <div class="row"><button class="btn" data-a="again">Descend again</button><button class="btn ghost" data-a="seed">Same seed</button><button class="btn ghost" data-a="title">Title</button></div>
+      <div class="sub dim">seed ${esc(run.seed)} · ${fmtTime(run.stats.time)} of world time${unlockedTier ? ` · grave ${unlockedTier} unsealed` : ''}</div>
+      <div class="row"><button class="btn" data-a="again">Descend again <span class="dim">[R]</span></button><button class="btn ghost" data-a="seed">Same seed</button><button class="btn ghost" data-a="copy">Copy</button><button class="btn ghost" data-a="title">Title</button></div>
+      <input class="morgue hidden" readonly value="${esc(morgue)}" />
     </div>`);
+    const copy = (btn) => {
+      const done = () => { btn.textContent = 'Copied'; };
+      const fallback = () => { const m = screen().querySelector('.morgue'); m.classList.remove('hidden'); m.focus(); m.select(); btn.textContent = 'Ctrl+C'; };
+      try { navigator.clipboard.writeText(morgue).then(done, fallback); } catch (e) { fallback(); }
+    };
     screen().onclick = (ev) => {
       const a = ev.target.closest('[data-a]'); if (!a) return;
       if (a.dataset.a === 'again') app.startRun(null, run.tier);
       if (a.dataset.a === 'seed') app.startRun(run.seed, run.tier);
+      if (a.dataset.a === 'copy') copy(a);
       if (a.dataset.a === 'title') app.toTitle();
     };
-    keys((ev) => { if (ev.key === 'Enter') { app.startRun(null, run.tier); return true; } if (ev.key === 'Escape') { app.toTitle(); return true; } });
+    // Space is held during play: ignore restart keys for a moment so a death never skips its own screen
+    const t0 = performance.now();
+    const RESTART = { Enter: 1, ' ': 1, r: 1, R: 1 };
+    keys((ev) => {
+      if (ev.target && ev.target.tagName === 'INPUT') return;
+      if (ev.key === 'Escape') { app.toTitle(); return true; }
+      if (performance.now() - t0 < 800 || ev.repeat) return;
+      if (RESTART[ev.key]) { app.startRun(null, run.tier); return true; }
+    });
   }
 
   function settings(app, onBack) {

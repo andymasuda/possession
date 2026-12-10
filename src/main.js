@@ -211,6 +211,7 @@
 
     finishFloor() {
       const run = this.run, s = this.s;
+      if (s.outcome === 'dead') run.autopsy = PZ.Autopsy.snapshot(s);
       const r = PZ.Run.endFloor(run, s);
       for (const b of PZ.ROSTER) if (run.seen[b]) this.store.codex.bodies[b] = true;
       if (r === 'dead' || r === 'victory') { this.endRun(); return; }
@@ -259,6 +260,7 @@
       const run = this.run;
       const st = this.store;
       const rec = st.records[run.tier] || (st.records[run.tier] = { best: 0, wins: 0, fastest: 0, score: 0 });
+      const prev = Object.assign({}, rec);
       const floor = run.outcome === 'victory' ? 12 : run.deathFloor;
       rec.best = Math.max(rec.best || 0, floor);
       const score = PZ.Run.score(run);
@@ -274,7 +276,7 @@
       this.transition(() => {
         this.state = 'summary';
         UI.showHUD(false); UI.letterbox(false);
-        UI.summary(this, run, newRecord, unlocked);
+        UI.summary(this, run, newRecord, unlocked, prev);
       }, 0.6, 0.6);
     },
 

@@ -59,6 +59,7 @@
     run.essence += st.essence;
     run.stats.essence += st.essence;
     run.stats.floorsCleared++;
+    run.lastClean = s.cleanBonus || 0;
     const p = s.player;
     if (p.alive && p.body !== 'spirit') {
       run.carry = { body: p.body, hp: p.hp, maxHp: p.maxHp, elite: p.elite, rot: p.rot, warded: p.warded, hostFloors: s.hostFloors + 1, prevBody: s.prevBody };
