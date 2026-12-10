@@ -1,4 +1,4 @@
-// Boss scripts: Ossuary Mother (act 1), Twin Lances (act 2), The Hollow (act 3).
+// Boss scripts: the Ossuary Mother (act I), the Waking & the Still (act II), the Hollow (act III).
 (function () {
   const PZ = (globalThis.PZ = globalThis.PZ || {});
   const V = PZ.V;

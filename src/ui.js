@@ -668,7 +668,7 @@
           if (st.possessed) rec.push('worn ' + st.possessed + '×');
           if (st.kills) rec.push(st.kills + ' slain in it');
           if (st.killedBy) rec.push('ended you ' + st.killedBy + '×');
-          h += card(glyphHTML(b), B[b].name, `${B[b].hp} HP · act ${B[b].act} · ${esc(B[b].desc)}`, rec.join(' · '));
+          h += card(glyphHTML(b), B[b].name, `${B[b].hp} HP · act ${ROMAN[B[b].act]} · ${esc(B[b].desc)}`, rec.join(' · '));
         }
         return [h, `${n} / ${PZ.ROSTER.length} bodies met`];
       },
@@ -684,7 +684,7 @@
           const m = meta.bosses[a];
           if (!m || !m.met) { h += unk; continue; }
           n++;
-          h += card(big('♛'), PZ.Bosses.NAMES[a], `act ${a} · ${esc(PZ.Bosses.SUBTITLES[a])} · ${esc(PZ.Bosses.DESCS[a])}`, '', 'res');
+          h += card(big('♛'), PZ.Bosses.NAMES[a], `act ${ROMAN[a]} · ${esc(PZ.Bosses.SUBTITLES[a])} · ${esc(PZ.Bosses.DESCS[a])}`, '', 'res');
         }
         for (const k of PZ.ELITE_KEYS) {
           total++;
