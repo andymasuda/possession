@@ -66,7 +66,7 @@
   ];
 
   const RELICS = [
-    { id: 'legion', name: 'Legion', tag: 'relic', rarity: 'relic', desc: 'Right-click uses your previous host\'s attack.', apply: (m) => { m.legion = true; } },
+    { id: 'legion', name: 'Legion', tag: 'relic', rarity: 'relic', desc: 'Q (or middle-click) uses your previous host\'s attack.', apply: (m) => { m.legion = true; } },
     { id: 'mirror', name: 'Mirror', tag: 'relic', rarity: 'relic', desc: 'Husks from your own kills never fade.', apply: (m) => { m.mirror = true; } },
     { id: 'blackbell', name: 'Black Bell', tag: 'relic', rarity: 'relic', desc: 'Shades can be slain and possessed.', apply: (m) => { m.blackBell = true; } },
     { id: 'thorns', name: 'Crown of Thorns', tag: 'relic', rarity: 'relic', desc: 'When your host is hurt, nearby enemies take 1.', apply: (m) => { m.thorns = true; } },

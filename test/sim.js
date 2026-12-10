@@ -13,6 +13,8 @@ const FILES = [
 for (const f of FILES) vm.runInThisContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), { filename: f });
 const PZ = globalThis.PZ;
 const V = PZ.V;
+// same overrides as the ?parry...= URL params, from the environment (parryHost=false node test/sim.js)
+for (const k in process.env) if (/^parry[A-Za-z]+$/.test(k) && k in PZ.BALANCE_BASE) { const v = process.env[k]; PZ.BALANCE_BASE[k] = v === 'true' ? true : v === 'false' ? false : parseFloat(v); }
 
 const RUNS = parseInt(process.argv[2] || '150', 10);
 const TIER = parseInt(process.argv[3] || '0', 10);
@@ -127,18 +129,18 @@ function makeBot(s) {
       const d = V.dist(pr.x, pr.y, p.x, p.y);
       if (d < 110) { const l = Math.hypot(pr.vx, pr.vy) || 1; const ax = -pr.vy / l, ay = pr.vx / l; const sd = (p.x - pr.x) * ax + (p.y - pr.y) * ay >= 0 ? 1 : -1; mx = ax * sd * 3; my = ay * sd * 3; moving = true; }
     }
-    // BOTPARRY=1: as a spirit, parry blows that are about to land and bolts that are about to arrive
-    if (process.env.BOTPARRY && p.body === 'spirit' && !s.startPhase) {
+    // BOTPARRY=1: parry blows that are about to land and bolts that are about to arrive (perfect reflexes)
+    if (process.env.BOTPARRY && (p.body === 'spirit' || (s.bal.parryHost && p.state === 'move')) && !s.startPhase) {
       const W = s.bal.parryWindow * 0.6;
       for (const e of s.entities) {
         if (!e.alive || e.isPlayer || !e.atk || e.state !== 'windup') continue;
         if (!telegraphThreat(s, e, p)) continue;
-        if (e.atk.windup * (e.wmul || 1) - e.st <= W) inp.attack = true;
+        if (e.atk.windup * (e.wmul || 1) - e.st <= W) inp.parry = true;
       }
       for (const pr of s.projs) {
         if (!pr.alive || pr.team === 'player') continue;
         const sp = Math.hypot(pr.vx, pr.vy) || 1, d = V.dist(pr.x, pr.y, p.x, p.y);
-        if (d / sp <= W && ((p.x - pr.x) * pr.vx + (p.y - pr.y) * pr.vy) > 0) inp.attack = true;
+        if (d / sp <= W && ((p.x - pr.x) * pr.vx + (p.y - pr.y) * pr.vy) > 0) inp.parry = true;
       }
     }
     const l = Math.hypot(mx, my) || 1;

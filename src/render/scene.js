@@ -1229,6 +1229,14 @@
             ctx.strokeStyle = G(0.6 + (this.rotPulse || 0) * 0.4); ctx.lineWidth = 1.5 * U;
             ctx.beginPath(); ctx.arc(x, y, e.r + 9, -Math.PI / 2, -Math.PI / 2 + TAU * pr); ctx.stroke();
             this.pips(ctx, x, y - e.r - 16, e.hp, e.maxHp, U, 1);
+            if (e.parryT > 0) {
+              const k = V.clamp(e.parryT / s.bal.parryWindow, 0, 1);
+              ctx.strokeStyle = G(1); ctx.lineWidth = 3 * U;
+              ctx.beginPath(); ctx.arc(x, y, e.r + 6 + 10 * k, 0, TAU); ctx.stroke();
+            } else if (e.parryRec > 0) {
+              ctx.strokeStyle = G(0.7); ctx.lineWidth = 1.5 * U; ctx.setLineDash([3 * U, 4 * U]);
+              ctx.beginPath(); ctx.arc(x, y, e.r + 8, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+            }
           } else if (e.parryT > 0) {
             // parry live: a hard ring that tightens as the window closes
             const k = V.clamp(e.parryT / s.bal.parryWindow, 0, 1);

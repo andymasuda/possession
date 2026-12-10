@@ -41,6 +41,8 @@
     parryHitStop: 0.14, // real seconds of freeze on contact
     parrySlowmo: 0.35, // real seconds of slow world after, to make your move
     parryCharges: 0, // 0 = unlimited; N = successful parries per ejection
+    parryHost: true, // hosts parry too (right-click / K); their reward is a readied counterattack
+    parryHostDamage: 0, // a host's parry stuns and knocks back but deals this much (the counter is yours to land)
 
     // rot
     rotInterval: 10,

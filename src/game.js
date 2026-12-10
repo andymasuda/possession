@@ -113,8 +113,8 @@
       if (t.painMark) { amount += 2; t.painMark = false; }
     }
 
-    // Player spirit
-    if (t.isPlayer && t.body === 'spirit' && t.parryT > 0 && srcTeam === 'enemy' && canParry(s, t)) {
+    // Parry (spirit or host)
+    if (t.isPlayer && t.parryT > 0 && srcTeam === 'enemy' && canParry(s, t)) {
       deflect(s, t, src, dirx, diry);
       return false;
     }
@@ -336,6 +336,7 @@
     e.maxHp = B[body].hp + m.maxHpAdd + m.hunger;
     e.hp = e.maxHp;
     e.speed = B[body].speed * m.hostSpeedMul * s.bal.hostSpeedMul;
+    e.parryT = 0; e.parryRec = 0; e.parryLeft = s.bal.parryCharges;
     if (elite) applyElite(e, elite);
     if (carry) { e.maxHp = carry.maxHp; e.hp = carry.hp; e.rot = carry.rot || 0; e.warded = !!carry.warded; e.noRot = !!carry.noRot; }
     computeAtk(s, e);
@@ -372,13 +373,15 @@
     p.invuln = Math.max(p.invuln, b.parryInvuln); p.invulnMax = p.invuln;
     if (b.parryCharges) p.parryLeft--;
     s.parryCd = 0;
+    const host = p.body !== 'spirit';
+    if (host) { p.cd = 0; p.reaperReady = false; } // the counter: your next attack is ready now
     // consecutive parries climb (world time: standing still keeps the streak)
     s.parryChain = s.t - (s.parryLastT === undefined ? -99 : s.parryLastT) < 3 ? (s.parryChain || 0) + 1 : 1;
     s.parryLastT = s.t;
     s.hitStop = Math.max(s.hitStop, b.parryHitStop);
     s.slowmoT = Math.max(s.slowmoT, b.parrySlowmo);
     if (s.run && s.run.parry) { const P = s.run.parry; P.ok++; P.lead += lead; }
-    ev(s, 'deflect', { x: p.x - dirx * p.r, y: p.y - diry * p.r, ang: Math.atan2(-diry, -dirx), id: p.id, n: s.parryChain, lead });
+    ev(s, 'deflect', { x: p.x - dirx * p.r, y: p.y - diry * p.r, ang: Math.atan2(-diry, -dirx), id: p.id, n: s.parryChain, lead, host });
     if (!src || !src.alive || src.isPlayer || !B[src.body]) return;
     const a = Math.atan2(src.y - p.y, src.x - p.x);
     const stun = b.parryStagger;
@@ -389,13 +392,14 @@
       if (!src.def.unkillable) src.provokeT = 3 + stun;
     }
     src.kx += Math.cos(a) * 340; src.ky += Math.sin(a) * 340; src.knockT = 0.22;
-    if (b.parryDamage > 0) damage(s, src, b.parryDamage, p, Math.cos(a), Math.sin(a), 0, { cause: 'a parry' });
+    const dmg = host ? b.parryHostDamage : b.parryDamage;
+    if (dmg > 0) damage(s, src, dmg, p, Math.cos(a), Math.sin(a), 0, { cause: 'a parry' });
   }
 
   // Readability cue: an attacker glints when its blow will land on your spirit inside the parry window
   function parryCues(s) {
     const p = s.player;
-    if (!s.bal.parryCue || !p.alive || p.body !== 'spirit' || s.startPhase) return;
+    if (!s.bal.parryCue || !p.alive || s.startPhase || (p.body !== 'spirit' && !s.bal.parryHost)) return;
     for (const e of s.entities) {
       if (!e.alive || e.team !== 'enemy' || e.state !== 'windup' || e.glinted || !e.atk) continue;
       const a = e.atk, d = V.dist(e.x, e.y, p.x, p.y) - p.r - e.r;
@@ -733,7 +737,7 @@
       prevBody: carry ? carry.prevBody : null,
       gorgeCount: 0, wardUsed: false, secondSkinUsed: false,
       flowT: 0, attackers: 0, bellT: 0, hollowFloor: false,
-      consumed: { attack: false, alt: false, possess: false },
+      consumed: { attack: false, alt: false, parry: false, possess: false },
       legionCd: 0, swapCd: 0, parryCd: 0,
       combo: { n: 0, last: -99 }, echoes: [], possessAt: -99,
     };
@@ -871,7 +875,7 @@
   const dirTmp = { x: 0, y: 0 };
 
   function step(s, input, dt) {
-    s.consumed.attack = s.consumed.alt = s.consumed.possess = false;
+    s.consumed.attack = s.consumed.alt = s.consumed.parry = s.consumed.possess = false;
     // remember previous positions for interpolation
     for (let i = 0; i < s.entities.length; i++) { const e = s.entities[i]; e.px = e.x; e.py = e.y; }
     for (let i = 0; i < s.projs.length; i++) { const p = s.projs[i]; p.px = p.x; p.py = p.y; }
@@ -1025,14 +1029,15 @@
     }
 
     // attacks
+    const parrying = p.parryT > 0 || p.parryRec > 0;
     if (p.body !== 'spirit' && p.atk) {
-      if (p.state === 'move' && p.cd <= 0 && input.attack && !locked) {
+      if (p.state === 'move' && p.cd <= 0 && input.attack && !locked && !parrying) {
         s.consumed.attack = true;
         beginAttack(s, p, aimAng);
       }
       if (p.state !== 'move') updateAttack(s, p, dt);
       // Legion alt-fire: previous host's attack
-      if (s.mods.legion && input.alt && s.prevBody && s.legionCd <= 0 && p.state === 'move' && !locked && B[s.prevBody].attack) {
+      if (s.mods.legion && input.alt && s.prevBody && s.legionCd <= 0 && p.state === 'move' && !locked && !parrying && B[s.prevBody].attack) {
         s.consumed.alt = true;
         const saved = p.atk;
         const tmpE = { atk: null, def: B[s.prevBody], team: 'player', isPlayer: true };
@@ -1046,9 +1051,12 @@
     }
 
     if (!p.alive) return; // detonated
-    // spirit parry: the attack button does nothing else for a bare spirit
-    if (p.body === 'spirit' && input.attack && !locked && !(s.parryCd > 0) && !(p.parryT > 0) && !(p.parryRec > 0) && canParry(s, p)) {
-      s.consumed.attack = true;
+    // parry: right-click / K anywhere; a bare spirit can't attack, so its left-click parries too.
+    // A host must be between swings to parry.
+    const wantParry = input.parry || (p.body === 'spirit' && input.attack);
+    const free = p.body === 'spirit' || (s.bal.parryHost && p.state === 'move');
+    if (wantParry && free && !locked && !(s.parryCd > 0) && !parrying && canParry(s, p)) {
+      if (input.parry) s.consumed.parry = true; else s.consumed.attack = true;
       p.parryT = s.bal.parryWindow; p.parryHit = false;
       s.parryCd = s.bal.parryCooldown;
       if (s.run) (s.run.parry || (s.run.parry = { press: 0, ok: 0, lead: 0 })).press++;
@@ -1101,7 +1109,7 @@
           if (V.dist2(t.x, t.y, pr.x, pr.y) <= (t.r + pr.r) ** 2) {
             const sp = Math.sqrt(pr.vx * pr.vx + pr.vy * pr.vy) || 1;
             // a parrying spirit sends bolts back at whoever loosed them
-            if (t.isPlayer && t.body === 'spirit' && t.parryT > 0 && pr.team === 'enemy' && canParry(s, t)) {
+            if (t.isPlayer && t.parryT > 0 && pr.team === 'enemy' && canParry(s, t)) {
               const owner = s.entities.find((e) => e.id === pr.ownerId && e.alive);
               const ang = owner ? Math.atan2(owner.y - pr.y, owner.x - pr.x) : Math.atan2(-pr.vy, -pr.vx);
               deflect(s, t, null, pr.vx / sp, pr.vy / sp);

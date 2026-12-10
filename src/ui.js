@@ -201,7 +201,7 @@
     if (s.startPhase) hint = 'Touch a husk to possess it';
     else if (p.body === 'spirit') hint = 'One hit ends you · <kbd>Click</kbd> parry as it lands · reach a husk';
     else if (s.portalOpen) hint = 'The way is open';
-    else hint = `<kbd>WASD</kbd> move · <kbd>Click</kbd> strike${s.mods.noSwap ? '' : ' · <kbd>E</kbd> swap'} · <kbd>Space</kbd> let time pass`;
+    else hint = `<kbd>WASD</kbd> move · <kbd>Click</kbd> strike${s.bal.parryHost ? ' · <kbd>Right-click</kbd> parry' : ''}${s.mods.noSwap ? '' : ' · <kbd>E</kbd> swap'} · <kbd>Space</kbd> let time pass`;
     if (hud.hint !== hint) { hud.hint = hint; $('hint').innerHTML = hint; }
   }
   function resTxt(run, id) {
@@ -612,9 +612,10 @@
     setScreen(`<div class="scr deep"><h2>Paused</h2>
       <div class="pause-help">
         <kbd>WASD</kbd> move — time flows only while you move<br>
-        <kbd>Mouse</kbd> aim · <kbd>Click</kbd> / <kbd>J</kbd> strike · <kbd>Right-click</kbd> legion<br>
+        <kbd>Mouse</kbd> aim · <kbd>Click</kbd> / <kbd>J</kbd> strike · <kbd>Right-click</kbd> / <kbd>K</kbd> parry · <kbd>Q</kbd> legion<br>
         <kbd>E</kbd> swap into a husk (cooldown) · <kbd>Space</kbd> let time pass<br>
-        As a bare spirit, <kbd>Click</kbd> parries: time flows while you do — catch the blow and its owner reels<br>
+        Parry as the blow lands: its owner reels, and a host's next strike is ready at once. Time flows while you parry.<br>
+        A bare spirit can't strike, so its <kbd>Click</kbd> parries too<br>
         Kill the crowned Keyholder to open the way. Husks fade — and weaken as they fade.
       </div>
       ${app.run ? parryLine(app.run) + buildHTML(app.run, false) : ''}

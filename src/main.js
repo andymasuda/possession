@@ -13,9 +13,9 @@
   // ------------------------------------------------------------------ input
   const input = {
     keys: Object.create(null), mx: 0, my: 0, mouseDown: false, rightDown: false,
-    attackBuf: 0, altBuf: 0, possessBuf: 0, lastMouse: 0, kbAim: false,
+    attackBuf: 0, altBuf: 0, parryBuf: 0, possessBuf: 0, lastMouse: 0, kbAim: false,
   };
-  const inp = { mx: 0, my: 0, ax: 0, ay: 0, attack: false, alt: false, possess: false, wait: false };
+  const inp = { mx: 0, my: 0, ax: 0, ay: 0, attack: false, alt: false, parry: false, possess: false, wait: false };
   const MOVE = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 
   // audio may only start after a user gesture
@@ -28,7 +28,8 @@
     if (App.state === 'play') {
       if (ev.code === 'KeyE') input.possessBuf = 0.12;
       if (ev.code === 'KeyJ') { input.attackBuf = 0.12; input.kbAim = performance.now() - input.lastMouse > 1500; }
-      if (ev.code === 'KeyK') input.altBuf = 0.12;
+      if (ev.code === 'KeyK') input.parryBuf = 0.12;
+      if (ev.code === 'KeyQ') input.altBuf = 0.12;
       if (ev.code === 'Escape') { App.pause(); ev.preventDefault(); }
       if (MOVE[ev.code] || ev.code === 'Space') ev.preventDefault();
       if (DEBUG) debugKey(ev.code);
@@ -39,7 +40,8 @@
   window.addEventListener('mousedown', (ev) => {
     if (App.state !== 'play') return;
     if (ev.button === 0) { input.mouseDown = true; input.attackBuf = 0.12; }
-    if (ev.button === 2) { input.rightDown = true; input.altBuf = 0.12; }
+    if (ev.button === 1) { input.altBuf = 0.12; ev.preventDefault(); }
+    if (ev.button === 2) { input.rightDown = true; input.parryBuf = 0.12; }
   });
   window.addEventListener('mouseup', (ev) => { if (ev.button === 0) input.mouseDown = false; if (ev.button === 2) input.rightDown = false; });
   window.addEventListener('contextmenu', (ev) => ev.preventDefault());
@@ -61,6 +63,7 @@
     if (input.mouseDown) input.attackBuf = Math.max(input.attackBuf, STEP * 1.5);
     inp.attack = input.attackBuf > 0;
     inp.alt = input.altBuf > 0;
+    inp.parry = input.parryBuf > 0;
     inp.possess = input.possessBuf > 0;
     inp.wait = !!input.keys.Space;
     return inp;
@@ -68,6 +71,8 @@
   function consumeInput(s) {
     if (s.consumed.attack) input.attackBuf = 0;
     if (s.consumed.alt) input.altBuf = 0;
+    if (s.consumed.parry) input.parryBuf = 0;
+    input.parryBuf = Math.max(0, input.parryBuf - STEP);
     if (s.consumed.possess) input.possessBuf = 0;
     input.attackBuf = Math.max(0, input.attackBuf - STEP);
     input.altBuf = Math.max(0, input.altBuf - STEP);
@@ -169,7 +174,7 @@
       const tx = 640 + Math.cos(t * 0.37) * 420, ty = 400 + Math.sin(t * 0.61) * 230;
       const dx = tx - p.x, dy = ty - p.y, l = Math.hypot(dx, dy) || 1;
       inp.mx = l > 30 ? dx / l : 0; inp.my = l > 30 ? dy / l : 0;
-      inp.ax = tx; inp.ay = ty; inp.attack = false; inp.alt = false; inp.possess = false; inp.wait = true;
+      inp.ax = tx; inp.ay = ty; inp.attack = false; inp.alt = false; inp.parry = false; inp.possess = false; inp.wait = true;
       return inp;
     },
 
@@ -206,7 +211,7 @@
       const p = this.s.player;
       this.renderer.camera.snap(640 + (p.x - 640) * 0.1, 400 + (p.y - 400) * 0.1);
       this.acc = 0; this.endT = 0;
-      input.attackBuf = input.altBuf = input.possessBuf = 0;
+      input.attackBuf = input.altBuf = input.parryBuf = input.possessBuf = 0;
       UI.resetHUD(); UI.showHUD(true);
       this.state = 'play';
       setTimeout(() => { this.renderer.essenceTarget = UI.essenceTarget(); }, 50);
@@ -424,7 +429,7 @@
     inp.mx = (dx / l) * (1 - orbit) + (-dy / l) * orbit; inp.my = (dy / l) * (1 - orbit) + (dx / l) * orbit;
     inp.ax = tx; inp.ay = ty;
     inp.attack = p.atk && l < 140;
-    inp.alt = false; inp.possess = false; inp.wait = false;
+    inp.alt = false; inp.parry = false; inp.possess = false; inp.wait = false;
     return inp;
   }
 
