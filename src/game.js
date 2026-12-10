@@ -398,7 +398,7 @@
     if (dmg > 0) damage(s, src, dmg, p, Math.cos(a), Math.sin(a), 0, { cause: 'a parry' });
   }
 
-  // Readability cue: an attacker glints when its blow will land on your spirit inside the parry window
+  // Readability cue: an attacker glints parryCueLead before its blow would land on you
   function parryCues(s) {
     const p = s.player;
     if (!s.bal.parryCue || !p.alive || s.startPhase || (p.body !== 'spirit' && !s.bal.parryHost)) return;
@@ -409,7 +409,7 @@
       if (!reach || d > reach + 20) continue;
       let impact = a.windup * (e.wmul || 1) - e.st;
       if (a.kind === 'dash') impact += Math.max(0, d) / (a.dist / a.strike);
-      if (impact <= s.bal.parryWindow) { e.glinted = true; ev(s, 'glint', { x: e.x, y: e.y, id: e.id, r: e.r }); }
+      if (impact <= s.bal.parryCueLead) { e.glinted = true; ev(s, 'glint', { x: e.x, y: e.y, id: e.id, r: e.r }); }
     }
   }
 

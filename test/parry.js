@@ -75,18 +75,22 @@ function bomberDetonates(playerBody, at, opts) {
   check('spirit, no parry: the detonation kills you', r.s.outcome === 'dead' && r.s.deathCause === 'Bomber', 'outcome=' + r.s.outcome + ' cause=' + r.s.deathCause);
 }
 {
-  const r = bomberDetonates('spirit', 0.1, { key: 'attack' });
+  const r = bomberDetonates('spirit', 0.05, { key: 'attack' });
   check('spirit, left-click parry in time: you survive the blast', !r.s.outcome && r.p.alive && has(r.evs, 'deflect'), 'outcome=' + r.s.outcome);
   check('  the bomber still blows itself up and leaves a husk', !r.b.alive && r.s.husks.some((h) => h.body === 'bomber'), 'bomberAlive=' + r.b.alive + ' husks=' + r.s.husks.map((h) => h.body));
   check('  exactly one explosion (parry damage does not set off a second)', r.evs.filter((e) => e.type === 'blast').length === 1, 'blasts=' + r.evs.filter((e) => e.type === 'blast').length);
 }
 {
-  const r = bomberDetonates('spirit', 0.1, { key: 'parry' });
+  const r = bomberDetonates('spirit', 0.05, { key: 'parry' });
   check('spirit, right-click parry in time: you survive', !r.s.outcome && r.p.alive && has(r.evs, 'deflect'));
 }
 {
   const r = bomberDetonates('spirit', 0.45);
   check('spirit, parry too early: window closes, the blast kills you', r.s.outcome === 'dead' && !has(r.evs, 'deflect'), 'outcome=' + r.s.outcome);
+}
+{
+  const r = bomberDetonates('spirit', 0.15);
+  check('spirit, parry 0.15 s before impact: outside the 0.1 s window, too early', r.s.outcome === 'dead' && !has(r.evs, 'deflect'), 'outcome=' + r.s.outcome);
 }
 {
   const r = bomberDetonates('rat', null);
@@ -97,12 +101,12 @@ function bomberDetonates(playerBody, at, opts) {
   check('brute host, no parry: takes the full 3 damage', r.p.body === 'brute' && r.p.hp === r.p.maxHp - 3, 'hp=' + r.p.hp + '/' + r.p.maxHp);
 }
 {
-  const r = bomberDetonates('brute', 0.1);
+  const r = bomberDetonates('brute', 0.05);
   check('brute host, parry in time: no damage taken', r.p.body === 'brute' && r.p.hp === r.p.maxHp && has(r.evs, 'deflect'), 'hp=' + r.p.hp + '/' + r.p.maxHp);
   check('  host parry readied your strike (cd 0)', r.p.cd <= 0, 'cd=' + r.p.cd.toFixed(2));
 }
 {
-  const r = bomberDetonates('spirit', 0.1, { elite: 'volatile' });
+  const r = bomberDetonates('spirit', 0.05, { elite: 'volatile' });
   const blasts = r.evs.filter((e) => e.type === 'blast').length;
   check('volatile bomber: parry covers the detonation and the volatile burst after it', !r.s.outcome && r.p.alive, 'outcome=' + r.s.outcome + ' blasts=' + blasts);
 }
@@ -130,19 +134,19 @@ function bomberDetonates(playerBody, at, opts) {
   let pressed = false, ts = 0;
   const evs = run(s, () => {
     const o = { wait: false, mx: 0, my: (Math.floor(s.realT * 4) % 2 ? 0.75 : -0.75) }; // pace up and down
-    if (!pressed && remaining(b) <= 0.08) { pressed = true; ts = s.timeScale; o.parry = true; }
+    if (!pressed && remaining(b) <= 0.05) { pressed = true; ts = s.timeScale; o.parry = true; }
     return o;
   }, () => !b.alive && s.t > 1.8, 3000);
   check('parry while moving (time flowing) works', has(evs, 'deflect') && !s.outcome, 'timeScale at press=' + ts.toFixed(2) + ' outcome=' + s.outcome);
 }
 {
-  const r = bomberDetonates('spirit', 0.1);
+  const r = bomberDetonates('spirit', 0.05);
   check('parried detonation still knocks you back', r.p.x < 640 - 15, 'x=' + r.p.x.toFixed(0) + ' (bomber was at +55)');
   const d = r.evs.find((e) => e.type === 'deflect');
   check('  and is flagged as a blast parry', d && d.blast === true);
 }
 {
-  const r = bomberDetonates('brute', 0.1);
+  const r = bomberDetonates('brute', 0.05);
   check('brute host parries a detonation: no damage, still pushed', r.p.hp === r.p.maxHp && r.p.x < 640 - 15, 'hp=' + r.p.hp + ' x=' + r.p.x.toFixed(0));
 }
 {
@@ -152,7 +156,7 @@ function bomberDetonates(playerBody, at, opts) {
   G.beginAttack(s, br, Math.PI);
   let pressed = false, stun = 0;
   const evs = run(s, () => {
-    if (!pressed && br.state === 'windup' && remaining(br) <= 0.1) { pressed = true; return { parry: true }; }
+    if (!pressed && br.state === 'windup' && remaining(br) <= 0.05) { pressed = true; return { parry: true }; }
     if (br.stunT > stun) stun = br.stunT;
   }, () => pressed && s.t > 2, 900);
   check('melee parry: the brute reels and takes the parry damage', has(evs, 'deflect') && stun > 0 && br.hp === br.maxHp - 1 && !s.outcome, 'stun=' + stun.toFixed(2) + ' hp=' + br.hp + '/' + br.maxHp);
@@ -203,7 +207,7 @@ function bomberDetonates(playerBody, at, opts) {
   let pressed = false, det = false;
   const evs = [];
   run(s, () => {
-    if (!pressed && br.state === 'windup' && remaining(br) <= 0.1) { pressed = true; return { parry: true }; }
+    if (!pressed && br.state === 'windup' && remaining(br) <= 0.05) { pressed = true; return { parry: true }; }
     // click the counter the instant the parry lands, mid-freeze, as a player would
     if (pressed && !det && has(evs, 'deflect')) { det = true; return { attack: true }; }
   }, () => det && s.player.body === 'spirit' && s.t > 2, 1200, evs);
@@ -215,7 +219,7 @@ function bomberDetonates(playerBody, at, opts) {
   const b = enemy(s, 'bomber', 60, 0);
   G.beginAttack(s, b, Math.PI);
   let pressed = false;
-  const evs = run(s, () => { if (!pressed && b.state === 'windup' && remaining(b) <= 0.1) { pressed = true; return { parry: true }; } }, () => !b.alive && s.t > 1.5, 900);
+  const evs = run(s, () => { if (!pressed && b.state === 'windup' && remaining(b) <= 0.05) { pressed = true; return { parry: true }; } }, () => !b.alive && s.t > 1.5, 900);
   check('as a bomber: parry an enemy bomber detonation', has(evs, 'deflect') && p.alive && s.player === p && p.hp === p.maxHp, 'body=' + s.player.body + ' hp=' + p.hp);
 }
 {
@@ -226,7 +230,7 @@ function bomberDetonates(playerBody, at, opts) {
   const evs = run(s, (s, i) => {
     if (i === 0) return { attack: true };
     if (s.player.body === 'spirit' && !armed) { armed = true; b.x = s.player.x + 55; b.y = s.player.y; G.beginAttack(s, b, Math.PI); }
-    if (armed && !pressed && b.state === 'windup' && remaining(b) <= 0.1) { pressed = true; return { attack: true }; }
+    if (armed && !pressed && b.state === 'windup' && remaining(b) <= 0.05) { pressed = true; return { attack: true }; }
   }, () => armed && !b.alive && s.t > 2.5, 1500);
   check('as a bomber: after your detonation ejects you, the spirit parries the next blast', !s.outcome && has(evs, 'deflect'), 'outcome=' + s.outcome + ' armed=' + armed + ' bomberAlive=' + b.alive);
 }
