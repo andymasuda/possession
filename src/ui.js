@@ -656,7 +656,7 @@
           const won = meta.natureWins[nt.id];
           h += PZ.Meta.metaOpen(meta, nt.id) ? card(big(nt.glyph), nt.name, 'nature · ' + esc(nt.desc), won !== undefined ? 'won at grave ' + won : '', 'res') : unk;
         }
-        return [h, `${n} / ${PZ.DEEDS.length} deeds${meta.laidToRest ? ' · ' + meta.laidToRest + ' laid to rest' : ''}`];
+        return [h, `${n} / ${PZ.DEEDS.length} deeds`];
       },
       bodies() {
         let h = '', n = 0;
@@ -678,13 +678,13 @@
         total++; if (cx.foes.dread) n++;
         h += cx.foes.dread ? card(big('♪'), 'The Dread', `After ${PZ.BALANCE_BASE.dreadDelay} s the bell tolls. Unkillable Shades come for you, one more every ${PZ.BALANCE_BASE.shadeInterval} s.`, '') : unk;
         total++; if (cx.foes.revenant) n++;
-        h += cx.foes.revenant ? card(big('◌'), 'Revenants', 'Your last death walks again on a later run, wearing your last host. Lay it to rest for its gift.', meta.laidToRest ? meta.laidToRest + ' laid to rest' : '') : unk;
+        h += cx.foes.revenant ? card(big('◌'), 'Revenants', 'Your last death walks again on a later run, wearing your last host. Lay it to rest for its gift.', '') : unk;
         for (const a of [1, 2, 3]) {
           total++;
           const m = meta.bosses[a];
           if (!m || !m.met) { h += unk; continue; }
           n++;
-          h += card(big('♛'), PZ.Bosses.NAMES[a], `act ${a} · ${esc(PZ.Bosses.SUBTITLES[a])} · ${esc(PZ.Bosses.DESCS[a])}`, `met ${m.met}× · slain ${m.slain || 0}×`, 'res');
+          h += card(big('♛'), PZ.Bosses.NAMES[a], `act ${a} · ${esc(PZ.Bosses.SUBTITLES[a])} · ${esc(PZ.Bosses.DESCS[a])}`, '', 'res');
         }
         for (const k of PZ.ELITE_KEYS) {
           total++;
