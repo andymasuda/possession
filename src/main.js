@@ -170,16 +170,26 @@
     },
 
     // ---- runs
-    startRun(seed, tier) {
+    // opts: { nature }. A chosen seed (custom, daily, same-seed) ignores deed locks so shared seeds match.
+    startRun(seed, tier, opts) {
+      opts = opts || {};
+      const custom = !!seed;
       seed = seed || Math.random().toString(36).slice(2, 8).toUpperCase();
+      const meta = this.store.meta;
+      const nature = opts.nature && PZ.Meta.metaOpen(meta, opts.nature) ? opts.nature : 'drifter';
       UI.keys(null);
       this.transition(() => {
-        this.run = PZ.Run.newRun(seed, tier || 0);
+        this.run = PZ.Run.newRun(seed, tier || 0, {
+          nature,
+          unlocks: custom ? null : Object.assign({}, meta.open),
+          deedsDone: PZ.Meta.knownDone(meta),
+        });
         this.store.runs++;
         UI.save(this.store);
         this.beginFloor();
       }, 0.4, 0.6);
     },
+    deedMisses(run) { return PZ.Meta.nearest(this.store.meta, run); },
     beginFloor() {
       const run = this.run;
       const type = PZ.Run.isBossFloor(run.floor) ? 'boss' : run.nextType;
@@ -203,7 +213,7 @@
         setTimeout(() => UI.letterbox(false), 2600);
         this.renderer.camera.punch(0.06);
       } else if (run.floor === 1) {
-        UI.banner('Floor 1', 'choose your first body');
+        UI.banner('Floor 1', s.player.body === 'spirit' ? 'choose your first body' : 'tethered to a ' + PZ.BODIES[s.player.body].name.toLowerCase());
       } else {
         UI.banner('Floor ' + run.floor, UI.ROOM[s.type].name);
       }
@@ -213,6 +223,7 @@
       const run = this.run, s = this.s;
       if (s.outcome === 'dead') run.autopsy = PZ.Autopsy.snapshot(s);
       const r = PZ.Run.endFloor(run, s);
+      run.deedsNew = (run.deedsNew || []).concat(PZ.Meta.settle(this.store.meta, run));
       for (const b of PZ.ROSTER) if (run.seen[b]) this.store.codex.bodies[b] = true;
       if (r === 'dead' || r === 'victory') { this.endRun(); return; }
       UI.save(this.store);
@@ -269,6 +280,8 @@
       let unlocked = 0;
       if (run.outcome === 'victory') {
         rec.wins = (rec.wins || 0) + 1;
+        const nw = st.meta.natureWins;
+        nw[run.nature] = Math.max(nw[run.nature] === undefined ? -1 : nw[run.nature], run.tier);
         if (!rec.fastest || run.stats.time < rec.fastest) rec.fastest = run.stats.time;
         if (run.tier >= st.unlocked && run.tier < PZ.TIERS.length - 1) { st.unlocked = run.tier + 1; unlocked = st.unlocked; }
       }
@@ -320,6 +333,7 @@
           consumeInput(s);
           this.acc -= STEP; n++;
         }
+        PZ.Meta.observe(this.run, s, s.events); // before the renderer consumes (and clears) them
         if (n >= 24) this.acc = 0;
         alpha = this.acc / STEP;
         const cam = r.camera;
@@ -344,6 +358,15 @@
         const R = PZ.RESONANCE[t];
         UI.banner('RESONANCE · ' + R.name.toUpperCase(), R.desc);
         PZ.Audio.uiSound('resonance');
+        this.bannerAt = performance.now();
+      }
+      // deeds completed mid-run: one banner at a time, never over a resonance
+      const dq = this.run && this.run.deeds && this.run.deeds.queue;
+      if (dq && dq.length && this.state === 'play' && !this.transitioning && performance.now() - (this.bannerAt || 0) > 2800) {
+        const d = PZ.DEED_BY_ID[dq.shift()];
+        UI.banner('DEED · ' + d.name.toUpperCase(), d.reward ? PZ.Meta.rewardText(d) + ' opens for your next descent' : d.hint);
+        PZ.Audio.uiSound('resonance');
+        this.bannerAt = performance.now();
       }
       r.render(s, alpha, dt, mode);
       PZ.Audio.setTimeScale(mode === 'play' && s ? s.timeScale : 1, mode === 'play' && !!s && !s.outcome);

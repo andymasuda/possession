@@ -231,7 +231,9 @@
       s.combo.last = s.t;
       combo = s.combo.n;
     }
-    ev(s, 'death', { x: e.x, y: e.y, id: e.id, body: e.body, facing: e.facing, r: e.r, elite: e.elite, team: e.team, pit: !!e.fellInPit, byPlayer, byEnemy, combo });
+    ev(s, 'death', { x: e.x, y: e.y, id: e.id, body: e.body, facing: e.facing, r: e.r, elite: e.elite, team: e.team, pit: !!e.fellInPit, byPlayer, byEnemy, combo, keyholder: !!e.keyholder });
+    // dash kills (Skewered deed)
+    if (src && src.isPlayer && src.state === 'strike' && src.atk && src.atk.kind === 'dash' && e.team === 'enemy') src.dashKills = (src.dashKills || 0) + 1;
 
     if (e.isPlayer) {
       // elite traits you possessed go off when your host dies
@@ -296,7 +298,7 @@
   function makeHusk(s, e, src) {
     const m = s.mods;
     const fromPlayer = !!(src && (src.isPlayer || src.team === 'ally'));
-    let t = Math.max(1, s.bal.huskTime + m.huskTimeAdd);
+    let t = Math.max(1, s.bal.huskTime + m.huskTimeAdd + (fromPlayer ? m.ownHuskAdd : -m.foreignHuskSub));
     const h = {
       id: s.nextId++, body: e.body, elite: e.elite, x: e.x, y: e.y, facing: e.facing, r: e.r,
       t, max: t, infinite: !!(m.mirror && fromPlayer), marked: false, born: s.t,
@@ -324,7 +326,7 @@
     e.hp = e.maxHp;
     e.speed = B[body].speed * m.hostSpeedMul * s.bal.hostSpeedMul;
     if (elite) applyElite(e, elite);
-    if (carry) { e.maxHp = carry.maxHp; e.hp = carry.hp; e.rot = carry.rot || 0; e.warded = !!carry.warded; }
+    if (carry) { e.maxHp = carry.maxHp; e.hp = carry.hp; e.rot = carry.rot || 0; e.warded = !!carry.warded; e.noRot = !!carry.noRot; }
     computeAtk(s, e);
     s.player = e;
     return e;
@@ -391,7 +393,7 @@
       for (const h of s.husks) if (h.start) { h.marked = false; h.infinite = false; h.t = 0.6; h.max = 0.6; }
       for (const en of s.entities) if (en.team === 'enemy') en.asleep = false;
     }
-    ev(s, 'possess', { x: husk.x, y: husk.y, fromX, fromY, id: e.id, body: husk.body, elite: husk.elite, swift: m.swiftPossess });
+    ev(s, 'possess', { x: husk.x, y: husk.y, fromX, fromY, id: e.id, body: husk.body, elite: husk.elite, swift: m.swiftPossess, left: husk.infinite || husk.marked ? null : husk.t });
     if (m.entrance) blast(s, husk.x, husk.y, 125, 1, 340, e, 'player', e.id, { shock: true });
     if (m.chainHusk) {
       let best = null, bd = 240;
@@ -457,6 +459,7 @@
       }
       case 'dash':
         e.hitSet.length = 0;
+        e.dashKills = 0;
         e.dashV = a.dist / a.strike;
         e.dashX0 = e.x; e.dashY0 = e.y;
         break;
@@ -626,7 +629,7 @@
         if (stop || e.st >= a.strike) {
           e.state = 'recover'; e.st = 0;
           e.vx *= 0.15; e.vy *= 0.15;
-          ev(s, 'land', { id: e.id, x: e.x, y: e.y, ang: e.adir });
+          ev(s, 'land', { id: e.id, x: e.x, y: e.y, ang: e.adir, player: e.isPlayer, kills: e.dashKills || 0 });
           if (e.isPlayer && s.mods.echo && e.dashX0 !== undefined) s.echoes.push({ t: s.t + 0.3, kind: 'dash', x: e.dashX0, y: e.dashY0, x1: e.x, y1: e.y, w: e.r + (a.width || 0) * 0.3, ang: e.adir });
         }
         return;
@@ -970,7 +973,7 @@
         const d = V.dist(h.x, h.y, p.x, p.y);
         const reach = h.r + p.r + 6;
         if (d > reach) continue;
-        if (p.body === 'spirit' || (input.possess && p.state === 'move' && s.swapCd <= 0)) {
+        if (p.body === 'spirit' || (input.possess && p.state === 'move' && s.swapCd <= 0 && !s.mods.noSwap)) {
           if (input.possess) s.consumed.possess = true;
           possess(s, h);
           return;
@@ -1083,7 +1086,7 @@
 
   function updateRot(s, wdt) {
     const p = s.player;
-    if (!p.alive || p.body === 'spirit') return;
+    if (!p.alive || p.body === 'spirit' || p.noRot) return;
     if (s.startPhase) return;
     if (p.rotPause > 0) { p.rotPause -= wdt; return; }
     const interval = s.bal.rotInterval / (s.bal.rotMul * s.mods.rotMul);

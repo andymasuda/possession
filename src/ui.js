@@ -141,12 +141,13 @@
     // status
     let st;
     if (p.body === 'spirit') st = s.startPhase ? 'choose a body' : 'exposed — reach a husk';
+    else if (s.mods.noSwap) st = 'tethered — no swapping';
     else st = s.swapCd > 0 ? `swap in ${Math.ceil(s.swapCd)}s` : 'swap ready';
     if (hud.status !== st) { hud.status = st; $('hud-status').textContent = st; }
     // floor
     const fl = `FLOOR ${run.floor} / ${run.bal.floors} · ACT ${ROMAN[s.act]}`;
     if (hud.floor !== fl) { hud.floor = fl; $('hud-floor').textContent = fl; }
-    const room = (s.boss ? (s.bossName || 'boss') : ROOM[s.type].name) + (run.tier ? ` · GRAVE ${run.tier}` : '');
+    const room = (s.boss ? (s.bossName || 'boss') : ROOM[s.type].name) + (run.tier ? ` · GRAVE ${run.tier}` : '') + (run.nature !== 'drifter' ? ' · ' + PZ.NATURE_BY_ID[run.nature].name.toUpperCase() : '');
     if (hud.room !== room) { hud.room = room; $('hud-room').textContent = room; }
     // essence
     const ess = run.essence + s.stats.essence;
@@ -200,7 +201,7 @@
     if (s.startPhase) hint = 'Touch a husk to possess it';
     else if (p.body === 'spirit') hint = 'One hit ends you · reach a husk';
     else if (s.portalOpen) hint = 'The way is open';
-    else hint = '<kbd>WASD</kbd> move · <kbd>Click</kbd> strike · <kbd>E</kbd> swap · <kbd>Space</kbd> let time pass';
+    else hint = `<kbd>WASD</kbd> move · <kbd>Click</kbd> strike${s.mods.noSwap ? '' : ' · <kbd>E</kbd> swap'} · <kbd>Space</kbd> let time pass`;
     if (hud.hint !== hint) { hud.hint = hint; $('hint').innerHTML = hint; }
   }
   function resTxt(run, id) {
@@ -252,15 +253,17 @@
         </div>
       </div>
       <div class="foot dim">${st.runs} descents · ${Object.values(st.records).reduce((a, r) => a + (r.wins || 0), 0)} ascensions${st.unlocked ? ' · grave ' + st.unlocked + ' unlocked' : ''}</div>`);
+    // first-time players go straight in; once there's a choice to make, the prepare screen asks it
     const go = (seed) => {
-      if (st.unlocked > 0) tiers(app, (tier) => app.startRun(seed, tier));
-      else app.startRun(seed, 0);
+      const choice = st.unlocked > 0 || PZ.NATURES.some((n) => n.id !== 'drifter' && PZ.Meta.metaOpen(st.meta, n.id));
+      if (choice) prepare(app, (tier, nature) => app.startRun(seed, tier, { nature }));
+      else app.startRun(seed, 0, { nature: 'drifter' });
     };
     screen().onclick = (ev) => {
       const a = ev.target.closest('[data-a]'); if (!a) return;
       const act = a.dataset.a;
       if (act === 'begin') go(null);
-      if (act === 'daily') app.startRun(PZ.dailySeed(), 0);
+      if (act === 'daily') app.startRun(PZ.dailySeed(), 0, { nature: 'drifter' });
       if (act === 'seed') go(($('seed-in').value || '').trim() || null);
       if (act === 'codex') codex(app);
       if (act === 'settings') settings(app, () => title(app));
@@ -269,8 +272,21 @@
     keys((ev) => { if (ev.key === 'Enter' && document.activeElement.tagName !== 'INPUT') { go(null); return true; } });
   }
 
-  function tiers(app, onPick) {
-    const st = app.store;
+  // Prepare: choose a nature, then a grave (clicking a grave begins the descent)
+  function prepare(app, onPick) {
+    const st = app.store, meta = st.meta;
+    let nature = PZ.Meta.metaOpen(meta, meta.lastNature) ? meta.lastNature : 'drifter';
+    let nh = '';
+    for (const n of PZ.NATURES) {
+      const open = PZ.Meta.metaOpen(meta, n.id);
+      const won = meta.natureWins[n.id];
+      if (open) {
+        nh += `<button class="nature ${n.id === nature ? 'on' : ''}" data-n="${n.id}"><span class="n-glyph">${n.glyph}</span><b>${esc(n.name)}</b><span>${esc(n.desc)}</span>${won !== undefined ? `<em>won at grave ${won}</em>` : ''}</button>`;
+      } else {
+        const d = PZ.Meta.LOCKED[n.id], m = meta.deeds[d.id];
+        nh += `<div class="nature locked"><span class="n-glyph dim">${n.glyph}</span><b>— sealed —</b><span>${esc(d.name)}: ${esc(d.hint)}.${d.goal > 1 ? ` (${m ? m.best : 0}/${d.goal})` : ''}</span></div>`;
+      }
+    }
     let h = '';
     for (let i = 0; i < PZ.TIERS.length; i++) {
       const t = PZ.TIERS[i];
@@ -278,10 +294,16 @@
       const rec = st.records[i];
       h += `<button class="tier ${locked ? 'locked' : ''}" data-t="${i}" ${locked ? 'disabled' : ''}><b>${t.name.toUpperCase()}</b><span>${locked ? '— sealed —' : esc(t.desc)}${rec ? `<br>best floor ${rec.best || 0}${rec.score ? ' · ' + rec.score + ' pts' : ''}${rec.wins ? ' · ' + rec.wins + ' wins' : ''}${rec.fastest ? ' · ' + fmtTime(rec.fastest) : ''}` : ''}</span></button>`;
     }
-    setScreen(`<div class="scr deep"><h2>Choose your grave</h2><div class="sub dim">tiers stack: each includes all before it</div><div class="tiers">${h}</div><button class="btn ghost" data-a="back">Back</button></div>`);
+    setScreen(`<div class="scr deep"><h2>Choose your nature</h2><div class="natures">${nh}</div>
+      <h2>Choose your grave</h2><div class="sub dim">tiers stack: each includes all before it</div><div class="tiers">${h}</div><button class="btn ghost" data-a="back">Back</button></div>`);
     screen().onclick = (ev) => {
+      const n = ev.target.closest('[data-n]');
+      if (n) {
+        nature = n.dataset.n; meta.lastNature = nature; save(st);
+        screen().querySelectorAll('.nature[data-n]').forEach((el) => el.classList.toggle('on', el.dataset.n === nature));
+      }
       const t = ev.target.closest('[data-t]');
-      if (t && !t.disabled) onPick(parseInt(t.dataset.t, 10));
+      if (t && !t.disabled) onPick(parseInt(t.dataset.t, 10), nature);
       if (ev.target.closest('[data-a="back"]')) title(app);
     };
     keys((ev) => { if (ev.key === 'Escape') { title(app); return true; } });
@@ -473,6 +495,7 @@
       <div class="epitaph">${esc(A.epitaph(run, snap))}${run.tier ? ` <span class="dim">· grave ${run.tier}</span>` : ''}</div>
       <div class="chain">${chain}</div>
       ${misses.length ? `<div class="misses">${misses.map((m) => `<div>${esc(m)}</div>`).join('')}</div>` : ''}
+      ${(run.deedsNew || []).length ? `<div class="deeds-new">${run.deedsNew.map((id) => { const d = PZ.DEED_BY_ID[id]; return `<div><b>DEED · ${esc(d.name)}</b><span>${esc(PZ.Meta.rewardText(d))}</span></div>`; }).join('')}</div>` : ''}
       <div class="stats six">
         <div><b>${floor}</b><span>floor</span></div>
         <div><b>${run.stats.kills}</b><span>slain</span></div>
@@ -494,8 +517,8 @@
     };
     screen().onclick = (ev) => {
       const a = ev.target.closest('[data-a]'); if (!a) return;
-      if (a.dataset.a === 'again') app.startRun(null, run.tier);
-      if (a.dataset.a === 'seed') app.startRun(run.seed, run.tier);
+      if (a.dataset.a === 'again') app.startRun(null, run.tier, { nature: run.nature });
+      if (a.dataset.a === 'seed') app.startRun(run.seed, run.tier, { nature: run.nature });
       if (a.dataset.a === 'copy') copy(a);
       if (a.dataset.a === 'title') app.toTitle();
     };
@@ -506,7 +529,7 @@
       if (ev.target && ev.target.tagName === 'INPUT') return;
       if (ev.key === 'Escape') { app.toTitle(); return true; }
       if (performance.now() - t0 < 800 || ev.repeat) return;
-      if (RESTART[ev.key]) { app.startRun(null, run.tier); return true; }
+      if (RESTART[ev.key]) { app.startRun(null, run.tier, { nature: run.nature }); return true; }
     });
   }
 
@@ -515,6 +538,10 @@
     const render = () => {
       const sw = Object.keys(PZ.PALETTES).map((k) => {
         const p = PZ.PALETTES[k];
+        if (!PZ.Meta.metaOpen(app.store.meta, k)) {
+          const d = PZ.Meta.LOCKED[k];
+          return `<button class="sw sealed" disabled title="Sealed · ${esc(d.name)}: ${esc(d.hint)}">?</button>`;
+        }
         return `<button class="sw ${st.palette === k ? 'on' : ''}" data-pal="${k}" title="${p.name}" style="background:${p.bg};border-color:${p.fg}"><i style="background:${p.fg};clip-path:polygon(0 0,100% 0,0 100%)"></i></button>`;
       }).join('');
       const seg = (key, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-set="${key}" data-v="${v}" class="${String(st[key]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
@@ -541,7 +568,17 @@
   }
 
   function codex(app) {
-    const cx = app.store.codex;
+    const cx = app.store.codex, meta = app.store.meta;
+    // deeds first: what to chase next
+    let dh = '';
+    for (const d of PZ.DEEDS) {
+      const m = meta.deeds[d.id] || { best: 0, done: false };
+      dh += `<div class="cx deed ${m.done ? 'done' : ''}"><span style="font-size:20px">${m.done ? '✦' : '◇'}</span><b>${esc(d.name)}</b><span>${esc(d.hint)}.${!m.done && d.goal > 1 ? ` ${m.best}/${d.goal}` : ''}</span><em>${m.done ? 'done · ' : ''}${esc(PZ.Meta.rewardText(d))}</em></div>`;
+    }
+    for (const n of PZ.NATURES) {
+      const open = PZ.Meta.metaOpen(meta, n.id), won = meta.natureWins[n.id];
+      dh += open ? `<div class="cx res"><span style="font-size:20px">${n.glyph}</span><b>${esc(n.name)}</b><span>nature · ${esc(n.desc)}</span>${won !== undefined ? `<em>won at grave ${won}</em>` : ''}</div>` : `<div class="cx unk">?</div>`;
+    }
     let h = '';
     for (const b of PZ.ROSTER) {
       if (cx.bodies[b]) h += `<div class="cx">${glyphHTML(b)}<b>${esc(B[b].name)}</b><span>${B[b].hp} HP · ${esc(B[b].desc)}</span></div>`;
@@ -555,7 +592,8 @@
       if (cx.perks[p.id]) h += `<div class="cx"><span style="font-size:20px">${PZ.TAG_GLYPH[p.tag]}</span><b>${esc(p.name)}</b><span>${p.rarity} · ${esc(p.desc)}</span></div>`;
       else h += `<div class="cx unk">?</div>`;
     }
-    setScreen(`<div class="scr deep"><h2>Codex</h2><div class="codex">${h}</div><button class="btn" data-a="back">Back</button></div>`);
+    const nDone = PZ.DEEDS.filter((d) => meta.deeds[d.id] && meta.deeds[d.id].done).length;
+    setScreen(`<div class="scr deep"><h2>Codex</h2><div class="sub dim">deeds ${nDone} / ${PZ.DEEDS.length}${meta.laidToRest ? ' · ' + meta.laidToRest + ' laid to rest' : ''}</div><div class="codex">${dh}${h}</div><button class="btn" data-a="back">Back</button></div>`);
     screen().onclick = (ev) => { if (ev.target.closest('[data-a="back"]')) title(app); };
     keys((ev) => { if (ev.key === 'Escape') { title(app); return true; } });
   }
@@ -581,6 +619,6 @@
 
   PZ.UI = {
     load, save, clear, keys, showHUD, resetHUD, updateHUD, bumpEssence, essenceTarget, banner, letterbox,
-    title, tiers, draft, doors, shrine, pact, ossuary, summary, settings, codex, pause, bodyIcon, glyphHTML, ROOM,
+    title, prepare, draft, doors, shrine, pact, ossuary, summary, settings, codex, pause, bodyIcon, glyphHTML, ROOM,
   };
 })();

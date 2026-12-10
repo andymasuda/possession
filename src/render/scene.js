@@ -13,6 +13,8 @@
     amber: { name: 'Amber', fg: '#ffb43c', bg: '#1c1206' },
     ice: { name: 'Ice on Navy', fg: '#bfeaf5', bg: '#0b1630' },
     blood: { name: 'Blood on Black', fg: '#e0303a', bg: '#0b0607' },
+    ash: { name: 'Ash on Slate', fg: '#ece7de', bg: '#46423f' }, // deed: Last Gasp
+    moss: { name: 'Moss on Loam', fg: '#c6d98a', bg: '#141a0f' }, // deed: Ascension
   };
   function hexToRgb(h) { const n = parseInt(h.slice(1), 16); return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
 

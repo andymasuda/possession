@@ -1,0 +1,115 @@
+// Deeds: long-term goals that open natures, relics and palettes for future runs.
+// observe() watches the floor's event stream (pure, sim-safe); settle() writes progress into the save.
+(function () {
+  const PZ = (globalThis.PZ = globalThis.PZ || {});
+
+  // reward kinds: nature | relic | palette (no reward = a mark in the codex)
+  const DEEDS = [
+    { id: 'crowded', name: 'Crowded House', hint: 'Possess 4 different bodies on one floor', goal: 4, reward: { kind: 'nature', id: 'wisp' } },
+    { id: 'grudge', name: 'Old Grudge', hint: 'Carry one host through a whole floor and out the other side', goal: 2, reward: { kind: 'nature', id: 'tether' } },
+    { id: 'massacre', name: 'Massacre', hint: 'Kill 4 enemies yourself in one multi-kill', goal: 4, reward: { kind: 'nature', id: 'gravebound' } },
+    { id: 'mother', name: 'Broken Mother', hint: 'Slay the Ossuary Mother', goal: 1, reward: { kind: 'relic', id: 'echo' } },
+    { id: 'lances', name: 'Split Lances', hint: 'Slay the Twin Lances', goal: 1, reward: { kind: 'relic', id: 'blackbell' } },
+    { id: 'gasp', name: 'Last Gasp', hint: 'Possess a husk with under 0.25 s left', goal: 1, reward: { kind: 'palette', id: 'ash' } },
+    { id: 'ascend', name: 'Ascension', hint: 'Defeat The Hollow', goal: 1, reward: { kind: 'palette', id: 'moss' } },
+    { id: 'skewer', name: 'Skewered', hint: 'Kill 3 enemies with one dash', goal: 3 },
+    { id: 'feast', name: "Puppeteer's Feast", hint: 'Have 8 enemies slain by other enemies on one floor', goal: 8 },
+    { id: 'untouched', name: 'Untouched', hint: 'Clear an elite floor without your host being hit', goal: 1 },
+  ];
+  const DEED_BY_ID = {};
+  const LOCKED = {}; // reward id -> deed
+  for (const d of DEEDS) { DEED_BY_ID[d.id] = d; if (d.reward) LOCKED[d.reward.id] = d; }
+  const GASP = 0.25;
+
+  // run.deeds: progress this run. known: deeds already done in the save (no banner for those)
+  function init(run, known) {
+    run.deeds = { prog: {}, done: {}, queue: [], known: known || {} };
+  }
+
+  function progress(run, id, v) {
+    const R = run.deeds, d = DEED_BY_ID[id];
+    if (!(v > (R.prog[id] || 0))) return;
+    R.prog[id] = v;
+    if (v >= d.goal && !R.done[id]) { R.done[id] = true; if (!R.known[id]) R.queue.push(id); }
+  }
+
+  function observe(run, s, events) {
+    if (!run || !run.deeds) return;
+    const T = s.deedT || (s.deedT = { bodies: {}, n: 0, hit: false, kills: 0, lastKill: -99, puppet: 0 });
+    for (const e of events) {
+      switch (e.type) {
+        case 'possess':
+          if (!T.bodies[e.body]) { T.bodies[e.body] = true; T.n++; progress(run, 'crowded', T.n); }
+          if (e.left !== null && e.left !== undefined && e.left < GASP) progress(run, 'gasp', 1);
+          break;
+        case 'land': if (e.player && e.kills) progress(run, 'skewer', e.kills); break;
+        case 'hit': if (e.player) T.hit = true; break;
+        case 'death':
+          if (e.team !== 'enemy' || e.body === 'shade') break;
+          // your own multi-kills, on the game's combo window (world time)
+          if (e.byPlayer) {
+            T.kills = s.t - T.lastKill <= s.bal.comboWindow ? T.kills + 1 : 1;
+            T.lastKill = s.t;
+            progress(run, 'massacre', T.kills);
+          }
+          if (e.byEnemy) progress(run, 'feast', ++T.puppet);
+          break;
+        case 'exit': {
+          if (s.boss) progress(run, s.act === 1 ? 'mother' : s.act === 2 ? 'lances' : 'ascend', 1);
+          if (s.type === 'elite' && !T.hit) progress(run, 'untouched', 1);
+          const p = s.player;
+          if (p && p.alive && p.body !== 'spirit') progress(run, 'grudge', s.hostFloors + 1);
+          break;
+        }
+      }
+    }
+  }
+
+  // Merge this run's progress into the save. Returns deeds newly completed (rewards opened).
+  function settle(meta, run) {
+    const fresh = [];
+    if (!run.deeds) return fresh;
+    for (const id in run.deeds.prog) {
+      const d = DEED_BY_ID[id];
+      const m = meta.deeds[id] || (meta.deeds[id] = { best: 0, done: false });
+      m.best = Math.max(m.best || 0, Math.min(d.goal, run.deeds.prog[id]));
+      if (!m.done && m.best >= d.goal) {
+        m.done = true; fresh.push(id);
+        if (d.reward) meta.open[d.reward.id] = true;
+      }
+    }
+    return fresh;
+  }
+
+  // Locks: run.unlocks null = everything open (daily and custom seeds)
+  function isOpen(run, id) { return !LOCKED[id] || !run || !run.unlocks || !!run.unlocks[id]; }
+  function metaOpen(meta, id) { return !LOCKED[id] || !!(meta && meta.open[id]); }
+  function knownDone(meta) { const o = {}; for (const id in meta.deeds) if (meta.deeds[id].done) o[id] = true; return o; }
+
+  function rewardText(d) {
+    if (!d.reward) return 'a mark in the codex';
+    const r = d.reward;
+    if (r.kind === 'nature') return 'Nature: ' + PZ.NATURE_BY_ID[r.id].name;
+    if (r.kind === 'relic') return 'Relic: ' + PZ.PERK_BY_ID[r.id].name;
+    return 'Palette: ' + (PZ.PALETTES && PZ.PALETTES[r.id] ? PZ.PALETTES[r.id].name : r.id);
+  }
+
+  // Nearest unfinished multi-step deed, for the death screen: [score, text]
+  function nearest(meta, run) {
+    let best = null, bf = 0;
+    for (const d of DEEDS) {
+      if (d.goal < 2) continue;
+      const m = meta.deeds[d.id];
+      if (m && m.done) continue;
+      const have = Math.max(m ? m.best : 0, run && run.deeds ? run.deeds.prog[d.id] || 0 : 0);
+      if (have <= 0 || have >= d.goal) continue;
+      const f = have / d.goal;
+      if (f > bf) { bf = f; best = [5 + f, `${d.name}: ${have}/${d.goal}. ${d.hint}.`]; }
+    }
+    return best ? [best] : [];
+  }
+
+  PZ.DEEDS = DEEDS;
+  PZ.DEED_BY_ID = DEED_BY_ID;
+  PZ.Meta = { init, observe, settle, isOpen, metaOpen, knownDone, rewardText, nearest, LOCKED };
+})();

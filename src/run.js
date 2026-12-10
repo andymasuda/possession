@@ -3,10 +3,14 @@
   const PZ = (globalThis.PZ = globalThis.PZ || {});
   const B = PZ.BODIES;
 
-  function newRun(seed, tier) {
+  // opts: { nature, unlocks (null = all open), deedsDone, revenant }
+  function newRun(seed, tier, opts) {
+    opts = opts || {};
     const bal = PZ.balanceFor(tier || 0);
     const run = {
       seed: String(seed), tier: tier || 0, bal,
+      nature: opts.nature && PZ.NATURE_BY_ID[opts.nature] ? opts.nature : 'drifter',
+      unlocks: opts.unlocks || null,
       rng: new PZ.RNG(PZ.hashString(seed + '|run')),
       perks: [], curses: [], relics: [], mods: null,
       essence: 0, floor: 1, nextType: 'combat', lastType: null,
@@ -20,6 +24,9 @@
     run.rng.shuffle(pool);
     run.startBodies = pool.slice(0, bal.startHusks);
     for (const b of run.startBodies) run.seen[b] = true;
+    const nat = PZ.NATURE_BY_ID[run.nature];
+    if (nat.start) nat.start(run);
+    PZ.Meta.init(run, opts.deedsDone);
     return run;
   }
 
@@ -30,7 +37,7 @@
   }
 
   function recomputeMods(run) {
-    run.mods = PZ.buildMods(run.perks, run.relics, run.curses);
+    run.mods = PZ.buildMods(run.perks, run.relics, run.curses, run.nature);
   }
 
   function actOf(floor) { return Math.min(3, Math.ceil(floor / 4)); }
@@ -62,7 +69,7 @@
     run.lastClean = s.cleanBonus || 0;
     const p = s.player;
     if (p.alive && p.body !== 'spirit') {
-      run.carry = { body: p.body, hp: p.hp, maxHp: p.maxHp, elite: p.elite, rot: p.rot, warded: p.warded, hostFloors: s.hostFloors + 1, prevBody: s.prevBody };
+      run.carry = { body: p.body, hp: p.hp, maxHp: p.maxHp, elite: p.elite, rot: p.rot, warded: p.warded, noRot: !!p.noRot, hostFloors: s.hostFloors + 1, prevBody: s.prevBody };
       if (run.mods.bulwark) { run.carry.maxHp += 1; run.carry.hp = Math.min(run.carry.maxHp, run.carry.hp + 1); }
     } else {
       run.carry = { body: 'spirit', prevBody: s.prevBody };
@@ -111,7 +118,7 @@
   function makeDraft(run, kind) {
     const owned = ownedSet(run);
     let pool;
-    if (kind === 'relic') pool = PZ.RELICS.filter((p) => !owned[p.id]);
+    if (kind === 'relic') pool = PZ.RELICS.filter((p) => !owned[p.id] && PZ.Meta.isOpen(run, p.id));
     else if (kind === 'draft-rare') pool = PZ.PERKS.filter((p) => !owned[p.id] && p.rarity === 'rare');
     else pool = PZ.PERKS.filter((p) => !owned[p.id]);
     if (pool.length < 3 && kind === 'draft-rare') pool = PZ.PERKS.filter((p) => !owned[p.id]);

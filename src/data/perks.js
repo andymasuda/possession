@@ -98,6 +98,7 @@
       huskTimeAdd: 0, spiritSpeedMul: 1, rotMul: 1, ejectInvuln: 0, dreadDelayAdd: 0,
       rangeMul: 1, cdMul: 1, doorsAdd: 0, hostSpeedMul: 1, maxHpAdd: 0, extraElites: 0, hunger: 0,
       swapCdMul: 1, swapCdFlat: 0,
+      noSwap: false, ownHuskAdd: 0, foreignHuskSub: 0, // natures
       swiftPossess: false, freshStart: false, entrance: false, freshBlood: false,
       grudge: false, bulwark: false, secondSkin: false, ossify: false, retaliate: false,
       discord: false, haunt: false, lure: false, chainHusk: false, provoke: false, ventriloquy: false,
@@ -111,12 +112,13 @@
     };
   }
 
-  // Build the mods object from owned perk ids (perks, relics, curses)
-  function buildMods(perks, relics, curses) {
+  // Build the mods object from owned perk ids (perks, relics, curses) and the run's nature (applied last)
+  function buildMods(perks, relics, curses, nature) {
     const m = freshMods();
     for (const id of perks.concat(relics, curses)) ALL[id].apply(m);
     for (const id of perks) { const t = ALL[id].tag; m.tags[t] = (m.tags[t] || 0) + 1; }
     for (const t in RESONANCE) if ((m.tags[t] || 0) >= RES_AT) { m.resonant[t] = true; RESONANCE[t].apply(m); }
+    if (nature && PZ.NATURE_BY_ID && PZ.NATURE_BY_ID[nature]) PZ.NATURE_BY_ID[nature].apply(m);
     return m;
   }
 
