@@ -11,7 +11,7 @@
   function defaults() {
     return {
       v: VERSION,
-      settings: { palette: 'ink', shake: 1, reduceMotion: false, dither: 2, fps: false, volume: 0.7 },
+      settings: { palette: 'ink', shake: 1, reduceMotion: false, dither: 1, fps: false, volume: 0.7 },
       unlocked: 0, records: {}, codex: { bodies: {}, perks: {} }, runs: 0,
       // meta: deeds done/progress, rewards opened, best Grave won per nature, the waiting revenant
       meta: { deeds: {}, open: {}, natureWins: {}, revenant: null, laidToRest: 0, lastNature: 'drifter' },

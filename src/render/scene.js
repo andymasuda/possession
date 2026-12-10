@@ -751,7 +751,7 @@
         wav[nw * 4 + 2] = w.r * cam.k(); wav[nw * 4 + 3] = w.amp * t * this.dpr;
         nw++;
       }
-      const cell = Math.max(1, Math.round((this.settings.dither || 2) * Math.max(1, this.dpr * 0.75)));
+      const cell = Math.max(1, Math.round((this.settings.dither || 1) * Math.max(1, this.dpr * 0.75)));
       const period = 8 * cell;
       const ox = -cam.toScreenX(0), oy = -cam.toScreenY(0);
       if (!this._fg || this._pal !== this.settings.palette) { this._fg = hexToRgb(fgbg.fg); this._bg = hexToRgb(fgbg.bg); this._pal = this.settings.palette; }
