@@ -93,6 +93,7 @@
     shrineReroll: 2,
     shrineMend: 3,
     shrinePurge: 6,
+    shrineActMul: [0, 1, 1.5, 2], // shrine prices by act: income per floor roughly doubles by act 2, triples by act 3
     skipDraftEssence: 3,
     ossuaryMend: 2, // ossuary reward: heal your host...
     ossuaryEssence: 3, // ...or take essence

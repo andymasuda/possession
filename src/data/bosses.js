@@ -135,6 +135,8 @@
         PZ.Game.computeAtk(s, u);
         PZ.Game.ev(s, 'enrage', { x: u.x, y: u.y, id: u.id });
       }
+      // both lances down: the squires scatter (no essence for stragglers)
+      if (allDead(s)) for (const o of s.entities) if (o.alive && o.squire && o.team === 'enemy') { o.summoned = true; PZ.Game.kill(s, o, null); }
     }
     if (s.act === 1) {
       // her brood collapses
@@ -220,6 +222,7 @@
       }
     } else if (s.act === 2) {
       // squires: fodder that the lances' charges skewer — and bodies for you
+      if (allDead(s)) return; // no squires once both lances have fallen
       s.squireT = (s.squireT === undefined ? 3 : s.squireT) - wdt;
       if (s.squireT <= 0) {
         s.squireT = 7;
@@ -233,7 +236,7 @@
             const c = corners[i];
             const e = G.makeEntity(s, s.rng.pick(['rat', 'hound', 'leech']), c[0], c[1], 'enemy');
             G.computeAtk(s, e);
-            e.cd = 1;
+            e.cd = 1; e.squire = true;
             G.ev(s, 'summon', { x: e.x, y: e.y, id: e.id });
           }
         }

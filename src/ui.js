@@ -419,20 +419,21 @@
   function shrine(app, sh, onLeave) {
     const run = app.run, bal = run.bal;
     const render = () => {
+      const price = (k) => PZ.Run.shrinePrice(run, k, sh);
       let h = '';
       sh.stock.forEach((id, i) => {
         const p = PZ.PERK_BY_ID[id];
         const bought = sh.bought[id];
-        h += `<button class="offer" data-buy="${id}" ${bought || run.essence < bal.shrinePerk ? 'disabled' : ''} style="animation-delay:${i * 70}ms"><span class="o-glyph">${PZ.TAG_GLYPH[p.tag]}</span><span class="o-body"><div class="o-name">${esc(p.name)} <span class="dim">· ${p.rarity}${resTxt(run, id)}</span></div><div class="o-desc">${esc(p.desc)}</div></span><span class="o-cost">${bought ? 'TAKEN' : bal.shrinePerk + ' ◆'}</span></button>`;
+        h += `<button class="offer" data-buy="${id}" ${bought || run.essence < price('shrinePerk') ? 'disabled' : ''} style="animation-delay:${i * 70}ms"><span class="o-glyph">${PZ.TAG_GLYPH[p.tag]}</span><span class="o-body"><div class="o-name">${esc(p.name)} <span class="dim">· ${p.rarity}${resTxt(run, id)}</span></div><div class="o-desc">${esc(p.desc)}</div></span><span class="o-cost">${bought ? 'TAKEN' : price('shrinePerk') + ' ◆'}</span></button>`;
       });
       const c = run.carry;
       const canMend = c && c.body !== 'spirit' && c.hp < c.maxHp;
-      h += `<button class="offer" data-a="mend" ${canMend && run.essence >= bal.shrineMend ? '' : 'disabled'}><span class="o-glyph">✚</span><span class="o-body"><div class="o-name">Mend host</div><div class="o-desc">${c && c.body !== 'spirit' ? `${B[c.body].name}: ${c.hp} / ${c.maxHp} HP → +2` : 'You have no host to mend.'}</div></span><span class="o-cost">${bal.shrineMend} ◆</span></button>`;
+      h += `<button class="offer" data-a="mend" ${canMend && run.essence >= price('shrineMend') ? '' : 'disabled'}><span class="o-glyph">✚</span><span class="o-body"><div class="o-name">Mend host</div><div class="o-desc">${c && c.body !== 'spirit' ? `${B[c.body].name}: ${c.hp} / ${c.maxHp} HP → +2` : 'You have no host to mend.'}</div></span><span class="o-cost">${price('shrineMend')} ◆</span></button>`;
       for (const id of run.curses) {
         const p = PZ.PERK_BY_ID[id];
-        h += `<button class="offer" data-purge="${id}" ${run.essence >= bal.shrinePurge ? '' : 'disabled'}><span class="o-glyph">☍</span><span class="o-body"><div class="o-name">Purge ${esc(p.name)}</div><div class="o-desc">${esc(p.desc)}</div></span><span class="o-cost">${bal.shrinePurge} ◆</span></button>`;
+        h += `<button class="offer" data-purge="${id}" ${run.essence >= price('shrinePurge') ? '' : 'disabled'}><span class="o-glyph">☍</span><span class="o-body"><div class="o-name">Purge ${esc(p.name)}</div><div class="o-desc">${esc(p.desc)}</div></span><span class="o-cost">${price('shrinePurge')} ◆</span></button>`;
       }
-      h += `<button class="offer" data-a="reroll" ${run.essence >= bal.shrineReroll ? '' : 'disabled'}><span class="o-glyph">⟳</span><span class="o-body"><div class="o-name">Reroll offerings</div><div class="o-desc">Replace both perks.</div></span><span class="o-cost">${bal.shrineReroll} ◆</span></button>`;
+      h += `<button class="offer" data-a="reroll" ${run.essence >= price('shrineReroll') ? '' : 'disabled'}><span class="o-glyph">⟳</span><span class="o-body"><div class="o-name">Reroll offerings</div><div class="o-desc">Replace both perks. Costs more each time.</div></span><span class="o-cost">${price('shrineReroll')} ◆</span></button>`;
       setScreen(`<div class="scr deep"><h2>Shrine</h2><div class="sub">◆ ${run.essence} essence</div><div class="pact">${h}</div><button class="btn" data-a="leave">Leave</button></div>`);
     };
     render();

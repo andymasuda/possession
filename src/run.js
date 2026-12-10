@@ -204,30 +204,39 @@
     }
     return { stock, bought: {}, rolls: rolls || 0 };
   }
+  // Shrine prices rise by act; each reroll at the same shrine costs one more step than the last
+  function shrinePrice(run, key, shrine) {
+    const base = Math.round(run.bal[key] * run.bal.shrineActMul[actOf(run.floor)]);
+    return key === 'shrineReroll' && shrine ? base * (1 + (shrine.rolls || 0)) : base;
+  }
   function shrineReroll(run, shrine) {
-    if (run.essence < run.bal.shrineReroll) return false;
-    run.essence -= run.bal.shrineReroll;
+    const cost = shrinePrice(run, 'shrineReroll', shrine);
+    if (run.essence < cost) return false;
+    run.essence -= cost;
     const fresh = makeShrine(run, shrine.rolls + 1);
     shrine.stock = fresh.stock; shrine.bought = {}; shrine.rolls = fresh.rolls;
     return true;
   }
   function shrineBuy(run, shrine, id) {
-    if (run.essence < run.bal.shrinePerk || shrine.bought[id]) return false;
-    run.essence -= run.bal.shrinePerk;
+    const cost = shrinePrice(run, 'shrinePerk');
+    if (run.essence < cost || shrine.bought[id]) return false;
+    run.essence -= cost;
     shrine.bought[id] = true;
     takePerk(run, id);
     return true;
   }
   function shrineMend(run) {
     const c = run.carry;
-    if (!c || c.body === 'spirit' || c.hp >= c.maxHp || run.essence < run.bal.shrineMend) return false;
-    run.essence -= run.bal.shrineMend;
+    const cost = shrinePrice(run, 'shrineMend');
+    if (!c || c.body === 'spirit' || c.hp >= c.maxHp || run.essence < cost) return false;
+    run.essence -= cost;
     c.hp = Math.min(c.maxHp, c.hp + 2);
     return true;
   }
   function shrinePurge(run, id) {
-    if (run.essence < run.bal.shrinePurge || run.curses.indexOf(id) < 0) return false;
-    run.essence -= run.bal.shrinePurge;
+    const cost = shrinePrice(run, 'shrinePurge');
+    if (run.essence < cost || run.curses.indexOf(id) < 0) return false;
+    run.essence -= cost;
     run.curses.splice(run.curses.indexOf(id), 1);
     recomputeMods(run);
     return true;
@@ -267,7 +276,7 @@
 
   PZ.Run = {
     newRun, recomputeMods, beginFloor, endFloor, makeDraft, takePerk, makeDoors, chooseDoor,
-    makeShrine, shrineReroll, shrineBuy, shrineMend, shrinePurge, makePact, takePact, finishRestRoom,
+    makeShrine, shrineReroll, shrineBuy, shrineMend, shrinePurge, shrinePrice, makePact, takePact, finishRestRoom,
     canOssuaryMend, ossuaryClaim,
     score, actOf, isBossFloor, resonanceInfo, synergyWeight,
   };
