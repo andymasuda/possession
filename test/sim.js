@@ -163,9 +163,12 @@ function makeBot(s) {
       const t = inp.mx; inp.mx = -inp.my * 0.7 + inp.mx * 0.3; inp.my = t * 0.7 + inp.my * 0.3;
     }
     // a person stops to read the field: every couple of seconds, half a second of frozen time (unless dodging)
-    if (process.env.BOTSTILL && !dodging && !s.startPhase) {
+    // ...but not when the Still is reaching for it, flickering in, or close: a person would move
+    const st = s.boss && s.act === 2 && s.bossUnits && s.bossUnits[1];
+    const stillDanger = st && st.alive && (st.grabT > 0 || st.blink || V.dist(st.x, st.y, p.x, p.y) < 150);
+    if (process.env.BOTSTILL && !dodging && !s.startPhase && !stillDanger) {
       pause.next -= STEP;
-      if (pause.next <= 0 && pause.left <= 0) { pause.left = 0.5; pause.next = 2.2; }
+      if (pause.next <= 0 && pause.left <= 0) { pause.left = parseFloat(process.env.BOTSTILLLEN || '0.5'); pause.next = 2.2; }
       if (pause.left > 0) { pause.left -= STEP; inp.mx = 0; inp.my = 0; inp.wait = false; inp.attack = false; inp.parry = false; }
     }
     return inp;

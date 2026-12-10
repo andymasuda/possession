@@ -77,7 +77,7 @@
     { id: 'mirror', name: 'Mirror', tag: 'relic', rarity: 'relic', desc: 'Husks from your own kills never fade.', apply: (m) => { m.mirror = true; } },
     { id: 'blackbell', name: 'Black Bell', tag: 'relic', rarity: 'relic', desc: 'Shades can be slain and possessed.', apply: (m) => { m.blackBell = true; } },
     { id: 'thorns', name: 'Crown of Thorns', tag: 'relic', rarity: 'relic', desc: 'When your host is hurt, nearby enemies take 1.', apply: (m) => { m.thorns = true; } },
-    { id: 'heart', name: 'Ossuary Heart', tag: 'relic', rarity: 'relic', desc: 'Every host gains +2 max HP.', apply: (m) => { m.maxHpAdd += 2; } },
+    { id: 'heart', name: 'Ossuary Heart', tag: 'relic', rarity: 'relic', desc: 'Every host gains +1 max HP.', apply: (m) => { m.maxHpAdd += 1; } },
     { id: 'eternal', name: 'Eternal Flame', tag: 'relic', rarity: 'relic', desc: 'Once per run, survive a killing blow as a spirit.', apply: (m) => { m.eternal = true; } },
     { id: 'echo', name: 'Echo', tag: 'relic', rarity: 'relic', desc: 'Every attack you make repeats as a ghost 0.3 s later, dealing 1 damage.', apply: (m) => { m.echo = true; } },
     { id: 'lantern', name: 'Grave Lantern', tag: 'relic', rarity: 'relic', desc: 'Husks near you fade at half speed.', apply: (m) => { m.lantern = true; } },

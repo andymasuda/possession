@@ -635,7 +635,27 @@
           case 'grab':
             A.grab();
             fx.star(ev.x, ev.y, 30, ev.ang, 0.18, 1);
-            cam.addTrauma(0.35);
+            cam.addTrauma(ev.torn ? 0.8 : 0.35);
+            if (ev.torn) { fx.invert(ev.x, ev.y, 160, 0.25, 1); this.flashText = { text: 'IT TEARS YOU OUT', t: 1.2 }; }
+            break;
+          case 'blinkwindup':
+            A.blinkTell();
+            fx.ring(ev.x, ev.y, 60, 20, 0.35, 2, 1);
+            break;
+          case 'blink':
+            // lights out: it was there, now it is behind you
+            A.blink();
+            fx.invert(ev.x, ev.y, 260, 0.35, 0);
+            fx.burst(ev.x0, ev.y0, 18, 200, 0.4, 2, 1, { kind: 1 });
+            cam.addTrauma(0.7); cam.punch(0.05);
+            this.flashText = { text: 'BEHIND YOU', t: 1.0 };
+            break;
+          case 'exchange':
+            A.exchange();
+            fx.invert(ev.x0, ev.y0, 120, 0.25, 1); fx.invert(ev.x1, ev.y1, 120, 0.25, 1);
+            fx.ring(ev.x0, ev.y0, 10, 90, 0.4, 3, 1); fx.ring(ev.x1, ev.y1, 10, 90, 0.4, 3, 1);
+            cam.addTrauma(0.4);
+            this.flashText = { text: 'THEY TRADE PLACES', t: 0.9 };
             break;
           case 'shed':
             // a body tears away from it and stands up
@@ -762,8 +782,9 @@
       // ---- fx
       this.updateMotes(dtReal);
       this.fx.drawOver(ctx, U);
-      // ---- the Hollow's last phase: the light closes in around you
-      if (s && s.final && s.final.phase === 3 && !PZ.Bosses.allDead(s)) {
+      // ---- the light closes in: in the Hollow's last phase, and while the Still is moving
+      const stillMoving = s && s.boss && s.act === 2 && s.bossUnits && s.bossUnits[1] && s.bossUnits[1].alive && !s.bossUnits[1].frozen && !(s.bossUnits[1].wakeIn > 0);
+      if (s && ((s.final && s.final.phase === 3 && !PZ.Bosses.allDead(s)) || stillMoving)) {
         const p = s.player, px = V.lerp(p.px, p.x, alpha), py = V.lerp(p.py, p.y, alpha);
         const k = Math.min(1, (this.darkT = (this.darkT || 0) + dtReal * 0.8));
         const gr = ctx.createRadialGradient(px, py, 140, px, py, 560);
@@ -1351,6 +1372,20 @@
             ctx.fillStyle = this.hatchPattern(true);
             ctx.beginPath(); ctx.arc(x, y, R0 * Math.min(1, e.grabT / PZ.Bosses.GRAB.windup), 0, TAU); ctx.fill();
           }
+          // where it will be: a flickering outline that firms up as the blink completes
+          if (e.blink) {
+            const k = Math.min(1, e.blink.t / PZ.Bosses.BLINK.tell);
+            if (Math.floor(t * (10 + 20 * k)) % 2 || k > 0.7) {
+              ctx.strokeStyle = G(0.5 + 0.5 * k); ctx.lineWidth = (1.5 + 2 * k) * U; ctx.setLineDash([3 * U, 3 * U]);
+              ctx.beginPath(); ctx.arc(e.blink.x, e.blink.y, e.r, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+            }
+          }
+        }
+        // the twins about to exchange places: a line pulsing between them
+        if (e.body === 'waking' && s.exTell && s.bossUnits && s.bossUnits[1] && s.bossUnits[1].alive) {
+          const o = s.bossUnits[1], ox = V.lerp(o.px, o.x, alpha), oy = V.lerp(o.py, o.y, alpha);
+          ctx.strokeStyle = G(Math.floor(t * 14) % 2 ? 1 : 0.4); ctx.lineWidth = 2 * U; ctx.setLineDash([6 * U, 6 * U]);
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ox, oy); ctx.stroke(); ctx.setLineDash([]);
         }
         // a broken guard: a flickering ring while it takes double damage
         if (e.vulnT > 0 && Math.floor(t * 12) % 2) {

@@ -223,7 +223,7 @@
     // hint
     let hint;
     if (s.startPhase) hint = 'Touch a husk to possess it';
-    else if (s.boss && s.act === 2 && !PZ.Bosses.allDead(s)) hint = 'The Still moves only while you stand still · near it, keep moving';
+    else if (s.boss && s.act === 2 && !PZ.Bosses.allDead(s)) hint = 'The Still moves only while you stand still · stop too often and it is behind you';
     else if (s.final && !PZ.Bosses.allDead(s)) hint = '<kbd>Right-click</kbd> parry its blows · four break its guard';
     else if (p.body === 'spirit') hint = 'One hit ends you · <kbd>Right-click</kbd> parry as it lands, on the move · reach a husk';
     else if (s.portalOpen) hint = 'The way is open';

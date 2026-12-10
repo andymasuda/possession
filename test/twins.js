@@ -53,10 +53,9 @@ const keepTime = () => ({ wait: true });
   const s = twinsFloor();
   const st = still(s); st.wakeIn = 0; waking(s).stunT = 1e9;
   st.x = st.px = s.player.x; st.y = st.py = s.player.y - (st.r + s.player.r + 20);
-  const hp0 = s.player.hp;
   const evs = [];
   run(s, standStill, () => has(evs, 'grab') || s.realT > 3, 900, evs);
-  check('stay still in its reach and it closes its hands', has(evs, 'grab') && s.player.hp === hp0 - PZ.Bosses.GRAB.dmg, 'hp ' + hp0 + ' -> ' + s.player.hp);
+  check('stay still in its reach and its hands tear you out of your body', has(evs, 'grab') && s.player.body === 'spirit' && has(evs, 'eject'), 'body=' + s.player.body);
 }
 {
   // move while it reaches: it freezes mid-reach
@@ -89,6 +88,71 @@ const keepTime = () => ({ wait: true });
   const evs2 = [];
   run(s, () => { s.player.invuln = 1; s.player.x = 640; s.player.y = 600; return keepTime(); }, () => evs2.some((e) => e.type === 'strike' && e.id === wk.id), 900, evs2);
   check('from range, it charges', evs2.find((e) => e.type === 'strike' && e.id === wk.id).kind === 'dash');
+}
+{
+  // stop too often and it is behind you: a flicker where it will stand, then it is there
+  const s = twinsFloor();
+  const st = still(s); st.wakeIn = 0; waking(s).stunT = 1e9;
+  st.x = st.px = 200; st.y = st.py = 200; // far away
+  const evs = [];
+  run(s, standStill, () => has(evs, 'blink') || s.realT > 4, 900, evs);
+  const tell = evs.find((e) => e.type === 'blinkwindup');
+  check('stand still long enough and it flickers behind you', has(evs, 'blink') && tell && V.dist(st.x, st.y, s.player.x, s.player.y) < 120, 'distance after=' + V.dist(st.x, st.y, s.player.x, s.player.y).toFixed(0));
+  check('  with a tell at the spot first', tell && Math.abs(tell.x - st.x) < 30 && Math.abs(tell.y - st.y) < 30);
+}
+{
+  // short, frequent stops add up; moving lets it ebb
+  const s = twinsFloor();
+  const st = still(s); st.wakeIn = 0; waking(s).stunT = 1e9;
+  st.x = st.px = 200; st.y = st.py = 200;
+  // one stop of 0.6 s, then the same stop repeated with short moves between: the second reading is higher
+  run(s, standStill, () => s.realT > 0.6, 600);
+  const one = st.stillFor;
+  run(s, (s) => ((s.realT - 0.6) % 0.9 < 0.3 ? keepTime() : standStill()), () => s.realT > 0.6 + 0.9 * 2, 900);
+  const several = st.stillFor;
+  run(s, keepTime, () => s.realT > 6, 900);
+  check('short, frequent stops add up', several > one + 0.3, 'one stop ' + one.toFixed(2) + ', three stops ' + several.toFixed(2));
+  check('  and moving lets its attention ebb', st.stillFor < several, 'after moving ' + st.stillFor.toFixed(2));
+}
+{
+  // move during the flicker and it holds: you can see where it will be
+  const s = twinsFloor();
+  const st = still(s); st.wakeIn = 0; waking(s).stunT = 1e9;
+  st.x = st.px = 200; st.y = st.py = 200; st.stillFor = 5;
+  run(s, standStill, () => !!st.blink, 400);
+  const x0 = st.x;
+  run(s, keepTime, () => s.realT > 3, 900);
+  check('move during the flicker and it holds where it was', st.blink && st.x === x0, 'blink pending=' + !!st.blink);
+}
+{
+  // the Waking reaps after a charge when you are close
+  const s = twinsFloor();
+  const wk = waking(s); still(s).wakeIn = 1e9;
+  wk.x = wk.px = s.player.x; wk.y = wk.py = s.player.y - 250; wk.cd = 0;
+  const evs = [];
+  run(s, () => { s.player.invuln = 1; s.player.x = 640; s.player.y = 600; return keepTime(); }, () => evs.filter((e) => e.type === 'strike' && e.id === wk.id).length >= 2 || s.t > 8, 3000, evs);
+  const kinds = evs.filter((e) => e.type === 'strike' && e.id === wk.id).map((e) => e.kind + (e.half && e.half > 3 ? ':360' : ''));
+  check('after a charge, if you are close, it reaps all around', kinds[0] === 'dash' && kinds[1] === 'arc:360', kinds.join(','));
+}
+{
+  // wounded, from range: a crescent of blades
+  const s = twinsFloor();
+  const wk = waking(s); still(s).wakeIn = 1e9;
+  wk.hp = Math.floor(wk.maxHp * 0.5);
+  wk.x = wk.px = 640; wk.y = wk.py = 120; wk.cd = 0;
+  const evs = [];
+  run(s, () => { s.player.invuln = 1; s.player.x = 640; s.player.y = 640; return keepTime(); }, () => evs.some((e) => e.type === 'strike' && e.id === wk.id) || s.t > 8, 3000, evs);
+  check('wounded and far off, it throws a crescent of blades', evs.some((e) => e.type === 'strike' && e.id === wk.id && e.kind === 'shot') && s.projs.length >= 5, 'bolts=' + s.projs.length);
+}
+{
+  // they trade places, after a tell
+  const s = twinsFloor();
+  const wk = waking(s), st = still(s); st.wakeIn = 1e9; wk.stunT = 1e9;
+  const w0 = { x: wk.x, y: wk.y }, s0 = { x: st.x, y: st.y };
+  const evs = [];
+  let told = false;
+  run(s, () => { s.player.invuln = 1; if (s.exTell) told = true; return keepTime(); }, () => has(evs, 'exchange') || s.t > 20, 6000, evs);
+  check('every so often they trade places, after a tell', told && has(evs, 'exchange') && Math.abs(wk.x - s0.x) < 1 && Math.abs(st.x - w0.x) < 1);
 }
 {
   // kill one and the other is enraged

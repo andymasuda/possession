@@ -9,7 +9,7 @@
   // codex lines
   const DESCS = {
     1: 'Rats pour from her, and their husks are yours to take. Past half, her blast becomes a ring you must stand inside.',
-    2: 'Twins in opposite time. The Waking moves with the world; the Still only while you stand still, and is stone the moment you move. Stop near the Still and it takes you. Kill one and the other is enraged.',
+    2: 'Twins in opposite time. The Waking moves with the world: it sweeps, charges and reaps. The Still moves only while you stand still; stop too often and it is behind you, and its hands tear you from your body. They trade places without warning. Kill one and the other is enraged.',
     3: 'A colossus stitched from every body you wore. Parry four of its blows to break its guard. As it sheds what it wore, it grows desperate.',
   };
 
@@ -37,13 +37,7 @@
       // the Waking moves with the world; the Still only while the world is frozen
       const wk = G.makeEntity(s, 'waking', W / 2 - 230, 210, 'enemy', { facing: Math.PI / 2 });
       wk.keyholder = true; wk.bossUnit = true; wk.scripted = true; wk.cd = 1.0;
-      wk.onStrikeEnd = (s, e) => {
-        if (e.pattern === 'charge' && (extra || e.enraged)) {
-          const p = s.player, a = Math.atan2(p.y - e.y, p.x - e.x);
-          const n = e.enraged && extra ? 5 : 3;
-          for (let i = 0; i < n; i++) G.spawnProj(s, e.x, e.y, a + (i - (n - 1) / 2) * 0.22, 420, 6, 1, 'enemy', e.id, 90);
-        }
-      };
+      wk.onStrikeEnd = wakingStrikeEnd;
       const st = G.makeEntity(s, 'still', W / 2 + 230, 210, 'enemy', { facing: Math.PI / 2 });
       st.keyholder = true; st.bossUnit = true; st.still = true; st.frozen = true;
       st.grabT = 0; st.grabCd = 0; st.wakeIn = 2.0; // a moment's grace before it first stirs
@@ -59,22 +53,63 @@
   }
 
   // ------------------------------------------------------------------ act 2: the Waking & the Still
-  const GRAB = { reach: 30, windup: 0.55, dmg: 2, knock: 300, creep: 170 };
+  // The Waking moves with the world: it sweeps, charges, reaps after a charge, and (wounded) throws scythe
+  // waves. The Still moves only in inverted time: while you stand still it creeps, reaches, and if you stop
+  // too often it flickers behind you; its grab tears you out of your body. Every so often they exchange places.
+  const GRAB = { reach: 30, windup: 0.55, knock: 300, creep: 170 };
+  const BLINK = { at: 1.4, atWounded: 1.0, tell: 0.35, cd: 5, decay: 0.8 }; // stillness it needs to notice you
+  const EXCHANGE = { every: 13, tell: 0.8 };
 
   function wakingAtk(s, e, name) {
     const wm = s.bal.windupMulByAct[1] * (e.enraged ? 0.75 : 1);
-    if (name === 'sweep') return { kind: 'arc', R: 118, half: 80 * Math.PI / 180, windup: 0.95 * wm, strike: 0.12, recover: 0.45, cd: 1.1, dmg: 2, knock: 320, lunge: 30 };
-    return { kind: 'dash', dist: 340, width: 22, windup: 1.0 * wm, strike: 0.26, recover: 0.5, cd: 1.1, dmg: 2, knock: 300 };
+    switch (name) {
+      case 'sweep': return { kind: 'arc', R: 118, half: 80 * Math.PI / 180, windup: 0.95 * wm, strike: 0.12, recover: 0.45, cd: 1.1, dmg: 2, knock: 320, lunge: 30 };
+      case 'charge': return { kind: 'dash', dist: 340, width: 22, windup: 1.0 * wm, strike: 0.26, recover: 0.5, cd: 1.1, dmg: 2, knock: 300 };
+      // after a charge, if you're close: a full turn of the scythe
+      case 'reap': return { kind: 'arc', R: 150, half: Math.PI, windup: 0.55 * wm, strike: 0.14, recover: 0.6, cd: 1.2, dmg: 2, knock: 360, lunge: 0 };
+      // wounded, from range: a crescent of wide blades
+      case 'wave': return { kind: 'shot', count: 5, spread: 0.24, range: 720, projSpeed: 320, projR: 11, windup: 0.9 * wm, strike: 0.05, recover: 0.35, cd: 1.6, dmg: 2, knock: 220 };
+    }
+  }
+  function wakingBegin(s, e, name) {
+    const p = s.player;
+    e.atk = wakingAtk(s, e, name); e.pattern = name;
+    const frenzy = p.body === 'spirit' ? (s.mods.calmDead ? s.bal.frenzyMul + (1 - s.bal.frenzyMul) / 3 : s.bal.frenzyMul) : 1;
+    PZ.Game.beginAttack(s, e, Math.atan2(p.y - e.y, p.x - e.x), frenzy);
   }
   function wakingUpdate(s) {
     const e = s.bossUnits[0], p = s.player;
     if (!e || !e.alive || e.state !== 'move' || e.cd > 0 || e.stunT > 0 || !p.alive) return;
     const d = V.dist(p.x, p.y, e.x, e.y) - p.r - e.r;
-    const name = d < 105 ? 'sweep' : d < 360 ? 'charge' : null;
-    if (!name) return;
-    e.atk = wakingAtk(s, e, name); e.pattern = name;
-    const frenzy = p.body === 'spirit' ? (s.mods.calmDead ? s.bal.frenzyMul + (1 - s.bal.frenzyMul) / 3 : s.bal.frenzyMul) : 1;
-    PZ.Game.beginAttack(s, e, Math.atan2(p.y - e.y, p.x - e.x), frenzy);
+    const wounded = e.hp <= e.maxHp * 0.6;
+    const name = d < 105 ? 'sweep' : d < 360 ? (wounded && s.rng.chance(0.35) ? 'wave' : 'charge') : wounded ? 'wave' : null;
+    if (name) wakingBegin(s, e, name);
+  }
+  function wakingStrikeEnd(s, e) {
+    const G = PZ.Game, p = s.player;
+    if (!e.alive || !p.alive) return;
+    if (e.pattern === 'charge') {
+      if (s.bal.bossExtraPattern || e.enraged) {
+        const a = Math.atan2(p.y - e.y, p.x - e.x), n = e.enraged && s.bal.bossExtraPattern ? 5 : 3;
+        for (let i = 0; i < n; i++) G.spawnProj(s, e.x, e.y, a + (i - (n - 1) / 2) * 0.22, 420, 6, 1, 'enemy', e.id, 90);
+      }
+      if (V.dist(p.x, p.y, e.x, e.y) - p.r - e.r < 150) wakingBegin(s, e, 'reap');
+    }
+  }
+
+  // every so often the twins exchange places (with a tell), in world time
+  function exchangeUpdate(s, wdt) {
+    const wk = s.bossUnits[0], st = s.bossUnits[1];
+    if (!wk.alive || !st.alive) { s.exTell = false; return; }
+    s.exT = (s.exT === undefined ? EXCHANGE.every : s.exT) - wdt;
+    s.exTell = s.exT <= EXCHANGE.tell;
+    if (s.exT > 0 || wk.state !== 'move') return;
+    s.exT = EXCHANGE.every; s.exTell = false;
+    PZ.Game.ev(s, 'exchange', { x0: wk.x, y0: wk.y, x1: st.x, y1: st.y });
+    const tx = wk.x, ty = wk.y;
+    wk.x = wk.px = st.x; wk.y = wk.py = st.y;
+    st.x = st.px = tx; st.y = st.py = ty;
+    st.grabT = 0; st.blink = null;
   }
 
   // The Still lives in inverted time: real time scaled by how frozen the world is. When you stand still
@@ -87,26 +122,50 @@
     // you move (keyed to the time you ask for, not the time still ramping up)
     const k = s.possessT > 0 || s.slowmoT > 0 || s.tsTarget > 0.2 ? 0 : Math.max(0, 1 - s.timeScale);
     st.frozen = k < 0.2;
+    // how much you have been standing still lately: it builds while you stop, ebbs while you move
+    if (k <= 0) st.stillFor = Math.max(0, (st.stillFor || 0) - dt * BLINK.decay);
     const sdt = dt * k;
     if (sdt <= 0) return;
     if (st.wakeIn > 0) { st.wakeIn -= sdt; return; }
+    st.stillFor = (st.stillFor || 0) + sdt;
     if (st.grabCd > 0) st.grabCd -= sdt;
-    const G = PZ.Game, mul = st.enraged ? 1.4 : 1;
+    if (st.blinkCd > 0) st.blinkCd -= sdt;
+    const G = PZ.Game, mul = st.enraged ? 1.4 : 1, wounded = st.hp <= st.maxHp / 2;
     const d = V.dist(p.x, p.y, st.x, st.y) - p.r - st.r;
     const a = Math.atan2(p.y - st.y, p.x - st.x);
     st.facing = a;
+    // Lights out: a flicker where it will stand, then it is there, behind you
+    if (st.blink) {
+      st.blink.t += sdt * mul;
+      if (st.blink.t >= BLINK.tell) {
+        G.ev(s, 'blink', { x0: st.x, y0: st.y, x: st.blink.x, y: st.blink.y, id: st.id });
+        st.x = st.px = st.blink.x; st.y = st.py = st.blink.y;
+        PZ.Physics.move(s, st, 0, 0);
+        st.blink = null; st.blinkCd = BLINK.cd; st.stillFor = 0;
+      }
+      return;
+    }
     if (st.grabT > 0) {
-      // reaching: it closes its hands if you are still in reach when the reach completes
+      // reaching: if you are still in reach when its hands close, it tears you out of your body
       st.grabT += sdt * mul;
       if (st.grabT >= GRAB.windup) {
         st.grabT = 0; st.grabCd = 1.0;
-        G.ev(s, 'grab', { x: st.x + Math.cos(a) * st.r, y: st.y + Math.sin(a) * st.r, ang: a, id: st.id });
-        if (d < GRAB.reach + 12) G.damage(s, p, GRAB.dmg, st, Math.cos(a), Math.sin(a), GRAB.knock, { cause: 'the Still' });
+        const torn = d < GRAB.reach + 12;
+        G.ev(s, 'grab', { x: st.x + Math.cos(a) * st.r, y: st.y + Math.sin(a) * st.r, ang: a, id: st.id, torn: torn && p.body !== 'spirit' });
+        if (torn) G.damage(s, p, Math.max(1, p.hp), st, Math.cos(a), Math.sin(a), GRAB.knock, { cause: 'the Still' });
       }
       return;
     }
     if (d < GRAB.reach && !(st.grabCd > 0)) { st.grabT = 1e-4; G.ev(s, 'grabwindup', { x: st.x, y: st.y, id: st.id }); return; }
-    const step = GRAB.creep * mul * sdt;
+    if (st.stillFor >= (wounded ? BLINK.atWounded : BLINK.at) && !(st.blinkCd > 0) && d > GRAB.reach + 60) {
+      // behind you: on your far side from where it stands now
+      const r = p.r + st.r + GRAB.reach * 0.6;
+      const bx = V.clamp(p.x + Math.cos(a) * r, st.r + 20, s.arena.W - st.r - 20), by = V.clamp(p.y + Math.sin(a) * r, st.r + 20, s.arena.H - st.r - 20);
+      st.blink = { x: bx, y: by, t: 0 };
+      G.ev(s, 'blinkwindup', { x: bx, y: by, id: st.id });
+      return;
+    }
+    const step = GRAB.creep * mul * (wounded ? 1.3 : 1) * sdt;
     PZ.Physics.move(s, st, Math.cos(a) * step, Math.sin(a) * step);
     st.dist += step;
     st.creepSoundT = (st.creepSoundT || 0) - sdt;
@@ -297,6 +356,7 @@
       }
     } else if (s.act === 2) {
       wakingUpdate(s);
+      exchangeUpdate(s, wdt);
       // squires: fodder, and bodies for you
       if (allDead(s)) return; // no squires once both twins have fallen
       s.squireT = (s.squireT === undefined ? 3 : s.squireT) - wdt;
@@ -322,5 +382,5 @@
     }
   }
 
-  PZ.Bosses = { setup, update, updateStill, allDead, onBossDeath, parried, NAMES, SUBTITLES, DESCS, GRAB };
+  PZ.Bosses = { setup, update, updateStill, allDead, onBossDeath, parried, NAMES, SUBTITLES, DESCS, GRAB, BLINK };
 })();
