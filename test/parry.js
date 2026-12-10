@@ -18,6 +18,7 @@ function setup(body) {
   s.entities = s.entities.filter((e) => e.isPlayer);
   s.husks.length = 0; s.startPhase = false; s.dreadTolled = true; s.nextShadeT = 1e9; // no shades
   s.arena.bells.length = 0;
+  s.arena.obstacles = s.arena.obstacles.filter((o) => o.border); // open ground: bolts fly clear
   const p = s.player; p.x = p.px = 640; p.y = p.py = 400; p.invuln = 0; p.vx = p.vy = 0;
   return s;
 }
@@ -50,6 +51,13 @@ function run(s, act, done, limit, evs) {
 }
 const remaining = (e) => e.atk.windup * (e.wmul || 1) - e.st; // world seconds until the strike
 const has = (evs, type) => evs.some((e) => e.type === type);
+// an enemy bolt will reach the player within `t` world seconds
+const arriving = (s, t) => s.projs.some((pr) => {
+  if (!pr.alive || pr.team !== 'enemy') return false;
+  const p = s.player, sp = Math.hypot(pr.vx, pr.vy) || 1;
+  const along = ((p.x - pr.x) * pr.vx + (p.y - pr.y) * pr.vy) / sp, off = Math.abs((p.x - pr.x) * pr.vy - (p.y - pr.y) * pr.vx) / sp;
+  return along > 0 && off < p.r + pr.r && (along - p.r - pr.r) / sp <= t;
+});
 
 let fails = 0;
 function check(name, ok, detail) {
@@ -226,13 +234,62 @@ function bomberDetonates(playerBody, at, opts) {
   // your own detonation ejects you; the fresh spirit parries the next blast
   const s = setup('bomber');
   const b = enemy(s, 'bomber', 150, 0);
+  b.stunT = 99; // frozen, out of your own blast, until we arm it (sleepers wake near a host)
   let armed = false, pressed = false;
   const evs = run(s, (s, i) => {
     if (i === 0) return { attack: true };
-    if (s.player.body === 'spirit' && !armed) { armed = true; b.x = s.player.x + 55; b.y = s.player.y; G.beginAttack(s, b, Math.PI); }
+    if (s.player.body === 'spirit' && !armed) { armed = true; b.stunT = 0; b.x = s.player.x + 55; b.y = s.player.y; G.beginAttack(s, b, Math.PI); }
     if (armed && !pressed && b.state === 'windup' && remaining(b) <= 0.05) { pressed = true; return { parry: true }; }
   }, () => armed && !b.alive && s.t > 2.5, 1500);
   check('as a bomber: after your detonation ejects you, the spirit parries the next blast', !s.outcome && has(evs, 'deflect'), 'outcome=' + s.outcome + ' armed=' + armed + ' bomberAlive=' + b.alive);
+}
+
+// ---------------------------------------------------------------- the Quillback's fan of quills
+{
+  // a Quillback looses at a host standing off-centre of the fan: only the quill that would hit is parried
+  const s = setup('brute');
+  const q = enemy(s, 'quillback', 150, 0);
+  G.beginAttack(s, q, Math.PI);
+  let pressed = false, fired = 0;
+  const evs = run(s, () => {
+    if (!fired && s.projs.length) fired = s.projs.length;
+    if (!pressed && arriving(s, 0.05)) { pressed = true; return { parry: true }; }
+  }, () => fired && !s.projs.some((pr) => pr.alive && pr.team === 'enemy') && s.t > 1.5, 900);
+  const mine = s.projs.filter((pr) => pr.team === 'player').length;
+  check('quillback fires a fan of 3 quills', fired === 3, 'fired=' + fired);
+  check('  parrying reflects only the quill that would hit (1 reflected)', has(evs, 'deflect') && evs.filter((e) => e.type === 'reflect').length === 1, 'reflects=' + evs.filter((e) => e.type === 'reflect').length + ' playerBolts=' + mine);
+  check('  the host took no damage', s.player.hp === s.player.maxHp, 'hp=' + s.player.hp);
+}
+{
+  // quills expire at their range instead of crossing the arena
+  const s = setup('spirit');
+  const q = enemy(s, 'quillback', -200, -200);
+  G.beginAttack(s, q, -Math.PI / 2); // aim away from the player, into open space
+  let maxD = 0;
+  run(s, () => { for (const pr of s.projs) if (pr.alive) maxD = Math.max(maxD, Math.hypot(pr.x - q.x, pr.y - q.y)); }, () => q.state === 'move' && !s.projs.some((pr) => pr.alive) && s.t > 1, 900);
+  check('quills expire near their 360 px range', maxD > 250 && maxD < 420, 'farthest=' + maxD.toFixed(0));
+}
+{
+  // as a Quillback host with Volley: five quills
+  const s = setup('quillback');
+  s.run.perks.push('volley'); PZ.Run.recomputeMods(s.run); s.mods = s.run.mods;
+  let n = 0;
+  run(s, (s, i) => (i === 3 ? { attack: true } : null), () => { n = Math.max(n, s.projs.filter((pr) => pr.team === 'player').length); return s.t > 1; }, 600);
+  check('quillback host with Volley fires 5 quills', n === 5, 'quills=' + n);
+}
+{
+  // Ricochet reaches a bolt you parried back (any body)
+  const s = setup('spirit');
+  s.run.perks.push('ricochet'); PZ.Run.recomputeMods(s.run); s.mods = s.run.mods;
+  const ar = enemy(s, 'archer', 300, 0);
+  G.beginAttack(s, ar, Math.PI);
+  let pressed = false, bounces = -1;
+  run(s, () => {
+    if (!pressed && arriving(s, 0.05)) { pressed = true; return { parry: true }; }
+    const mine = s.projs.find((pr) => pr.team === 'player');
+    if (mine && bounces < 0) bounces = mine.bounces || 0;
+  }, () => bounces >= 0 && s.t > 1.5, 900);
+  check('Ricochet applies to a parried bolt', bounces === 2, 'bounces=' + bounces);
 }
 
 console.log(fails ? '\n' + fails + ' failing' : '\nall parry scenarios pass');

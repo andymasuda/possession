@@ -171,6 +171,25 @@
     if (pull > 0.05) { ctx.lineWidth = 0.1 * r; ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx + 1.6 * r, 0); ctx.stroke(); }
   };
 
+  RIG.quillback = (ctx, r, P, a, e) => {
+    // spines along the back bristle up through the wind-up and lie flat once loosed
+    const prog = e.state === 'windup' ? V.ease.outCubic(attackProgress(e)) : 0;
+    const spent = e.state === 'strike' || e.state === 'recover';
+    const len = r * (spent ? 0.3 : 0.5 + 0.55 * prog), fan = 0.36 + 0.14 * prog;
+    ctx.strokeStyle = P.outline || P.fill; ctx.lineWidth = 0.13 * r; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const an = Math.PI + (i - 2) * fan;
+      const bx = Math.cos(an) * 0.72 * r, by = Math.sin(an) * 0.62 * r;
+      ctx.moveTo(bx, by); ctx.lineTo(bx + Math.cos(an) * len, by + Math.sin(an) * len);
+    }
+    ctx.stroke();
+    ctx.beginPath(); ellipse(ctx, -0.08 * r, 0, 0.98 * r, 0.76 * r, 0); paint(ctx, P);
+    ctx.beginPath(); ellipse(ctx, 0.78 * r, 0, 0.36 * r, 0.3 * r, 0); paint(ctx, P);
+    ctx.fillStyle = P.detail;
+    ctx.beginPath(); circle(ctx, 0.52 * r, -0.3 * r, 0.13 * r); ctx.fill();
+  };
+
   RIG.bomber = (ctx, r, P, a, e) => {
     const sw = 1 + a.swell * 0.28 + (a.swell > 0.6 ? Math.sin(a.t * 60) * 0.05 : 0);
     ctx.beginPath(); circle(ctx, 0, 0, r * sw); paint(ctx, P);

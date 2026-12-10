@@ -170,7 +170,7 @@
         h.summonT = 4.5 - (h.maxCores - h.cores) * 0.6;
         if (count < 7) {
           const c = s.rng.pick(s.arena.spawnCells.filter((c) => V.dist(c.x, c.y, s.player.x, s.player.y) > 360));
-          const body = s.rng.pick(['rat', 'hound', 'archer', 'lancer', 'phantom', 'leech', 'warden', 'bomber']);
+          const body = s.rng.pick(['rat', 'hound', 'archer', 'lancer', 'phantom', 'leech', 'warden', 'bomber', 'quillback']);
           const e = G.makeEntity(s, body, c.x, c.y, 'enemy');
           G.computeAtk(s, e);
           e.cd = 0.8;

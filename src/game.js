@@ -542,11 +542,14 @@
         e.dashX0 = e.x; e.dashY0 = e.y;
         break;
       case 'shot': {
-        const n = e.isPlayer && s.mods.volley ? 3 : 1;
+        // a fan of `count` bolts (Volley adds two); quills (count > 1) expire at their range
+        const n = (a.count || 1) + (e.isPlayer && s.mods.volley ? 2 : 0);
+        const spread = a.spread || 0.17;
         for (let i = 0; i < n; i++) {
-          const ang = e.adir + (i - (n - 1) / 2) * 0.17;
+          const ang = e.adir + (i - (n - 1) / 2) * spread;
           const p = spawnProj(s, e.x + Math.cos(ang) * (e.r + 4), e.y + Math.sin(ang) * (e.r + 4), ang, a.projSpeed, a.projR, a.dmg, e.team, e.id, a.knock);
-          p.range = a.range;
+          p.range = a.range; p.srcBody = e.body;
+          if (a.count > 1) p.life = a.range / a.projSpeed;
           if (e.isPlayer) p.atk = true;
         }
         if (e.isPlayer && s.mods.echo) s.echoes.push({ t: s.t + 0.3, kind: 'shot', x: e.x + ca * (e.r + 4), y: e.y + sa * (e.r + 4), ang: e.adir, speed: a.projSpeed, r: a.projR });
@@ -1147,7 +1150,7 @@
               ev(s, 'reflect', { x: pr.x, y: pr.y, ang });
               break;
             }
-            const src = s.entities.find((e) => e.id === pr.ownerId) || { team: pr.team, def: {}, x: pr.x - pr.vx, y: pr.y - pr.vy, body: 'archer', isPlayer: pr.team === 'player', hp: 0, maxHp: 1 };
+            const src = s.entities.find((e) => e.id === pr.ownerId) || { team: pr.team, def: {}, x: pr.x - pr.vx, y: pr.y - pr.vy, body: pr.srcBody || 'archer', isPlayer: pr.team === 'player', hp: 0, maxHp: 1 };
             damage(s, t, pr.dmg, src, pr.vx / sp, pr.vy / sp, pr.knock, { atk: !!pr.atk });
             dead = true;
             break;

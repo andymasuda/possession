@@ -35,8 +35,13 @@ function telegraphThreat(s, e, p) {
       if (V.circleInCapsule(p.x, p.y, margin, e.x, e.y, ex, ey, e.r)) return { x: e.x, y: e.y, ang: e.adir }; break;
     }
     case 'shot': {
-      const ex = e.x + Math.cos(e.adir) * 800, ey = e.y + Math.sin(e.adir) * 800;
-      if (V.circleInCapsule(p.x, p.y, margin, e.x, e.y, ex, ey, 6)) return { x: e.x, y: e.y, ang: e.adir }; break;
+      // every lane of the fan
+      const n = a.count || 1, L = a.count > 1 ? a.range : 800;
+      for (let i = 0; i < n; i++) {
+        const an = e.adir + (i - (n - 1) / 2) * (a.spread || 0.17);
+        if (V.circleInCapsule(p.x, p.y, margin, e.x, e.y, e.x + Math.cos(an) * L, e.y + Math.sin(an) * L, 6)) return { x: e.x, y: e.y, ang: an };
+      }
+      break;
     }
     case 'blast': case 'detonate': if (V.dist(p.x, p.y, e.x, e.y) < a.R + margin) return { x: e.x, y: e.y }; break;
     case 'ring': if (V.circleInRing(p.x, p.y, margin, e.x, e.y, a.r0, a.r1)) return { x: e.x, y: e.y, ring: true }; break;
@@ -86,7 +91,7 @@ function makeBot(s) {
         const d = V.dist(fightT.x, fightT.y, p.x, p.y);
         inp.ax = fightT.x; inp.ay = fightT.y;
         const a = p.atk;
-        const reach = a.kind === 'arc' ? a.R * 0.9 + fightT.r : a.kind === 'dash' ? a.dist * 0.9 : a.kind === 'shot' ? 500 : a.kind === 'detonate' ? (p.hp <= 1 ? a.R * 0.6 : 0) : a.kind === 'summon' ? 600 : 0;
+        const reach = a.kind === 'arc' ? a.R * 0.9 + fightT.r : a.kind === 'dash' ? a.dist * 0.9 : a.kind === 'shot' ? Math.min(500, (a.range || 700) * 0.8) : a.kind === 'detonate' ? (p.hp <= 1 ? a.R * 0.6 : 0) : a.kind === 'summon' ? 600 : 0;
         if (d < reach) inp.attack = true;
         // ranged bodies keep distance
         if ((a.kind === 'shot' || a.kind === 'summon') && d < 220 && !s.portalOpen) { gx = p.x - (fightT.x - p.x); gy = p.y - (fightT.y - p.y); }

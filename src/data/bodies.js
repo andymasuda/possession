@@ -70,6 +70,14 @@
       healOnKill: 1,
       spring: { f: 3, z: 0.4, r: 1 }, accel: 0.08,
     },
+    quillback: {
+      name: 'Quillback', hp: 3, r: 16, speed: 150, act: 2, cost: 3,
+      desc: 'Looses a fan of bone quills at close range.',
+      // count/spread: a fan of bolts; quills expire at their range (archers' bolts do not)
+      attack: { kind: 'shot', count: 3, spread: 0.22, windup: 0.8, pWindup: 0.14, strike: 0.05, recover: 0.25, cd: 1.8, dmg: 1, projSpeed: 460, projR: 5, range: 360, knock: 70 },
+      ai: { engage: 300, keep: 170, style: 'kite' },
+      spring: { f: 3, z: 0.45, r: 1 }, accel: 0.08, aimSlow: 0.5,
+    },
     warden: {
       name: 'Warden', hp: 4, r: 19, speed: 122, act: 3, cost: 4,
       desc: 'Shield blocks frontal hits. Bash knocks back.',
@@ -117,7 +125,7 @@
     },
   };
 
-  const ROSTER = ['rat', 'hound', 'archer', 'bomber', 'brute', 'lancer', 'phantom', 'leech', 'warden', 'caller'];
+  const ROSTER = ['rat', 'hound', 'archer', 'bomber', 'brute', 'lancer', 'phantom', 'leech', 'quillback', 'warden', 'caller'];
 
   const ELITES = {
     armored: { name: 'Armored', desc: '+2 HP' },

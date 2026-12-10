@@ -1058,11 +1058,15 @@
             break;
           }
           case 'shot': {
-            const L = a.range || 700;
-            ctx.translate(x, y); ctx.rotate(ang);
+            // one lane per bolt in the fan
+            const L = a.range || 700, n = a.count || 1, spread = a.spread || 0.17;
+            ctx.translate(x, y); ctx.rotate(ang - ((n - 1) / 2) * spread);
             ctx.fillStyle = pat;
-            ctx.fillRect(e.r, -5, (L - e.r) * ep, 10);
-            ctx.beginPath(); ctx.moveTo(e.r, 0); ctx.lineTo(L, 0); ctx.stroke();
+            for (let i = 0; i < n; i++) {
+              if (i) ctx.rotate(spread);
+              ctx.fillRect(e.r, -5, (L - e.r) * ep, 10);
+              ctx.beginPath(); ctx.moveTo(e.r, 0); ctx.lineTo(L, 0); ctx.stroke();
+            }
             break;
           }
           case 'blast': case 'detonate': {
@@ -1115,8 +1119,15 @@
           const w = p.r + (a.width || 0) * 0.3;
           ctx.translate(px, py); ctx.rotate(ang); ctx.beginPath(); ctx.rect(0, -w, a.dist, w * 2); ctx.stroke(); break;
         }
-        case 'shot':
-          ctx.beginPath(); ctx.moveTo(px + Math.cos(ang) * 20, py + Math.sin(ang) * 20); ctx.lineTo(px + Math.cos(ang) * 260, py + Math.sin(ang) * 260); ctx.stroke(); break;
+        case 'shot': {
+          const n = (a.count || 1) + (s.mods.volley ? 2 : 0), spread = a.spread || 0.17, L = Math.min(260, a.range || 700);
+          ctx.beginPath();
+          for (let i = 0; i < n; i++) {
+            const an = ang + (i - (n - 1) / 2) * spread;
+            ctx.moveTo(px + Math.cos(an) * 20, py + Math.sin(an) * 20); ctx.lineTo(px + Math.cos(an) * L, py + Math.sin(an) * L);
+          }
+          ctx.stroke(); break;
+        }
         case 'detonate': case 'blast':
           ctx.beginPath(); ctx.arc(px, py, a.R, 0, TAU); ctx.stroke(); break;
         case 'summon':
