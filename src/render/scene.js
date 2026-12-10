@@ -372,19 +372,18 @@
             A.swing('arc', true);
             fx.ring(ev.x, ev.y, 8, 34, 0.18, 2, 1, false);
             break;
-          case 'deflect': {
-            const pf = ev.perfect;
-            A.parry(pf, ev.n);
-            fx.star(ev.x, ev.y, pf ? 56 : 34, ev.ang, pf ? 0.24 : 0.16, 1);
-            fx.burst(ev.x, ev.y, pf ? 28 : 14, pf ? 640 : 480, 0.3, 2, 1, { kind: 1, ang: ev.ang, spread: 1.6 });
-            fx.ring(ev.x, ev.y, 10, pf ? 160 : 90, pf ? 0.45 : 0.35, 3, 1);
-            fx.invert(ev.x, ev.y, pf ? 170 : 70, pf ? 0.22 : 0.12, 1);
-            if (pf) { fx.wave(ev.x, ev.y, 700, 12, 0.6); cam.punch(0.05); }
-            cam.addTrauma(pf ? 0.5 : 0.3);
-            cam.kick(Math.cos(ev.ang), Math.sin(ev.ang), pf ? 0.5 : 0.3);
-            this.flashText = { text: pf ? (ev.n > 1 ? `PERFECT ×${ev.n}` : 'PERFECT') : ev.n > 1 ? `PARRIED ×${ev.n}` : 'PARRIED', t: pf ? 1.1 : 0.7 };
+          case 'deflect':
+            A.parry(ev.n);
+            fx.star(ev.x, ev.y, 48, ev.ang, 0.22, 1);
+            fx.burst(ev.x, ev.y, 22, 580, 0.3, 2, 1, { kind: 1, ang: ev.ang, spread: 1.6 });
+            fx.ring(ev.x, ev.y, 10, 130, 0.4, 3, 1);
+            fx.invert(ev.x, ev.y, 130, 0.18, 1);
+            fx.wave(ev.x, ev.y, 600, 10, 0.5);
+            cam.punch(0.04);
+            cam.addTrauma(0.42);
+            cam.kick(Math.cos(ev.ang), Math.sin(ev.ang), 0.42);
+            this.flashText = { text: ev.n > 1 ? `PARRIED ×${ev.n}` : 'PARRIED', t: 0.9 };
             break;
-          }
           case 'glint':
             A.tink();
             fx.star(ev.x, ev.y - ev.r * 0.6, 16, Math.PI / 4, 0.14, 1);

@@ -200,20 +200,18 @@
       this.noise(0.12, 'bandpass', 3000, 6000, 1.5, 0.12, this.master, 0.03);
     },
     reaper() { if (this.gate('reaper', 0.05)) { this.noise(0.07, 'bandpass', 5200, 5200, 4, 0.14, null); this.tone(2640, 2640, 0.12, 'sine', 0.05, null); } },
-    // Parry: contact click, a ringing steel note that climbs a semitone per chained parry, and a body thump.
-    // PERFECT adds a bell and a deeper drop.
-    parry(perfect, n) {
+    // Parry: contact click, a ringing steel note and bell that climb a semitone per chained parry,
+    // a body thump and a deep drop, with a shimmer of air after.
+    parry(n) {
       if (!this.gate('parry', 0.04)) return;
       const k = Math.pow(2, Math.min(7, (n || 1) - 1) / 12);
       this.noise(0.025, 'highpass', 5000, 5000, 0.7, 0.32, this.master);
       this.tone(2400 * k, 2330 * k, 0.4, 'sine', 0.12, this.master, 0, 0.002);
       this.tone(3610 * k, 3520 * k, 0.28, 'sine', 0.05, this.master, 0, 0.002);
       this.tone(150, 48, 0.2, 'sine', 0.5, this.master);
-      if (perfect) {
-        this.bell(1046.5 * k, 0.13, 1.8, this.master, 0.02);
-        this.tone(78, 30, 0.42, 'sine', 0.55, this.master, 0.01);
-        this.noise(0.5, 'bandpass', 6000, 1500, 3, 0.08, this.master, 0.02, 0.01);
-      }
+      this.bell(1046.5 * k, 0.1, 1.6, this.master, 0.02);
+      this.tone(78, 30, 0.38, 'sine', 0.45, this.master, 0.01);
+      this.noise(0.45, 'bandpass', 6000, 1500, 3, 0.06, this.master, 0.02, 0.01);
     },
     // the glint before a blow you could parry: tiny and high, readable through a busy fight
     tink() { if (this.gate('tink', 0.06)) this.tone(3300, 3250, 0.07, 'sine', 0.04, this.master, 0, 0.001); },

@@ -30,17 +30,16 @@
     swapCooldown: 8, // world seconds between host-to-host swaps (spirit possession is always free)
 
     // spirit parry (prototype): click as a bare spirit. Time flows while you parry, so you commit to it.
-    // Tuned for human hands: a forgiving window, and a tight PERFECT tier when the blow lands just after the click.
-    parryWindow: 0.22, // world seconds the parry is live
-    parryPerfect: 0.08, // blow lands within this long of the click: PERFECT
+    // Tuned by hand in playtests: one window, caught or not.
+    parryWindow: 0.2, // world seconds the parry is live
     parryCue: true, // attackers glint (and tink) when their blow will land inside the window
     parryRecover: 0.3, // whiffed parry: slowed, time flowing, exposed
     parryCooldown: 0.6, // between parries (refunded on success)
     parryInvuln: 0.5, // grace after a successful parry
-    parryDamage: 1, parryDamagePerfect: 2, // dealt back to a parried melee attacker
-    parryStagger: 0.8, parryStaggerPerfect: 1.6, // attacker stunned this long (world seconds)
-    parryHitStop: 0.1, parryHitStopPerfect: 0.18, // real seconds of freeze on contact
-    parrySlowmo: 0.2, parrySlowmoPerfect: 0.45, // real seconds of slow world after, to make your move
+    parryDamage: 1, // dealt back to a parried melee attacker
+    parryStagger: 1.0, // attacker stunned this long (world seconds)
+    parryHitStop: 0.14, // real seconds of freeze on contact
+    parrySlowmo: 0.35, // real seconds of slow world after, to make your move
     parryCharges: 0, // 0 = unlimited; N = successful parries per ejection
 
     // rot

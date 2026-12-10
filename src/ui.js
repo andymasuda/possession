@@ -444,12 +444,12 @@
     keys((ev) => { if (ev.key === '1') { pick('mend'); return true; } if (ev.key === '2') { pick('essence'); return true; } });
   }
 
-  // Parry numbers for tuning: attempts, catches, perfects, and how early you clicked on average
+  // Parry numbers for tuning: attempts, catches, and how early you clicked on average
   function parryLine(run) {
     const P = run && run.parry;
     if (!P || !P.press) return '';
     const lead = P.ok ? ` · clicked ${Math.round((P.lead / P.ok) * 1000)} ms before impact on average` : '';
-    return `<div class="sub dim">parries ${P.ok} / ${P.press} · ${P.perfect} perfect${lead}</div>`;
+    return `<div class="sub dim">parries ${P.ok} / ${P.press}${lead}</div>`;
   }
 
   // The build at a glance: resonance progress + every perk, relic, curse with its text

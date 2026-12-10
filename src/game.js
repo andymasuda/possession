@@ -364,12 +364,10 @@
   // ------------------------------------------------------------------ spirit parry
   function canParry(s, p) { return !s.bal.parryCharges || p.parryLeft > 0; }
 
-  // A parried hit: the spirit is untouched, the attacker reels (stunned, knocked away, turned on its own).
-  // Returns true for a PERFECT parry (the blow landed just after the click).
+  // A parried hit: the spirit is untouched, the attacker reels (stunned, knocked away, turned on its own)
   function deflect(s, p, src, dirx, diry) {
     const b = s.bal;
     const lead = b.parryWindow - p.parryT; // world seconds from click to impact
-    const perfect = lead <= b.parryPerfect;
     p.parryHit = true; p.parryT = 0; // a caught blow ends the parry: move freely again
     p.invuln = Math.max(p.invuln, b.parryInvuln); p.invulnMax = p.invuln;
     if (b.parryCharges) p.parryLeft--;
@@ -377,24 +375,21 @@
     // consecutive parries climb (world time: standing still keeps the streak)
     s.parryChain = s.t - (s.parryLastT === undefined ? -99 : s.parryLastT) < 3 ? (s.parryChain || 0) + 1 : 1;
     s.parryLastT = s.t;
-    s.hitStop = Math.max(s.hitStop, perfect ? b.parryHitStopPerfect : b.parryHitStop);
-    s.slowmoT = Math.max(s.slowmoT, perfect ? b.parrySlowmoPerfect : b.parrySlowmo);
-    if (s.run && s.run.parry) { const P = s.run.parry; P.ok++; P.lead += lead; if (perfect) P.perfect++; }
-    ev(s, 'deflect', { x: p.x - dirx * p.r, y: p.y - diry * p.r, ang: Math.atan2(-diry, -dirx), id: p.id, perfect, n: s.parryChain, lead });
-    if (!src || !src.alive || src.isPlayer || !B[src.body]) return perfect;
+    s.hitStop = Math.max(s.hitStop, b.parryHitStop);
+    s.slowmoT = Math.max(s.slowmoT, b.parrySlowmo);
+    if (s.run && s.run.parry) { const P = s.run.parry; P.ok++; P.lead += lead; }
+    ev(s, 'deflect', { x: p.x - dirx * p.r, y: p.y - diry * p.r, ang: Math.atan2(-diry, -dirx), id: p.id, n: s.parryChain, lead });
+    if (!src || !src.alive || src.isPlayer || !B[src.body]) return;
     const a = Math.atan2(src.y - p.y, src.x - p.x);
-    const stun = perfect ? b.parryStaggerPerfect : b.parryStagger;
+    const stun = b.parryStagger;
     if (!src.def.boss) {
       // reel: the swing ends, no new one until the stun is over, then it turns on its own kind
       src.state = 'move'; src.st = 0; src.cd = Math.max(src.cd, stun);
       src.stunT = stun;
       if (!src.def.unkillable) src.provokeT = 3 + stun;
     }
-    const kn = perfect ? 380 : 260;
-    src.kx += Math.cos(a) * kn; src.ky += Math.sin(a) * kn; src.knockT = 0.22;
-    const dmg = perfect ? b.parryDamagePerfect : b.parryDamage;
-    if (dmg > 0) damage(s, src, dmg, p, Math.cos(a), Math.sin(a), 0, { cause: 'a parry' });
-    return perfect;
+    src.kx += Math.cos(a) * 340; src.ky += Math.sin(a) * 340; src.knockT = 0.22;
+    if (b.parryDamage > 0) damage(s, src, b.parryDamage, p, Math.cos(a), Math.sin(a), 0, { cause: 'a parry' });
   }
 
   // Readability cue: an attacker glints when its blow will land on your spirit inside the parry window
@@ -1056,7 +1051,7 @@
       s.consumed.attack = true;
       p.parryT = s.bal.parryWindow; p.parryHit = false;
       s.parryCd = s.bal.parryCooldown;
-      if (s.run) (s.run.parry || (s.run.parry = { press: 0, ok: 0, perfect: 0, lead: 0 })).press++;
+      if (s.run) (s.run.parry || (s.run.parry = { press: 0, ok: 0, lead: 0 })).press++;
       ev(s, 'parry', { x: p.x, y: p.y, id: p.id, ang: aimAng });
     }
     // possession
@@ -1109,10 +1104,10 @@
             if (t.isPlayer && t.body === 'spirit' && t.parryT > 0 && pr.team === 'enemy' && canParry(s, t)) {
               const owner = s.entities.find((e) => e.id === pr.ownerId && e.alive);
               const ang = owner ? Math.atan2(owner.y - pr.y, owner.x - pr.x) : Math.atan2(-pr.vy, -pr.vx);
-              const perfect = deflect(s, t, null, pr.vx / sp, pr.vy / sp);
-              const v = Math.max(520, sp * (perfect ? 1.6 : 1.25));
+              deflect(s, t, null, pr.vx / sp, pr.vy / sp);
+              const v = Math.max(520, sp * 1.4);
               pr.vx = Math.cos(ang) * v; pr.vy = Math.sin(ang) * v;
-              pr.team = 'player'; pr.ownerId = t.id; pr.atk = true; pr.life = 2; pr.dmg = Math.max(pr.dmg, 1) + (perfect ? 2 : 1);
+              pr.team = 'player'; pr.ownerId = t.id; pr.atk = true; pr.life = 2; pr.dmg = Math.max(pr.dmg, 1) + 1;
               ev(s, 'reflect', { x: pr.x, y: pr.y, ang });
               break;
             }
