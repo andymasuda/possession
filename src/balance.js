@@ -103,7 +103,7 @@
 
     // bosses
     bossExtraPattern: false,
-    hollowCores: 3,
+    finalHpMul: 1, // the Hollow's HP multiplier (Grave 10 raises it)
 
     // hazards
     bellInterval: 6,
@@ -121,7 +121,7 @@
     { name: 'Grave 7', desc: 'Shrines cost +50%. Drafts offer 2.', apply: (b) => { b.shrinePerk = 9; b.shrineReroll = 3; b.shrineMend = 5; b.shrinePurge = 9; b.draftSize = 2; } },
     { name: 'Grave 8', desc: 'Bosses gain a new pattern.', apply: (b) => { b.bossExtraPattern = true; } },
     { name: 'Grave 9', desc: 'Ejection grace is 0.3 s.', apply: (b) => { b.ejectInvuln = 0.3; } },
-    { name: 'Grave 10', desc: '+1 elite every floor. The Hollow grows.', apply: (b) => { b.extraElites += 1; b.hollowCores = 4; } },
+    { name: 'Grave 10', desc: '+1 elite every floor. The Hollow grows.', apply: (b) => { b.extraElites += 1; b.finalHpMul = 1.25; } },
   ];
 
   function balanceFor(tier) {

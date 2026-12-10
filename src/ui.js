@@ -213,26 +213,17 @@
     const bb = $('bossbar');
     if (s.boss) {
       bb.classList.remove('hidden');
-      bb.querySelector('.boss-name').textContent = (s.bossName || '') + (s.hollowFloor && !s.hollow.defeated ? ' · ' + ['borrowed', 'mirror', 'hollow'][s.hollow.phase - 1] : '');
-      if (s.hollowFloor) {
-        const h = s.hollow;
-        bb.querySelector('.boss-track').style.display = 'none';
-        let c = '';
-        for (let i = 0; i < h.maxCores; i++) c += `<span class="${i < h.cores ? 'on' : ''}"></span>`;
-        const cs = bb.querySelector('.boss-cores');
-        if (cs.dataset.k !== c) { cs.innerHTML = c; cs.dataset.k = c; }
-      } else {
-        let hp = 0, mx = 0;
-        for (const u of s.bossUnits) { hp += Math.max(0, u.alive ? u.hp : 0); mx += u.maxHp; }
-        bb.querySelector('.boss-track').style.display = '';
-        bb.querySelector('.boss-fill').style.width = (100 * hp / Math.max(1, mx)).toFixed(1) + '%';
-        bb.querySelector('.boss-cores').innerHTML = '';
-      }
+      bb.querySelector('.boss-name').textContent = (s.bossName || '') + (s.final && !PZ.Bosses.allDead(s) ? ' · ' + ['wearing', 'shedding', 'hollow'][s.final.phase - 1] : '');
+      let hp = 0, mx = 0;
+      for (const u of s.bossUnits) { hp += Math.max(0, u.alive ? u.hp : 0); mx += u.maxHp; }
+      bb.querySelector('.boss-track').style.display = '';
+      bb.querySelector('.boss-fill').style.width = (100 * hp / Math.max(1, mx)).toFixed(1) + '%';
+      bb.querySelector('.boss-cores').innerHTML = '';
     } else bb.classList.add('hidden');
     // hint
     let hint;
     if (s.startPhase) hint = 'Touch a husk to possess it';
-    else if (s.hollowFloor && s.hollow.phase === 3 && !s.hollow.defeated) hint = p.body === 'spirit' ? 'Touch the Hollow · <kbd>Right-click</kbd> parry its lash and it reels' : '<kbd>E</kbd> leave your body · only a spirit can end it';
+    else if (s.final && !PZ.Bosses.allDead(s)) hint = '<kbd>Right-click</kbd> parry its blows · four break its guard';
     else if (p.body === 'spirit') hint = 'One hit ends you · <kbd>Right-click</kbd> parry as it lands, on the move · reach a husk';
     else if (s.portalOpen) hint = 'The way is open';
     else hint = `<kbd>WASD</kbd> move · <kbd>Click</kbd> strike${s.bal.parryHost ? ' · <kbd>Right-click</kbd> parry' : ''}${s.mods.noSwap ? '' : ' · <kbd>E</kbd> swap'} · <kbd>Space</kbd> let time pass`;

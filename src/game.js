@@ -76,17 +76,7 @@
     const m = s.mods;
     const srcTeam = src ? src.team : opts.team || 'world';
 
-    // Hollow spirit: loses a core
-    if (t.body === 'hollow') {
-      if (srcTeam === 'enemy' || srcTeam === 'world') return false;
-      PZ.Bosses.hitHollow(s, t, dirx, diry, src);
-      return true;
-    }
-    // the Hollow's host, guarding: your blow is turned back on you
-    if (t.hollowHost && t.guardT > 0 && srcTeam === 'player') {
-      PZ.Bosses.hollowGuards(s, t);
-      return false;
-    }
+
     if (t.def.unkillable && !(m.blackBell && t.body === 'shade')) {
       ev(s, 'clang', { x: t.x, y: t.y, id: t.id });
       return false;
@@ -120,6 +110,7 @@
       if (t.painMark) { amount += 2; t.painMark = false; }
     }
 
+    if (t.vulnT > 0 && srcTeam === 'player') amount *= 2; // a broken guard
     // Parry (spirit or host)
     if (t.isPlayer && t.parryT > 0 && srcTeam === 'enemy' && canParry(s, t)) {
       deflect(s, t, src, dirx, diry, opts.cause === 'a blast' ? knock : 0);
@@ -268,7 +259,7 @@
       const h = makeHusk(s, e, src);
       if (byEnemy && m.ventriloquy) { h.t *= 2; h.max *= 2; }
     }
-    if (e.hollowHost) PZ.Bosses.hollowHostDied(s, e);
+
     if (e.body !== 'shade' && !e.summoned) {
       const gain = (e.elite ? s.bal.essenceElite + (m.robber ? 1 : 0) : s.bal.essenceNormal) + (byEnemy && m.ventriloquy ? 1 : 0);
       s.stats.essence += gain;
@@ -411,12 +402,7 @@
     ev(s, 'deflect', { x: p.x - dirx * p.r, y: p.y - diry * p.r, ang: Math.atan2(-diry, -dirx), id: p.id, n: s.parryChain, lead, host, blast: blastKnock > 0 });
     if (blastKnock > 0) { p.kx += dirx * blastKnock * 0.8; p.ky += diry * blastKnock * 0.8; p.knockT = 0.2; return; }
     if (!src || !src.alive || src.isPlayer || !B[src.body]) return;
-    if (src.body === 'hollow') {
-      // a parried lash: the Hollow reels, open to your touch
-      src.dazeT = b.parryStagger + 0.4;
-      ev(s, 'hollowdazed', { x: src.x, y: src.y, id: src.id });
-      return;
-    }
+    if (src.poise !== undefined) PZ.Bosses.parried(s, src); // a boss with poise: three parries break its guard
     const a = Math.atan2(src.y - p.y, src.x - p.x);
     const stun = b.parryStagger;
     if (!src.def.boss) {
@@ -427,7 +413,7 @@
       if (m.misdirect) src.misdirected = true;
     }
     if (!host && m.spite && !src.def.unkillable && !src.painMark) { src.painMark = true; ev(s, 'mark', { id: src.id, x: src.x, y: src.y }); }
-    src.kx += Math.cos(a) * 340; src.ky += Math.sin(a) * 340; src.knockT = 0.22;
+    if (!src.def.heavy) { src.kx += Math.cos(a) * 340; src.ky += Math.sin(a) * 340; src.knockT = 0.22; }
     const dmg = host ? b.parryHostDamage : b.parryDamage;
     if (dmg > 0) damage(s, src, dmg, p, Math.cos(a), Math.sin(a), 0, { cause: 'a parry' });
   }
@@ -564,7 +550,7 @@
           }
         }
         if (e.isPlayer) {
-          trampleHusks(s, ox, oy, (h) => V.circleInArc(h.x, h.y, h.r, ox, oy, a.R, e.adir, a.half));
+
           if (s.mods.riposte) riposte(s, e, ox, oy, a);
           if (s.mods.echo) s.echoes.push({ t: s.t + 0.3, kind: 'arc', x: ox, y: oy, ang: e.adir, R: a.R, half: a.half, knock: a.knock });
         }
@@ -593,7 +579,7 @@
       case 'blast':
         blast(s, e.x, e.y, a.R * (e.scale || 1), a.dmg, a.knock, e, e.team, e.id);
         if (e.isPlayer) {
-          trampleHusks(s, e.x, e.y, (h) => V.dist(h.x, h.y, e.x, e.y) < a.R);
+
           if (s.mods.echo) s.echoes.push({ t: s.t + 0.3, kind: 'blast', x: e.x, y: e.y, R: a.R });
         }
         break;
@@ -697,17 +683,6 @@
     }
   }
 
-  // Player strikes shatter husks on the Hollow's floor (denial)
-  function trampleHusks(s, x, y, test) {
-    if (!s.hollowFloor) return;
-    for (let i = s.husks.length - 1; i >= 0; i--) {
-      const h = s.husks[i];
-      if (test(h)) {
-        s.husks.splice(i, 1);
-        ev(s, 'trample', { x: h.x, y: h.y, body: h.body, facing: h.facing, r: h.r });
-      }
-    }
-  }
 
   // Advance an entity's attack state machine by dt (its own time frame)
   function updateAttack(s, e, dt) {
@@ -742,7 +717,7 @@
             if (!a.pierce) stop = true;
           }
         }
-        if (e.isPlayer) trampleHusks(s, e.x, e.y, (h) => V.dist(h.x, h.y, e.x, e.y) < h.r + e.r);
+
         if (stop || e.st >= a.strike) {
           e.state = 'recover'; e.st = 0;
           e.vx *= 0.15; e.vy *= 0.15;
@@ -792,7 +767,7 @@
       hostFloors: carry && carry.hostFloors ? carry.hostFloors : 0,
       prevBody: carry ? carry.prevBody : null,
       gorgeCount: 0, wardUsed: false, secondSkinUsed: false,
-      flowT: 0, attackers: 0, bellT: 0, hollowFloor: false,
+      flowT: 0, attackers: 0, bellT: 0,
       consumed: { attack: false, alt: false, parry: false, possess: false },
       legionCd: 0, swapCd: 0, parryCd: 0,
       combo: { n: 0, last: -99 }, echoes: [], possessAt: -99,
@@ -1141,14 +1116,7 @@
           return;
         }
       }
-      // the Hollow's last phase: E leaves your body, so your spirit can end it
-      if (input.possess && p.body !== 'spirit' && s.hollowFloor && s.hollow.phase === 3 && !s.hollow.defeated) {
-        s.consumed.possess = true;
-        ev(s, 'crumble', { x: p.x, y: p.y, id: p.id, body: p.body, facing: p.facing, r: p.r });
-        p.alive = false;
-        eject(s, p, 'released');
-        return;
-      }
+
     }
     // spirit touch: Wraith Touch, Phantom Pain, Poltergeist
     const m = s.mods;
@@ -1195,15 +1163,7 @@
               ev(s, 'reflect', { x: pr.x, y: pr.y, ang });
               break;
             }
-            // the Hollow's guarding host sends your bolt back at you
-            if (t.hollowHost && t.guardT > 0 && pr.team === 'player') {
-              const p = s.player, ang = Math.atan2(p.y - pr.y, p.x - pr.x), v = Math.max(480, sp);
-              pr.vx = Math.cos(ang) * v; pr.vy = Math.sin(ang) * v;
-              pr.team = 'enemy'; pr.ownerId = t.id; pr.atk = false; pr.bounces = 0; pr.pierce = false; pr.life = 2;
-              PZ.Bosses.hollowGuards(s, t);
-              ev(s, 'reflect', { x: pr.x, y: pr.y, ang });
-              break;
-            }
+
             if (pr.pierce) { if ((pr.hits || (pr.hits = [])).indexOf(t.id) >= 0) continue; pr.hits.push(t.id); }
             const src = s.entities.find((e) => e.id === pr.ownerId) || { team: pr.team, def: {}, x: pr.x - pr.vx, y: pr.y - pr.vy, body: pr.srcBody || 'archer', isPlayer: pr.team === 'player', hp: 0, maxHp: 1 };
             damage(s, t, pr.dmg, src, pr.vx / sp, pr.vy / sp, pr.knock, { atk: !!pr.atk });
@@ -1231,7 +1191,7 @@
   }
 
   function updateDread(s, wdt) {
-    if ((s.boss && !(s.hollowFloor && s.hollow.phase === 3)) || s.startPhase) return;
+    if (s.boss || s.startPhase) return;
     const delay = s.bal.dreadDelay + s.mods.dreadDelayAdd;
     if (!s.dreadTolled && s.floorTime >= delay) {
       s.dreadTolled = true;

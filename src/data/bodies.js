@@ -103,6 +103,14 @@
       ghost: true, unkillable: true,
       spring: { f: 2, z: 0.3, r: 0.5 }, accel: 0.1,
     },
+    colossus: {
+      name: 'The Hollow', hp: 52, r: 80, speed: 55, act: 0, cost: 0, boss: true, heavy: true,
+      desc: 'It wears them all.',
+      // its attacks are chosen by its boss script (bosses.js); this is the default sweep
+      attack: { kind: 'arc', R: 215, half: 78 * D, windup: 1.3, pWindup: 0.3, strike: 0.14, recover: 0.7, cd: 1.4, dmg: 2, knock: 400 },
+      ai: { engage: 200, style: 'boss' },
+      spring: { f: 1.1, z: 0.45, r: 0.25 }, accel: 0.3,
+    },
     mother: {
       name: 'Ossuary Mother', hp: 26, r: 46, speed: 70, act: 0, cost: 0, boss: true,
       desc: 'She births the dead.',

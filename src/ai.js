@@ -110,7 +110,7 @@
     const ai = e.def.ai || { engage: 60, style: 'swarm' };
 
     // ---- decide to attack
-    if (e.atk && e.cd <= 0 && inRange(e, t, d)) {
+    if (e.atk && e.cd <= 0 && !e.scripted && inRange(e, t, d)) { // scripted bosses choose their own attacks
       const isToken = e.team === 'enemy' && !e.def.boss && e.body !== 'shade';
       const maxA = s.bal.maxAttackersBase + s.act;
       const needLos = e.atk.kind === 'shot' || e.atk.kind === 'dash' || e.atk.kind === 'arc';

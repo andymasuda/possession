@@ -18,8 +18,7 @@
       if (e.alive && e.keyholder && !e.def.boss) snap.keyholder = { hp: e.hp, maxHp: e.maxHp, body: e.body };
     }
     if (s.boss) {
-      if (s.hollowFloor && s.hollow) snap.bossLeft = { name: s.bossName, cores: s.hollow.cores };
-      else if (s.bossUnits && s.bossUnits.length) {
+      if (s.bossUnits && s.bossUnits.length) {
         let hp = 0, mx = 0;
         for (const u of s.bossUnits) { hp += u.alive ? Math.max(0, u.hp) : 0; mx += u.maxHp; }
         snap.bossLeft = { name: s.bossName, frac: hp / Math.max(1, mx) };
@@ -54,7 +53,8 @@
     if (k && B[k.body]) {
       const kind = B[k.body].attack ? B[k.body].attack.kind : 'arc';
       const verb = pickV(run, 'verb' + snap.floor, VERBS[kind] || VERBS.arc);
-      const who = B[k.body].boss ? 'the ' + bodyName(k.body) : an(eliteName(k.elite) + bodyName(k.body));
+      const bn = bodyName(k.body);
+      const who = B[k.body].boss ? (/^The /.test(bn) ? bn : 'the ' + bn) : an(eliteName(k.elite) + bn);
       return verb + ' by ' + who;
     }
     const c = snap.cause || 'the dark';
@@ -89,7 +89,6 @@
       if (snap.keyholder && snap.keyholder.hp <= 2) out.push([10 - snap.keyholder.hp * 2, `The Keyholder had ${snap.keyholder.hp} HP left.`]);
       if (snap.bossLeft) {
         const b = snap.bossLeft;
-        if (b.cores !== undefined && b.cores <= 1) out.push([10, `${b.name} had one core left.`]);
         if (b.frac !== undefined && b.frac <= 0.3) out.push([9 - b.frac * 10, `${b.name} ${/^The .+s$/.test(b.name) ? 'were' : 'was'} at ${Math.max(1, Math.round(b.frac * 100))}%.`]);
       }
       if (snap.portal) { const n = steps(snap.portal.d); out.push([9, `The way was open, ${n} step${n > 1 ? 's' : ''} away.`]); }

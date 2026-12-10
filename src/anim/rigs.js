@@ -313,6 +313,51 @@
     ctx.fillStyle = P.detail; ctx.beginPath(); circle(ctx, 0.62 * r, -0.36 * r, 0.12 * r); circle(ctx, 0.62 * r, 0.36 * r, 0.12 * r); ctx.fill();
   };
 
+  // The Hollow: a stitched core with the bodies it wears hanging around it (they tear away as it weakens)
+  // a still stand-in for each worn body, carrying its own definition (some rigs read e.def)
+  const WORN_STUB = {};
+  const wornStub = (b) => WORN_STUB[b] || (WORN_STUB[b] = { body: b, def: PZ.BODIES[b], state: 'move', st: 0, atk: null, vx: 0, vy: 0, facing: 0, hp: 1, maxHp: 1 });
+  RIG.colossus = (ctx, r, P, a, e) => {
+    const worn = e.worn || [];
+    for (let i = 0; i < worn.length; i++) {
+      const rig = RIG[worn[i]];
+      if (!rig) continue;
+      const an = (i / worn.length) * TAU + a.t * 0.12;
+      ctx.save();
+      ctx.translate(Math.cos(an) * r * 0.98, Math.sin(an) * r * 0.98);
+      ctx.rotate(an + Math.sin(a.t * 1.3 + i) * 0.15);
+      rig(ctx, r * 0.27, P, a, wornStub(worn[i]));
+      ctx.restore();
+    }
+    // the core, and a crown of bone like hers, larger
+    ctx.beginPath(); circle(ctx, 0, 0, r * 0.82); paint(ctx, P);
+    ctx.beginPath();
+    for (let i = 0; i < 9; i++) {
+      const an = (i / 8 - 0.5) * Math.PI * 1.1;
+      const b = 0.78 * r, tip = (1.12 + 0.08 * Math.sin(a.t * 2.4 + i)) * r;
+      ctx.moveTo(Math.cos(an - 0.08) * b, Math.sin(an - 0.08) * b);
+      ctx.lineTo(Math.cos(an) * tip, Math.sin(an) * tip);
+      ctx.lineTo(Math.cos(an + 0.08) * b, Math.sin(an + 0.08) * b);
+    }
+    paint(ctx, P);
+    // stitches
+    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.035 * r; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const an = i * 1.3 + 0.4, x0 = Math.cos(an) * 0.2 * r, y0 = Math.sin(an) * 0.2 * r;
+      const x1 = Math.cos(an) * 0.7 * r, y1 = Math.sin(an) * 0.7 * r;
+      ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+      for (let k = 1; k < 4; k++) {
+        const mx = x0 + (x1 - x0) * k / 4, my = y0 + (y1 - y0) * k / 4, nx = -Math.sin(an) * 0.05 * r, ny = Math.cos(an) * 0.05 * r;
+        ctx.moveTo(mx - nx, my - ny); ctx.lineTo(mx + nx, my + ny);
+      }
+    }
+    ctx.stroke();
+    // the hollow eye: a hole where a face should be
+    ctx.fillStyle = P.detail;
+    ctx.beginPath(); circle(ctx, 0.42 * r, 0, 0.17 * r); ctx.fill();
+  };
+
   // flame for spirit / hollow: noise-displaced, stretched against velocity
   function flamePath(ctx, r, a, vx, vy, t) {
     const n = 14;
