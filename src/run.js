@@ -249,9 +249,11 @@
     const c = run.carry;
     return !!(c && c.body !== 'spirit' && c.hp < c.maxHp);
   }
+  // the ossuary's essence keeps pace with what essence buys: it scales by act like shrine prices (3 / 5 / 6)
+  function ossuaryEssence(run) { return Math.round(run.bal.ossuaryEssence * run.bal.shrineActMul[actOf(run.floor)]); }
   function ossuaryClaim(run, choice) {
     if (choice === 'mend' && canOssuaryMend(run)) { run.carry.hp = Math.min(run.carry.maxHp, run.carry.hp + run.bal.ossuaryMend); return true; }
-    if (choice === 'essence') { run.essence += run.bal.ossuaryEssence; return true; }
+    if (choice === 'essence') { run.essence += ossuaryEssence(run); return true; }
     return false;
   }
   // A pact: a few bargains, each a curse for a gift. The rares are drawn to fit your build, and one
@@ -290,7 +292,7 @@
   PZ.Run = {
     newRun, recomputeMods, beginFloor, endFloor, makeDraft, takePerk, makeDoors, chooseDoor,
     makeShrine, shrineReroll, shrineBuy, shrineMend, shrinePurge, shrinePrice, makePact, takePact, refusePact, finishRestRoom,
-    canOssuaryMend, ossuaryClaim,
+    canOssuaryMend, ossuaryClaim, ossuaryEssence,
     score, actOf, isBossFloor, resonanceInfo, synergyWeight,
   };
 })();

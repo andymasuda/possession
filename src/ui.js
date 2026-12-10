@@ -466,7 +466,7 @@
     const host = c && c.body !== 'spirit' ? `${B[c.body].name}: ${c.hp} / ${c.maxHp} HP → +${bal.ossuaryMend}` : 'You have no host to mend.';
     setScreen(`<div class="scr deep"><h2>The ossuary rests</h2><div class="sub dim">the dead give one thing back</div><div class="pact">
       <button class="offer" data-a="mend" ${canMend ? '' : 'disabled'}><span class="o-glyph">✚</span><span class="o-body"><div class="o-name">Mend host</div><div class="o-desc">${esc(host)}</div></span><span class="o-cost">[1]</span></button>
-      <button class="offer" data-a="essence"><span class="o-glyph">◆</span><span class="o-body"><div class="o-name">Gather essence</div><div class="o-desc">+${bal.ossuaryEssence} essence. ◆ ${run.essence} now.</div></span><span class="o-cost">[2]</span></button>
+      <button class="offer" data-a="essence"><span class="o-glyph">◆</span><span class="o-body"><div class="o-name">Gather essence</div><div class="o-desc">+${PZ.Run.ossuaryEssence(run)} essence. ◆ ${run.essence} now.</div></span><span class="o-cost">[2]</span></button>
     </div></div>`);
     let done = false;
     const pick = (ch) => { if (done || (ch === 'mend' && !canMend)) return; done = true; onPick(ch); };

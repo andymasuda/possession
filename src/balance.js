@@ -103,7 +103,7 @@
     pactOffers: 3, // bargains on the table (one is a relic, when one is left)
     pactRefuseEssence: 3, // walking away isn't wasted
     ossuaryMend: 2, // ossuary reward: heal your host...
-    ossuaryEssence: 3, // ...or take essence
+    ossuaryEssence: 3, // ...or take essence (act I; scales by act like shrine prices)
     revenantHpMax: 3, // revenant: +1 HP per perk it carried, up to this
     revenantEssence: 4,
     roomWeights: { combat: 45, elite: 20, shrine: 15, pact: 10, ossuary: 10 },

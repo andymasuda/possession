@@ -49,6 +49,15 @@ const { PZ, G, setup, enemy, run, check, summary } = require('./harness');
   check('  and the stragglers scatter without paying essence', s.stats.essence === essAtDeath, 'essence ' + essAtDeath + ' -> ' + s.stats.essence);
 }
 
+// ---------------------------------------------------------------- ossuary essence scales by act
+{
+  const got = [];
+  for (const floor of [3, 7, 10]) {
+    const r = PZ.Run.newRun('oss', 0); r.floor = floor;
+    const e0 = r.essence; PZ.Run.ossuaryClaim(r, 'essence'); got.push(r.essence - e0);
+  }
+  check('the ossuary\'s essence scales by act (3 / 5 / 6)', got.join('/') === '3/5/6', got.join('/'));
+}
 // ---------------------------------------------------------------- rares are rare, and cost more
 {
   const r = PZ.Run.newRun('econ-rare', 0);
