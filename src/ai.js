@@ -88,9 +88,11 @@
         if (e.st >= lockAt) {
           e.locked = true;
         } else {
-          const want = Math.atan2(t.y - e.y, t.x - e.x);
+          // some attacks lead their aim: they track where you are going (atk.lead seconds ahead), and turn faster
+          const lead = e.atk.lead || 0;
+          const want = Math.atan2(t.y + (t.vy || 0) * lead - e.y, t.x + (t.vx || 0) * lead - e.x);
           const d = V.angDiff(e.adir, want);
-          const maxTurn = 2.6 * wdt;
+          const maxTurn = (e.atk.turn || 2.6) * wdt;
           e.adir += V.clamp(d, -maxTurn, maxTurn);
           e.facing = e.adir;
         }

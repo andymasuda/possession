@@ -70,10 +70,13 @@
     PZ.Game.beginAttack(s, e, Math.atan2(p.y - e.y, p.x - e.x), frenzy);
   }
 
-  // the Mother's lurch, unlocked when she screams: she throws her whole bulk along a line
+  // the Mother's lurch, unlocked when she screams: she throws her whole bulk along a line. It leads its aim
+  // (where you are going, not where you are), so circling her doesn't dodge it.
   function lurchAtk(s) {
-    return { kind: 'dash', dist: 300, width: 30, windup: 1.05 * s.bal.windupMulByAct[1], strike: 0.38, recover: 0.7, cd: 1.6, dmg: 2, knock: 380, pierce: true };
+    return { kind: 'dash', dist: 300, width: 30, windup: 1.05 * s.bal.windupMulByAct[1], strike: 0.38, recover: 0.7, cd: 1.6, dmg: 2, knock: 380, pierce: true, lead: 0.35, turn: 4.0 };
   }
+  // once she screams, any attack may be a lurch; dodging her blast by hugging her makes it likelier each time
+  const LURCH = { chance: 0.3, perCloseBlast: 0.25, max: 0.85 };
 
   function ringAtk(s) {
     // longer than her close blast: escaping the band takes more travel than escaping the blast
@@ -374,10 +377,10 @@
       const p = s.player;
       if (m.state === 'move' && m.cd <= 0 && !(m.stunT > 0) && p.alive) {
         const d = V.dist(p.x, p.y, m.x, m.y);
-        if (d < 165) bossBegin(s, m, m.blastAtk, 'blast');
-        else if (m.phase === 2 && (m.lurchNext = !m.lurchNext)) bossBegin(s, m, m.lurchAtk, 'lurch');
-        else if (d < 300) bossBegin(s, m, m.ringAtk, 'ring');
-        else if (m.phase === 2) bossBegin(s, m, m.lurchAtk, 'lurch');
+        const lurchP = Math.min(LURCH.max, LURCH.chance + LURCH.perCloseBlast * (m.closeBlasts || 0));
+        if (m.phase === 2 && (d >= 300 || s.rng.chance(lurchP))) { m.closeBlasts = 0; bossBegin(s, m, m.lurchAtk, 'lurch'); }
+        else if (d < 165) { m.closeBlasts = (m.closeBlasts || 0) + 1; bossBegin(s, m, m.blastAtk, 'blast'); }
+        else if (d < 300) { m.closeBlasts = 0; bossBegin(s, m, m.ringAtk, 'ring'); }
       }
       m.summonT -= wdt;
       if (m.summonT <= 0 && m.state === 'move') {

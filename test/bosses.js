@@ -45,6 +45,29 @@ function firstStrike(s, m, dist) {
   run(s, () => ({ wait: true }), () => !(m.stunT > 0), 3000);
   check('  then, far off, she lurches at you', firstStrike(s, m, 420) === 'dash');
 }
+{
+  // circling her closely after she screams: she lurches at you before long, aimed where you are going
+  const s = bossFloor(4); const m = s.bossUnits[0];
+  m.phase = 2; m.angry = true; m.cd = 0;
+  const evs = [];
+  let ang = 0, firstLurchAt = -1, blastsBefore = 0, leadOk = false, leadBy = 0;
+  run(s, () => {
+    s.player.invuln = 1;
+    ang += 2.2 / 120; // orbit at ~130 px, about 2.2 rad/s
+    const x = m.x + Math.cos(ang) * 130, y = m.y + Math.sin(ang) * 130;
+    const p = s.player;
+    p.vx = -Math.sin(ang) * 130 * 2.2; p.vy = Math.cos(ang) * 130 * 2.2; p.x = x; p.y = y; // true orbital velocity
+    if (m.pattern === 'lurch' && m.state === 'windup' && m.locked && firstLurchAt < 0) {
+      firstLurchAt = s.t;
+      const toNow = Math.atan2(p.y - m.y, p.x - m.x);
+      leadBy = V.angDiff(toNow, m.adir); leadOk = leadBy > 0.05; // aimed ahead of you along your orbit
+    }
+    return { wait: true };
+  }, () => firstLurchAt >= 0 || s.t > 30, 9000, evs);
+  blastsBefore = evs.filter((e) => e.type === 'strike' && e.id === m.id && e.kind === 'blast').length;
+  check('circling her closely, she soon lurches at you', firstLurchAt >= 0 && blastsBefore <= 4, 'blasts before the lurch=' + blastsBefore);
+  check('  and the lurch leads its aim along your orbit', leadOk, 'aim ahead by ' + leadBy.toFixed(2) + ' rad');
+}
 // ---------------------------------------------------------------- phase turns for the other bosses
 {
   const s = bossFloor(8); const [wk, st] = s.bossUnits;
