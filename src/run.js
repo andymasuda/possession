@@ -114,6 +114,8 @@
       const rec = recentBodies(run);
       if (fits.some((b) => rec[b])) w *= 2;
     }
+    // parry perks come up once you have been parrying this run, and rarely if you haven't
+    if (q.parry) w *= run.parry && run.parry.ok > 0 ? 0.7 : 0.35;
     return w;
   }
 

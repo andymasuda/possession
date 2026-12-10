@@ -1,4 +1,5 @@
 // Perks, relics, curses. Each modifies the run's `mods` object; game.js reads the flags.
+// Perks marked parry: true only work if you parry; drafts favour them once you do (run.js synergyWeight).
 // Builds come from three layers:
 //   1. Archetype tags (hopper/anchor/puppeteer/wraith/carnage). Owning 3 perks of one tag
 //      awakens its RESONANCE: a rule-breaking capstone.
@@ -19,6 +20,7 @@
     { id: 'entrance', name: 'Grand Entrance', tag: 'hopper', rarity: 'common', desc: 'Possessing a husk sends out a shockwave: 1 damage, heavy knockback.', apply: (m) => { m.entrance = true; } },
     { id: 'freshblood', name: 'Fresh Blood', tag: 'hopper', rarity: 'rare', desc: 'For 4 s after possessing, your host deals +1 damage.', apply: (m) => { m.freshBlood = true; } },
     { id: 'restless', name: 'Restless', tag: 'hopper', rarity: 'common', desc: 'Swap cooldown is halved.', apply: (m) => { m.swapCdMul *= 0.5; } },
+    { id: 'slip', name: 'Slip', tag: 'hopper', parry: true, rarity: 'common', desc: 'A parry as a bare spirit adds 1 s to every husk within reach.', apply: (m) => { m.slip = true; } },
     // ---- Anchor: keep one body ----
     { id: 'embalm', name: 'Embalm', tag: 'anchor', rarity: 'common', desc: 'Rot works half as fast.', apply: (m) => { m.rotMul *= 0.5; } },
     { id: 'grudge', name: 'Grudge', tag: 'anchor', rarity: 'rare', desc: '+1 damage per floor kept in the same host (max +2).', apply: (m) => { m.grudge = true; } },
@@ -26,12 +28,14 @@
     { id: 'secondskin', name: 'Second Skin', tag: 'anchor', rarity: 'rare', desc: 'Once per floor, a lethal hit leaves your host at 1 HP.', apply: (m) => { m.secondSkin = true; } },
     { id: 'ossify', name: 'Ossify', tag: 'anchor', rarity: 'common', desc: 'While at full HP, your host deals +1 damage.', apply: (m) => { m.ossify = true; } },
     { id: 'retaliate', name: 'Retaliate', tag: 'anchor', rarity: 'rare', desc: 'When your host is hurt, its next attack deals +2 damage.', apply: (m) => { m.retaliate = true; } },
+    { id: 'standfast', name: 'Stand Fast', tag: 'anchor', parry: true, rarity: 'common', desc: 'When your host parries, its rot starts over.', apply: (m) => { m.standFast = true; } },
     // ---- Puppeteer: enemies kill each other ----
     { id: 'discord', name: 'Discord', tag: 'puppeteer', rarity: 'common', desc: 'Enemies deal double damage to each other.', apply: (m) => { m.discord = true; } },
     { id: 'haunt', name: 'Haunt', tag: 'puppeteer', rarity: 'common', desc: 'Hosts you leave or lose explode for 2 damage.', apply: (m) => { m.haunt = true; } },
     { id: 'lure', name: 'Lure', tag: 'puppeteer', rarity: 'rare', desc: 'Enemies near your spirit attack whatever is closest to them.', apply: (m) => { m.lure = true; } },
     { id: 'chain', name: 'Chain Husk', tag: 'puppeteer', rarity: 'rare', desc: 'Possessing kills the nearest 1-HP enemy within reach.', apply: (m) => { m.chainHusk = true; } },
     { id: 'provoke', name: 'Provoke', tag: 'puppeteer', rarity: 'common', desc: 'Enemies you hit turn on the nearest other enemy for 3 s.', apply: (m) => { m.provoke = true; } },
+    { id: 'misdirect', name: 'Misdirect', tag: 'puppeteer', parry: true, rarity: 'common', desc: 'Enemies you parry turn on their own for 6 s, and hit them for +1.', apply: (m) => { m.misdirect = true; } },
     { id: 'ventriloquy', name: 'Ventriloquy', tag: 'puppeteer', rarity: 'rare', desc: 'Enemies slain by other enemies yield +1 Essence, and their husks last twice as long.', apply: (m) => { m.ventriloquy = true; } },
     // ---- Wraith: thrive as a bare spirit ----
     { id: 'wraith', name: 'Wraith Touch', tag: 'wraith', rarity: 'rare', desc: 'Your spirit kills 1-HP enemies on touch.', apply: (m) => { m.wraithTouch = true; } },
@@ -39,6 +43,7 @@
     { id: 'afterimage', name: 'Afterimage', tag: 'wraith', rarity: 'common', desc: 'Ejection grace lasts 2 s.', apply: (m) => { m.ejectInvuln = Math.max(m.ejectInvuln || 0, 2); } },
     { id: 'ward', name: 'Ward', tag: 'wraith', rarity: 'rare', desc: 'The first hit on your spirit this run is blocked.', apply: (m) => { m.ward = true; } },
     { id: 'calm', name: 'Calm Dead', tag: 'wraith', rarity: 'rare', desc: 'Enemies hasten their attacks against your bare spirit a third less.', apply: (m) => { m.calmDead = true; } },
+    { id: 'spite', name: 'Spite', tag: 'wraith', parry: true, rarity: 'common', desc: 'A parry as a bare spirit marks the attacker: your next hit on it deals +2.', apply: (m) => { m.spite = true; } },
     { id: 'pain', name: 'Phantom Pain', tag: 'wraith', rarity: 'common', desc: 'Enemies your spirit passes through are marked: your next hit on them deals +2.', apply: (m) => { m.phantomPain = true; } },
     // ---- Carnage: kills that cause kills ----
     { id: 'reach', name: 'Long Reach', tag: 'carnage', rarity: 'common', desc: 'Host attacks reach 20% further.', apply: (m) => { m.rangeMul *= 1.2; } },
@@ -48,6 +53,7 @@
     { id: 'bloom', name: 'Corpse Bloom', tag: 'carnage', rarity: 'rare', desc: 'Enemies you kill burst, dealing 1 damage around them.', apply: (m) => { m.corpseBloom = true; } },
     { id: 'juggernaut', name: 'Juggernaut', tag: 'carnage', rarity: 'common', desc: 'Your hits knock 50% harder, and any enemy you slam into a wall takes +1.', apply: (m) => { m.juggernaut = true; } },
     { id: 'executioner', name: 'Executioner', tag: 'carnage', rarity: 'common', desc: 'Your hits deal +1 to enemies below half HP.', apply: (m) => { m.executioner = true; } },
+    { id: 'counter', name: 'Counter', tag: 'carnage', parry: true, rarity: 'common', desc: 'The strike your host readies with a parry deals +2.', apply: (m) => { m.counter = true; } },
     { id: 'overkill', name: 'Overkill', tag: 'carnage', rarity: 'rare', desc: 'Excess damage from your killing blows leaps to the nearest enemy.', apply: (m) => { m.overkill = true; } },
     // ---- Forms: reshape one attack shape ----
     { id: 'cleave', name: 'Cleave', tag: 'form', kind: 'arc', rarity: 'common', desc: 'Arc attacks sweep 40% wider.', apply: (m) => { m.cleave = true; } },
@@ -56,6 +62,7 @@
     { id: 'skewer', name: 'Skewer', tag: 'form', kind: 'dash', rarity: 'rare', desc: 'Your dashes pierce every enemy and travel 30% further.', apply: (m) => { m.skewer = true; } },
     { id: 'volley', name: 'Volley', tag: 'form', kind: 'shot', rarity: 'rare', desc: 'Your shots fire three bolts in a fan, and bolts you parry or riposte split in three.', apply: (m) => { m.volley = true; } },
     { id: 'ricochet', name: 'Ricochet', tag: 'form', kind: 'shot', rarity: 'common', desc: 'Every bolt you own bounces off walls twice: shots, parried bolts, shrapnel, echoes.', apply: (m) => { m.ricochet = true; } },
+    { id: 'payload', name: 'Payload', tag: 'form', kind: 'blast', rarity: 'common', desc: 'Bomber hosts blast 30% wider, and you leave your own blast with 1 s of grace.', apply: (m) => { m.payload = true; } },
     { id: 'shrapnel', name: 'Shrapnel', tag: 'form', kind: 'blast', rarity: 'common', desc: 'Explosions you cause (a Bomber host, Haunt) fling 6 bolts.', apply: (m) => { m.shrapnel = true; } },
     { id: 'mercies', name: 'Small Mercies', tag: 'form', kind: 'small', rarity: 'common', desc: 'Hosts born with 2 HP or less deal +1 damage.', apply: (m) => { m.mercies = true; } },
     // ---- Economy / route ----
@@ -73,6 +80,8 @@
     { id: 'heart', name: 'Ossuary Heart', tag: 'relic', rarity: 'relic', desc: 'Every host gains +2 max HP.', apply: (m) => { m.maxHpAdd += 2; } },
     { id: 'eternal', name: 'Eternal Flame', tag: 'relic', rarity: 'relic', desc: 'Once per run, survive a killing blow as a spirit.', apply: (m) => { m.eternal = true; } },
     { id: 'echo', name: 'Echo', tag: 'relic', rarity: 'relic', desc: 'Every attack you make repeats as a ghost 0.3 s later, dealing 1 damage.', apply: (m) => { m.echo = true; } },
+    { id: 'lantern', name: 'Grave Lantern', tag: 'relic', rarity: 'relic', desc: 'Husks near you fade at half speed.', apply: (m) => { m.lantern = true; } },
+    { id: 'tongue', name: 'Black Tongue', tag: 'relic', rarity: 'relic', desc: 'Bolts you parry back pierce everything in their path and deal +1.', apply: (m) => { m.blackTongue = true; } },
   ];
 
   const CURSES = [
@@ -81,6 +90,8 @@
     { id: 'marked', name: 'Marked', tag: 'curse', rarity: 'curse', desc: '+1 elite on every floor.', apply: (m) => { m.extraElites += 1; } },
     { id: 'thinveil', name: 'Thin Veil', tag: 'curse', rarity: 'curse', desc: 'Husks fade 1 s sooner.', apply: (m) => { m.huskTimeAdd -= 1; } },
     { id: 'heavy', name: 'Heavy', tag: 'curse', rarity: 'curse', desc: 'Hosts move 15% slower.', apply: (m) => { m.hostSpeedMul *= 0.85; } },
+    { id: 'hollowbones', name: 'Hollow Bones', tag: 'curse', rarity: 'curse', desc: 'Every host has 1 less max HP (never below 1).', apply: (m) => { m.maxHpAdd -= 1; } },
+    { id: 'baresoul', name: 'Bare Soul', tag: 'curse', rarity: 'curse', desc: 'Your grace after being ejected is halved.', apply: (m) => { m.ejectGraceMul *= 0.5; } },
   ];
 
   // Three perks of one archetype awaken its resonance (applied after everything else).
@@ -99,6 +110,8 @@
       rangeMul: 1, cdMul: 1, doorsAdd: 0, hostSpeedMul: 1, maxHpAdd: 0, extraElites: 0, hunger: 0,
       swapCdMul: 1, swapCdFlat: 0,
       noSwap: false, ownHuskAdd: 0, foreignHuskSub: 0, // natures
+      slip: false, standFast: false, misdirect: false, spite: false, counter: false, payload: false, // parry perks, blast form
+      lantern: false, blackTongue: false, ejectGraceMul: 1,
       swiftPossess: false, freshStart: false, entrance: false, freshBlood: false,
       grudge: false, bulwark: false, secondSkin: false, ossify: false, retaliate: false,
       discord: false, haunt: false, lure: false, chainHusk: false, provoke: false, ventriloquy: false,

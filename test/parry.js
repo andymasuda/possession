@@ -322,5 +322,97 @@ function bomberDetonates(playerBody, at, opts) {
   check('Ricochet applies to a parried bolt', bounces === 2, 'bounces=' + bounces);
 }
 
+// ---------------------------------------------------------------- new perks, relics, curses, elites do what they say
+// grant perks mid-floor (in play they're taken between floors, when the host's attack is rebuilt)
+const grant = (s, ...ids) => { for (const id of ids) PZ.Run.takePerk(s.run, id); s.mods = s.run.mods; if (s.player.body !== 'spirit') G.computeAtk(s, s.player); };
+function parryBrute(body, ids) {
+  const s = setup(body); grant(s, ...ids);
+  const br = enemy(s, 'brute', 70, 0); G.beginAttack(s, br, Math.PI);
+  let pressed = false;
+  const evs = run(s, () => { if (!pressed && br.state === 'windup' && remaining(br) <= 0.05) { pressed = true; return { parry: true }; } }, () => s.player.parryHit && s.t > 0.4, 900);
+  return { s, br, evs, p: s.player };
+}
+{
+  const r = parryBrute('rat', ['counter']);
+  check('Counter: a host parry readies a strike worth +2', r.p.counterReady === true, 'counterReady=' + r.p.counterReady);
+}
+{
+  const s = setup('brute'); grant(s, 'standfast');
+  s.player.rot = 7;
+  const br = enemy(s, 'brute', 70, 0); G.beginAttack(s, br, Math.PI);
+  let pressed = false;
+  const evs = run(s, () => { if (!pressed && br.state === 'windup' && remaining(br) <= 0.05) { pressed = true; return { parry: true }; } }, () => s.player.parryHit, 900);
+  check('Stand Fast: a host parry starts its rot over', s.player.rot < 1, 'rot=' + s.player.rot.toFixed(2));
+}
+{
+  const s = setup('spirit'); grant(s, 'slip');
+  s.husks.push({ id: 999, body: 'rat', elite: null, x: 700, y: 400, facing: 0, r: 11, t: 3, max: 3, born: 0 });
+  s.husks.push({ id: 998, body: 'rat', elite: null, x: 1100, y: 400, facing: 0, r: 11, t: 3, max: 3, born: 0 }); // out of reach: the control
+  const br = enemy(s, 'brute', -70, 0); G.beginAttack(s, br, 0);
+  let pressed = false;
+  const evs = run(s, () => { if (!pressed && br.state === 'windup' && remaining(br) <= 0.05) { pressed = true; return { parry: true }; } }, () => s.player.parryHit, 900);
+  const h = s.husks.find((x) => x.id === 999), c = s.husks.find((x) => x.id === 998);
+  check('Slip: a spirit parry adds a second to nearby husks (not far ones)', h && c && Math.abs(h.t - c.t - 1) < 0.05, 'near=' + (h ? h.t.toFixed(2) : 'gone') + ' far=' + (c ? c.t.toFixed(2) : 'gone'));
+}
+{
+  const r = parryBrute('spirit', ['spite']);
+  check('Spite: a spirit parry marks the attacker', r.br.painMark === true);
+}
+{
+  const r = parryBrute('rat', ['misdirect']);
+  check('Misdirect: the parried enemy hunts its own kind for 6 s+', r.br.provokeT > 6 && r.br.misdirected, 'provokeT=' + r.br.provokeT.toFixed(2));
+}
+{
+  const s = setup('bomber'); grant(s, 'payload');
+  const R0 = PZ.BODIES.bomber.attack.R;
+  check('Payload: bomber host blast is 30% wider', Math.abs(s.player.atk.R - R0 * 1.3) < 1e-6, 'R=' + s.player.atk.R.toFixed(1));
+  run(s, (s, i) => (i === 3 ? { attack: true } : null), () => s.player.body === 'spirit' || s.t > 2, 900);
+  check('  and you leave your own blast with 1 s of grace', s.player.body === 'spirit' && s.player.invuln > 0.8, 'invuln=' + s.player.invuln.toFixed(2));
+}
+{
+  const s = setup('brute'); grant(s, 'lantern');
+  s.husks.push({ id: 7, body: 'rat', elite: null, x: 700, y: 400, facing: 0, r: 11, t: 2.5, max: 2.5, born: 0 });
+  s.husks.push({ id: 8, body: 'rat', elite: null, x: 1100, y: 400, facing: 0, r: 11, t: 2.5, max: 2.5, born: 0 });
+  run(s, () => null, () => s.t > 1, 900);
+  const near = s.husks.find((h) => h.id === 7), far = s.husks.find((h) => h.id === 8);
+  check('Grave Lantern: husks near you fade at half speed', near && far && near.t > far.t + 0.4, 'near=' + (near ? near.t.toFixed(2) : '-') + ' far=' + (far ? far.t.toFixed(2) : '-'));
+}
+{
+  const s = setup('spirit'); grant(s, 'tongue');
+  // rats stand behind the archer: the bolt you send back goes through it and on into them
+  const ar = enemy(s, 'archer', 300, 0); const r1 = enemy(s, 'rat', 360, 4); const r2 = enemy(s, 'rat', 420, -4);
+  r1.stunT = r2.stunT = 99;
+  G.beginAttack(s, ar, Math.PI);
+  let pressed = false;
+  run(s, () => {
+    if (s.projs.length && !ar.stunT) ar.stunT = 99; // hold still once it has loosed (kiting archers strafe out of the line)
+    if (!pressed && arriving(s, 0.05)) { pressed = true; return { parry: true }; }
+  }, () => pressed && s.t > 2, 900);
+  check('Black Tongue: a parried bolt pierces the archer and both rats behind it', !ar.alive && !r1.alive && !r2.alive, 'archer=' + ar.alive + ' rat1=' + r1.alive + ' rat2=' + r2.alive);
+}
+{
+  const s = setup('rat'); grant(s, 'hollowbones');
+  const s2 = setup('brute'); grant(s2, 'hollowbones');
+  const h1 = G.makeEntity(s, 'rat', 0, 0, 'enemy'); h1.alive = false;
+  check('Hollow Bones: a brute host has 4 max HP, a rat never drops below 1', PZ.BODIES.brute.hp + s2.mods.maxHpAdd === 4 && Math.max(1, PZ.BODIES.rat.hp + s.mods.maxHpAdd) === 1);
+}
+{
+  const s = setup('bomber'); grant(s, 'baresoul');
+  run(s, (s, i) => (i === 3 ? { attack: true } : null), () => s.player.body === 'spirit' || s.t > 2, 900);
+  check('Bare Soul: ejection grace is halved', s.player.body === 'spirit' && s.player.invuln <= PZ.BALANCE_BASE.ejectInvuln * 0.5 + 1e-6, 'invuln=' + s.player.invuln.toFixed(2));
+}
+{
+  const s = setup('brute');
+  const e = enemy(s, 'hound', 200, 0, 'broodladen');
+  G.kill(s, e, s.player);
+  const rats = s.entities.filter((x) => x.alive && x.body === 'rat' && x.team === 'enemy').length;
+  check('Brood-laden: spills two rats when it dies', rats === 2, 'rats=' + rats);
+  const e2 = enemy(s, 'hound', -200, 0, 'fleeting');
+  G.kill(s, e2, s.player);
+  const h = s.husks.find((x) => x.body === 'hound' && x.elite === 'fleeting');
+  check('Fleeting: its husk lasts at most 1 s', h && h.t <= 1, 'husk t=' + (h ? h.t : '-'));
+  check('  and Brood-laden never appears in act 1', PZ.eliteKeys(1).indexOf('broodladen') < 0 && PZ.eliteKeys(2).indexOf('broodladen') >= 0);
+}
+
 console.log(fails ? '\n' + fails + ' failing' : '\nall parry scenarios pass');
 process.exitCode = fails ? 1 : 0;

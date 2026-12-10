@@ -297,8 +297,10 @@ if (process.env.PERKTEST) {
   const base = measure([]);
   console.log(`baseline: floor ${base.floor.toFixed(2)}  win ${base.win.toFixed(0)}%`);
   const rows = [];
-  for (const p of PZ.PERKS.concat(PZ.RELICS)) { const m = measure([p.id]); rows.push([p.id, p.tag, m.floor - base.floor, m.win]); }
-  for (const t in PZ.RESONANCE) { const ids = PZ.PERKS.filter((p) => p.tag === t).map((p) => p.id); const m = measure(ids); rows.push(['ALL ' + t, 'build', m.floor - base.floor, m.win]); }
+  // PERKTEST_IDS=a,b limits the list (e.g. parry perks with BOTPARRY=1)
+  const only = process.env.PERKTEST_IDS ? process.env.PERKTEST_IDS.split(',') : null;
+  for (const p of PZ.PERKS.concat(PZ.RELICS, PZ.CURSES)) { if (only && only.indexOf(p.id) < 0) continue; const m = measure([p.id]); rows.push([p.id, p.tag, m.floor - base.floor, m.win]); }
+  if (!only) for (const t in PZ.RESONANCE) { const ids = PZ.PERKS.filter((p) => p.tag === t).map((p) => p.id); const m = measure(ids); rows.push(['ALL ' + t, 'build', m.floor - base.floor, m.win]); }
   rows.sort((a, b) => b[2] - a[2]);
   for (const r of rows) console.log(`  ${r[0].padEnd(16)} ${r[1].padEnd(10)} ${(r[2] >= 0 ? '+' : '') + r[2].toFixed(2)} floors   win ${r[3].toFixed(0)}%`);
   process.exit();

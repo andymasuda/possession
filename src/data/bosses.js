@@ -65,7 +65,7 @@
     const e = G.makeEntity(s, body, x, y, 'enemy');
     e.hollowHost = true;
     e.maxHp += 3; e.hp += 3;
-    G.applyElite(e, elite || s.rng.pick(PZ.ELITE_KEYS));
+    G.applyElite(e, elite || s.rng.pick(PZ.eliteKeys(3)));
     if (s.bal.bossExtraPattern && e.elite !== 'swift') e.speed *= 1.25;
     G.computeAtk(s, e);
     e.cd = 0.8;

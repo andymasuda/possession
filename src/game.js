@@ -46,6 +46,7 @@
       if (o.range) o.range *= m.rangeMul;
       if (o.kind === 'arc' && m.cleave) o.half = Math.min(Math.PI * 0.95, o.half * 1.4);
       if (o.kind === 'dash' && m.skewer) { o.pierce = true; o.dist *= 1.3; o.strike *= 1.15; }
+      if (o.kind === 'detonate' && m.payload) o.R *= 1.3;
     } else if (e.team === 'ally') {
       o.windup = a.windup * 0.7;
     } else {
@@ -101,6 +102,7 @@
     }
     const base = opts.base !== undefined ? opts.base : amount;
     if (src && src.team === 'enemy' && t.team === 'enemy' && m.discord) amount *= 2;
+    if (src && src.misdirected && src.provokeT > 0 && t.team === 'enemy' && t !== src) amount += 1; // Misdirect
     // attack bonuses: only direct hits from your host's own attacks
     if (opts.atk && src && src.isPlayer && t.team === 'enemy') {
       if (m.grudge) amount += Math.min(2, s.hostFloors);
@@ -245,6 +247,7 @@
       if (e.body !== 'spirit' && e.elite === 'vengeful') {
         for (let i = 0; i < 8; i++) { const a = (i / 8) * V.TAU + e.facing; const pr = spawnProj(s, e.x, e.y, a, 380, 6, 1, 'player', e.id, 80); pr.life = 1.2; }
       }
+      if (e.body !== 'spirit' && e.elite === 'broodladen') for (const sx of [-1, 1]) summonRat(s, e.x + sx * 26, e.y, 'ally', e); // your brood, for once
       eject(s, e, cause);
       return;
     }
@@ -289,6 +292,7 @@
     if (burstSrc && ((byPlayer && m.corpseBloom) || (byEnemy && m.marionette))) {
       blast(s, e.x, e.y, 82, 1, 170, burstSrc, 'player', e.id, { small: true });
     }
+    if (e.elite === 'broodladen') for (const sx of [-1, 1]) summonRat(s, e.x + sx * 26, e.y, 'enemy', e);
     if (e.elite === 'vengeful') {
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * V.TAU + e.facing;
@@ -309,6 +313,7 @@
     const m = s.mods;
     const fromPlayer = !!(src && (src.isPlayer || src.team === 'ally'));
     let t = Math.max(1, s.bal.huskTime + m.huskTimeAdd + (fromPlayer ? m.ownHuskAdd : -m.foreignHuskSub));
+    if (e.elite === 'fleeting') t = Math.min(t, 1); // Fleeting: grab it now or never
     const h = {
       id: s.nextId++, body: e.body, elite: e.elite, x: e.x, y: e.y, facing: e.facing, r: e.r,
       t, max: t, infinite: !!(m.mirror && fromPlayer), marked: false, born: s.t,
@@ -333,7 +338,7 @@
     const e = makeEntity(s, body, x, y, 'player');
     e.isPlayer = true;
     const m = s.mods;
-    e.maxHp = B[body].hp + m.maxHpAdd + m.hunger;
+    e.maxHp = Math.max(1, B[body].hp + m.maxHpAdd + m.hunger);
     e.hp = e.maxHp;
     e.speed = B[body].speed * m.hostSpeedMul * s.bal.hostSpeedMul;
     e.parryT = 0; e.parryRec = 0; e.parryLeft = s.bal.parryCharges;
@@ -350,7 +355,8 @@
     const sp = makeSpirit(s, host.x, host.y);
     sp.px = host.px; sp.py = host.py;
     sp.vx = host.vx * 0.5; sp.vy = host.vy * 0.5;
-    sp.invuln = m.ejectInvuln > 0 ? m.ejectInvuln : s.bal.ejectInvuln;
+    sp.invuln = (m.ejectInvuln > 0 ? m.ejectInvuln : s.bal.ejectInvuln) * m.ejectGraceMul;
+    if (m.payload && cause === 'its own blast') sp.invuln = Math.max(sp.invuln, 1); // Payload: walk out of your own blast
     sp.invulnMax = sp.invuln;
     s.slowmoT = s.bal.ejectSlowmo;
     s.hitStop = Math.max(s.hitStop, 0.1);
@@ -382,7 +388,15 @@
     if (b.parryCharges) p.parryLeft--;
     s.parryCd = 0;
     const host = p.body !== 'spirit';
-    if (host) { p.cd = 0; p.reaperReady = false; } // the counter: your next attack is ready now
+    const m = s.mods;
+    if (host) {
+      p.cd = 0; p.reaperReady = false; // the counter: your next attack is ready now
+      if (m.counter) p.counterReady = true;
+      if (m.standFast) { p.rot = 0; ev(s, 'heal', { id: p.id, x: p.x, y: p.y }); }
+    } else if (m.slip) {
+      // Slip: the husks around you hold on a little longer
+      for (const h of s.husks) if (!h.infinite && !h.marked && V.dist(h.x, h.y, p.x, p.y) < 200) { h.t += 1; h.max = Math.max(h.max, h.t); }
+    }
     // consecutive parries climb (world time: standing still keeps the streak)
     s.parryChain = s.t - (s.parryLastT === undefined ? -99 : s.parryLastT) < 3 ? (s.parryChain || 0) + 1 : 1;
     s.parryLastT = s.t;
@@ -398,8 +412,10 @@
       // reel: the swing ends, no new one until the stun is over, then it turns on its own kind
       src.state = 'move'; src.st = 0; src.cd = Math.max(src.cd, stun);
       src.stunT = stun;
-      if (!src.def.unkillable) src.provokeT = 3 + stun;
+      if (!src.def.unkillable) src.provokeT = (m.misdirect ? 6 : 3) + stun;
+      if (m.misdirect) src.misdirected = true;
     }
+    if (!host && m.spite && !src.def.unkillable && !src.painMark) { src.painMark = true; ev(s, 'mark', { id: src.id, x: src.x, y: src.y }); }
     src.kx += Math.cos(a) * 340; src.ky += Math.sin(a) * 340; src.knockT = 0.22;
     const dmg = host ? b.parryHostDamage : b.parryDamage;
     if (dmg > 0) damage(s, src, dmg, p, Math.cos(a), Math.sin(a), 0, { cause: 'a parry' });
@@ -488,6 +504,7 @@
     e.momentumHit = false;
     e.strikeBonus = 0;
     if (e.retaliateReady) { e.strikeBonus = 2; e.retaliateReady = false; }
+    if (e.counterReady) { e.strikeBonus += 2; e.counterReady = false; } // Counter: the strike a parry readied
     if (e.isPlayer && s.mods.momentum) {
       const sp = Math.sqrt(e.vx * e.vx + e.vy * e.vy);
       e.momentumHit = sp >= e.speed * 0.8;
@@ -848,7 +865,7 @@
       const b = rng.weighted(options, (k) => (B[k].act === act ? 1.7 : 1) * (k === 'caller' ? 0.6 : 1) * (1 + bal.formCall * Math.min(2, fit[k] || 0)));
       let elite = null;
       if (b !== 'rat' && (forced > 0 || rng.chance(chance))) {
-        elite = rng.pick(PZ.ELITE_KEYS);
+        elite = rng.pick(PZ.eliteKeys(act));
         if (forced > 0) forced--;
       }
       picks.push({ body: b, elite });
@@ -856,7 +873,7 @@
     }
     // keyholder: weighted toward sturdier enemies; elite from act 2
     const kIdx = picks.indexOf(rng.weighted(picks, (p) => B[p.body].cost));
-    if (act >= 2 && kIdx >= 0 && !picks[kIdx].elite) picks[kIdx].elite = rng.pick(PZ.ELITE_KEYS);
+    if (act >= 2 && kIdx >= 0 && !picks[kIdx].elite) picks[kIdx].elite = rng.pick(PZ.eliteKeys(act));
 
     // clusters far from the start; the keyholder's cluster is the farthest
     const st = s.arena.start;
@@ -1154,12 +1171,15 @@
               const v = Math.max(520, sp * 1.4);
               pr.vx = Math.cos(ang) * v; pr.vy = Math.sin(ang) * v;
               pr.life = 2; pr.dmg = Math.max(pr.dmg, 1) + 1;
+              if (s.mods.blackTongue) { pr.dmg += 1; pr.pierce = true; } // Black Tongue
               claimBolt(s, pr, t.id);
               ev(s, 'reflect', { x: pr.x, y: pr.y, ang });
               break;
             }
+            if (pr.pierce) { if ((pr.hits || (pr.hits = [])).indexOf(t.id) >= 0) continue; pr.hits.push(t.id); }
             const src = s.entities.find((e) => e.id === pr.ownerId) || { team: pr.team, def: {}, x: pr.x - pr.vx, y: pr.y - pr.vy, body: pr.srcBody || 'archer', isPlayer: pr.team === 'player', hp: 0, maxHp: 1 };
             damage(s, t, pr.dmg, src, pr.vx / sp, pr.vy / sp, pr.knock, { atk: !!pr.atk });
+            if (pr.pierce) continue;
             dead = true;
             break;
           }
@@ -1175,7 +1195,9 @@
     for (let i = s.husks.length - 1; i >= 0; i--) {
       const h = s.husks[i];
       if (h.infinite || h.marked) continue;
-      h.t -= wdt;
+      // Grave Lantern: husks near you fade at half speed
+      const pl = s.player;
+      h.t -= s.mods.lantern && pl && pl.alive && V.dist(h.x, h.y, pl.x, pl.y) < 140 ? wdt * 0.5 : wdt;
       if (h.t <= 0) { s.husks.splice(i, 1); ev(s, 'huskfade', { x: h.x, y: h.y, body: h.body, facing: h.facing, r: h.r }); }
     }
   }

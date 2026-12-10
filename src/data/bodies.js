@@ -133,8 +133,12 @@
     volatile: { name: 'Volatile', desc: 'Explodes on death' },
     vengeful: { name: 'Vengeful', desc: 'Bolts burst out on death' },
     warded: { name: 'Warded', desc: 'Ignores the first hit' },
+    broodladen: { name: 'Brood-laden', desc: 'Spills two rats when it dies', act: 2 },
+    fleeting: { name: 'Fleeting', desc: 'Its husk crumbles within a second' },
   };
   const ELITE_KEYS = Object.keys(ELITES);
+  // elites that can appear in an act (some only from act 2)
+  PZ.eliteKeys = (act) => ELITE_KEYS.filter((k) => (ELITES[k].act || 1) <= act);
 
   PZ.BODIES = BODIES;
   PZ.ROSTER = ROSTER;
