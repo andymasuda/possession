@@ -114,6 +114,10 @@
     }
 
     // Player spirit
+    if (t.isPlayer && t.body === 'spirit' && t.parryT > 0 && srcTeam === 'enemy' && canParry(s, t)) {
+      deflect(s, t, src, dirx, diry);
+      return false;
+    }
     if (t.isPlayer && t.body === 'spirit') {
       // Ward: once per run
       if (m.ward && !s.run.wardUsed) {
@@ -320,6 +324,7 @@
     const e = makeEntity(s, 'spirit', x, y, 'player');
     e.isPlayer = true;
     e.speed = s.bal.spiritSpeed * s.mods.spiritSpeedMul;
+    e.parryT = 0; e.parryRec = 0; e.parryLeft = s.bal.parryCharges;
     s.player = e;
     return e;
   }
@@ -354,6 +359,57 @@
     s.prevElite = host.elite;
     ev(s, 'eject', { x: host.x, y: host.y, id: sp.id, hostId: host.id, body: host.body });
     if (s.startPhase === false && s.run) s.run.chain.push('✕');
+  }
+
+  // ------------------------------------------------------------------ spirit parry
+  function canParry(s, p) { return !s.bal.parryCharges || p.parryLeft > 0; }
+
+  // A parried hit: the spirit is untouched, the attacker reels (stunned, knocked away, turned on its own).
+  // Returns true for a PERFECT parry (the blow landed just after the click).
+  function deflect(s, p, src, dirx, diry) {
+    const b = s.bal;
+    const lead = b.parryWindow - p.parryT; // world seconds from click to impact
+    const perfect = lead <= b.parryPerfect;
+    p.parryHit = true; p.parryT = 0; // a caught blow ends the parry: move freely again
+    p.invuln = Math.max(p.invuln, b.parryInvuln); p.invulnMax = p.invuln;
+    if (b.parryCharges) p.parryLeft--;
+    s.parryCd = 0;
+    // consecutive parries climb (world time: standing still keeps the streak)
+    s.parryChain = s.t - (s.parryLastT === undefined ? -99 : s.parryLastT) < 3 ? (s.parryChain || 0) + 1 : 1;
+    s.parryLastT = s.t;
+    s.hitStop = Math.max(s.hitStop, perfect ? b.parryHitStopPerfect : b.parryHitStop);
+    s.slowmoT = Math.max(s.slowmoT, perfect ? b.parrySlowmoPerfect : b.parrySlowmo);
+    if (s.run && s.run.parry) { const P = s.run.parry; P.ok++; P.lead += lead; if (perfect) P.perfect++; }
+    ev(s, 'deflect', { x: p.x - dirx * p.r, y: p.y - diry * p.r, ang: Math.atan2(-diry, -dirx), id: p.id, perfect, n: s.parryChain, lead });
+    if (!src || !src.alive || src.isPlayer || !B[src.body]) return perfect;
+    const a = Math.atan2(src.y - p.y, src.x - p.x);
+    const stun = perfect ? b.parryStaggerPerfect : b.parryStagger;
+    if (!src.def.boss) {
+      // reel: the swing ends, no new one until the stun is over, then it turns on its own kind
+      src.state = 'move'; src.st = 0; src.cd = Math.max(src.cd, stun);
+      src.stunT = stun;
+      if (!src.def.unkillable) src.provokeT = 3 + stun;
+    }
+    const kn = perfect ? 380 : 260;
+    src.kx += Math.cos(a) * kn; src.ky += Math.sin(a) * kn; src.knockT = 0.22;
+    const dmg = perfect ? b.parryDamagePerfect : b.parryDamage;
+    if (dmg > 0) damage(s, src, dmg, p, Math.cos(a), Math.sin(a), 0, { cause: 'a parry' });
+    return perfect;
+  }
+
+  // Readability cue: an attacker glints when its blow will land on your spirit inside the parry window
+  function parryCues(s) {
+    const p = s.player;
+    if (!s.bal.parryCue || !p.alive || p.body !== 'spirit' || s.startPhase) return;
+    for (const e of s.entities) {
+      if (!e.alive || e.team !== 'enemy' || e.state !== 'windup' || e.glinted || !e.atk) continue;
+      const a = e.atk, d = V.dist(e.x, e.y, p.x, p.y) - p.r - e.r;
+      const reach = a.kind === 'arc' ? a.R : a.kind === 'dash' ? a.dist : a.kind === 'blast' || a.kind === 'detonate' ? a.R : a.kind === 'ring' ? a.r1 : 0;
+      if (!reach || d > reach + 20) continue;
+      let impact = a.windup * (e.wmul || 1) - e.st;
+      if (a.kind === 'dash') impact += Math.max(0, d) / (a.dist / a.strike);
+      if (impact <= s.bal.parryWindow) { e.glinted = true; ev(s, 'glint', { x: e.x, y: e.y, id: e.id, r: e.r }); }
+    }
   }
 
   function huskVitality(h) {
@@ -418,7 +474,7 @@
   // ------------------------------------------------------------------ attacks
   function beginAttack(s, e, dir, wmul) {
     if (!e.atk) return;
-    e.state = 'windup'; e.st = 0; e.adir = dir; e.locked = false;
+    e.state = 'windup'; e.st = 0; e.adir = dir; e.locked = false; e.glinted = false;
     e.wmul = wmul || 1;
     e.facing = dir;
     e.momentumHit = false;
@@ -683,7 +739,7 @@
       gorgeCount: 0, wardUsed: false, secondSkinUsed: false,
       flowT: 0, attackers: 0, bellT: 0, hollowFloor: false,
       consumed: { attack: false, alt: false, possess: false },
-      legionCd: 0, swapCd: 0,
+      legionCd: 0, swapCd: 0, parryCd: 0,
       combo: { n: 0, last: -99 }, echoes: [], possessAt: -99,
     };
 
@@ -836,6 +892,7 @@
     const frac = V.clamp(pspeed / Math.max(1, p.speed), 0, 1);
     target = Math.pow(frac, s.bal.timeCurve);
     if (p.state !== 'move') target = 1;
+    if (p.parryT > 0 || p.parryRec > 0) target = 1; // parrying commits you: the world moves
     if (p.knockT > 0) target = Math.max(target, 0.8);
     if (input.wait) target = 1;
     if (s.startPhase && p.body === 'spirit') target = Math.max(target, 0); // world asleep anyway
@@ -867,6 +924,7 @@
         knockMove(s, e, wdt);
       }
       if (s.boss) PZ.Bosses.update(s, wdt);
+      parryCues(s);
       if (s.echoes.length) updateEchoes(s);
       updateProjectiles(s, wdt);
       updateHusks(s, wdt);
@@ -932,6 +990,9 @@
     if (p.cd > 0 && p.state === 'move') p.cd -= dt;
     if (s.legionCd > 0) s.legionCd -= dt;
     if (s.swapCd > 0) s.swapCd -= wdt;
+    if (s.parryCd > 0) s.parryCd -= wdt;
+    if (p.parryT > 0) { p.parryT -= wdt; if (p.parryT <= 0) p.parryRec = p.parryHit ? 0 : s.bal.parryRecover; }
+    else if (p.parryRec > 0) p.parryRec -= wdt;
     const locked = s.possessT > 0;
 
     // aim
@@ -945,6 +1006,7 @@
     let maxSp = p.speed;
     if (p.state === 'windup') maxSp *= p.def.aimSlow || 0.35;
     if (p.state === 'recover') maxSp *= 0.6;
+    if (p.parryT > 0 || p.parryRec > 0) maxSp *= 0.5;
     const tx = mx * maxSp, ty = my * maxSp;
     if (!(p.state === 'strike' && p.atk && p.atk.kind === 'dash')) {
       const accelling = tx * tx + ty * ty >= p.vx * p.vx + p.vy * p.vy;
@@ -989,6 +1051,14 @@
     }
 
     if (!p.alive) return; // detonated
+    // spirit parry: the attack button does nothing else for a bare spirit
+    if (p.body === 'spirit' && input.attack && !locked && !(s.parryCd > 0) && !(p.parryT > 0) && !(p.parryRec > 0) && canParry(s, p)) {
+      s.consumed.attack = true;
+      p.parryT = s.bal.parryWindow; p.parryHit = false;
+      s.parryCd = s.bal.parryCooldown;
+      if (s.run) (s.run.parry || (s.run.parry = { press: 0, ok: 0, perfect: 0, lead: 0 })).press++;
+      ev(s, 'parry', { x: p.x, y: p.y, id: p.id, ang: aimAng });
+    }
     // possession
     if (!locked) {
       for (let i = 0; i < s.husks.length; i++) {
@@ -1035,6 +1105,17 @@
           if (!canHit(pr.team, pr.ownerId, t)) continue;
           if (V.dist2(t.x, t.y, pr.x, pr.y) <= (t.r + pr.r) ** 2) {
             const sp = Math.sqrt(pr.vx * pr.vx + pr.vy * pr.vy) || 1;
+            // a parrying spirit sends bolts back at whoever loosed them
+            if (t.isPlayer && t.body === 'spirit' && t.parryT > 0 && pr.team === 'enemy' && canParry(s, t)) {
+              const owner = s.entities.find((e) => e.id === pr.ownerId && e.alive);
+              const ang = owner ? Math.atan2(owner.y - pr.y, owner.x - pr.x) : Math.atan2(-pr.vy, -pr.vx);
+              const perfect = deflect(s, t, null, pr.vx / sp, pr.vy / sp);
+              const v = Math.max(520, sp * (perfect ? 1.6 : 1.25));
+              pr.vx = Math.cos(ang) * v; pr.vy = Math.sin(ang) * v;
+              pr.team = 'player'; pr.ownerId = t.id; pr.atk = true; pr.life = 2; pr.dmg = Math.max(pr.dmg, 1) + (perfect ? 2 : 1);
+              ev(s, 'reflect', { x: pr.x, y: pr.y, ang });
+              break;
+            }
             const src = s.entities.find((e) => e.id === pr.ownerId) || { team: pr.team, def: {}, x: pr.x - pr.vx, y: pr.y - pr.vy, body: 'archer', isPlayer: pr.team === 'player', hp: 0, maxHp: 1 };
             damage(s, t, pr.dmg, src, pr.vx / sp, pr.vy / sp, pr.knock, { atk: !!pr.atk });
             dead = true;

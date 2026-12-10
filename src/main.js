@@ -5,6 +5,10 @@
   const UI = PZ.UI;
   const STEP = PZ.BALANCE_BASE.step;
   const DEBUG = /[?&]debug=1/.test(location.search);
+  // playtest tuning: ?parryWindow=0.3&parryPerfect=0.1 overrides any parry* balance number
+  for (const [k, v] of new URLSearchParams(location.search)) {
+    if (/^parry[A-Za-z]+$/.test(k) && k in PZ.BALANCE_BASE) PZ.BALANCE_BASE[k] = v === 'true' ? true : v === 'false' ? false : parseFloat(v);
+  }
 
   // ------------------------------------------------------------------ input
   const input = {

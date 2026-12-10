@@ -140,7 +140,7 @@
     }
     // status
     let st;
-    if (p.body === 'spirit') st = s.startPhase ? 'choose a body' : 'exposed — reach a husk';
+    if (p.body === 'spirit') st = s.startPhase ? 'choose a body' : s.parryCd > 0 ? 'exposed — parry recovering' : 'exposed — click to parry';
     else if (s.mods.noSwap) st = 'tethered — no swapping';
     else st = s.swapCd > 0 ? `swap in ${Math.ceil(s.swapCd)}s` : 'swap ready';
     if (hud.status !== st) { hud.status = st; $('hud-status').textContent = st; }
@@ -199,7 +199,7 @@
     // hint
     let hint;
     if (s.startPhase) hint = 'Touch a husk to possess it';
-    else if (p.body === 'spirit') hint = 'One hit ends you · reach a husk';
+    else if (p.body === 'spirit') hint = 'One hit ends you · <kbd>Click</kbd> parry as it lands · reach a husk';
     else if (s.portalOpen) hint = 'The way is open';
     else hint = `<kbd>WASD</kbd> move · <kbd>Click</kbd> strike${s.mods.noSwap ? '' : ' · <kbd>E</kbd> swap'} · <kbd>Space</kbd> let time pass`;
     if (hud.hint !== hint) { hud.hint = hint; $('hint').innerHTML = hint; }
@@ -444,6 +444,14 @@
     keys((ev) => { if (ev.key === '1') { pick('mend'); return true; } if (ev.key === '2') { pick('essence'); return true; } });
   }
 
+  // Parry numbers for tuning: attempts, catches, perfects, and how early you clicked on average
+  function parryLine(run) {
+    const P = run && run.parry;
+    if (!P || !P.press) return '';
+    const lead = P.ok ? ` · clicked ${Math.round((P.lead / P.ok) * 1000)} ms before impact on average` : '';
+    return `<div class="sub dim">parries ${P.ok} / ${P.press} · ${P.perfect} perfect${lead}</div>`;
+  }
+
   // The build at a glance: resonance progress + every perk, relic, curse with its text
   function buildHTML(run, compact) {
     const m = run.mods;
@@ -506,6 +514,7 @@
         <div><b>${PZ.Run.score(run)}</b><span>score</span></div>
       </div>
       <div class="sub">${rec.join(' · ')}</div>
+      ${parryLine(run)}
       ${buildHTML(run, true)}
       <div class="sub dim">seed ${esc(run.seed)} · ${fmtTime(run.stats.time)} of world time${unlockedTier ? ` · grave ${unlockedTier} unsealed` : ''}</div>
       <div class="row"><button class="btn" data-a="again">Descend again <span class="dim">[R]</span></button><button class="btn ghost" data-a="seed">Same seed</button><button class="btn ghost" data-a="copy">Copy</button><button class="btn ghost" data-a="title">Title</button></div>
@@ -605,9 +614,10 @@
         <kbd>WASD</kbd> move — time flows only while you move<br>
         <kbd>Mouse</kbd> aim · <kbd>Click</kbd> / <kbd>J</kbd> strike · <kbd>Right-click</kbd> legion<br>
         <kbd>E</kbd> swap into a husk (cooldown) · <kbd>Space</kbd> let time pass<br>
+        As a bare spirit, <kbd>Click</kbd> parries: time flows while you do — catch the blow and its owner reels<br>
         Kill the crowned Keyholder to open the way. Husks fade — and weaken as they fade.
       </div>
-      ${app.run ? buildHTML(app.run, false) : ''}
+      ${app.run ? parryLine(app.run) + buildHTML(app.run, false) : ''}
       <div class="menu"><button class="btn" data-a="resume">Resume</button><button class="btn ghost" data-a="settings">Settings</button><button class="btn ghost" data-a="abandon">Abandon run</button></div></div>`);
     screen().onclick = (ev) => {
       const a = ev.target.closest('[data-a]'); if (!a) return;

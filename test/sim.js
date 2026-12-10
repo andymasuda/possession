@@ -127,6 +127,20 @@ function makeBot(s) {
       const d = V.dist(pr.x, pr.y, p.x, p.y);
       if (d < 110) { const l = Math.hypot(pr.vx, pr.vy) || 1; const ax = -pr.vy / l, ay = pr.vx / l; const sd = (p.x - pr.x) * ax + (p.y - pr.y) * ay >= 0 ? 1 : -1; mx = ax * sd * 3; my = ay * sd * 3; moving = true; }
     }
+    // BOTPARRY=1: as a spirit, parry blows that are about to land and bolts that are about to arrive
+    if (process.env.BOTPARRY && p.body === 'spirit' && !s.startPhase) {
+      const W = s.bal.parryWindow * 0.6;
+      for (const e of s.entities) {
+        if (!e.alive || e.isPlayer || !e.atk || e.state !== 'windup') continue;
+        if (!telegraphThreat(s, e, p)) continue;
+        if (e.atk.windup * (e.wmul || 1) - e.st <= W) inp.attack = true;
+      }
+      for (const pr of s.projs) {
+        if (!pr.alive || pr.team === 'player') continue;
+        const sp = Math.hypot(pr.vx, pr.vy) || 1, d = V.dist(pr.x, pr.y, p.x, p.y);
+        if (d / sp <= W && ((p.x - pr.x) * pr.vx + (p.y - pr.y) * pr.vy) > 0) inp.attack = true;
+      }
+    }
     const l = Math.hypot(mx, my) || 1;
     if (moving) { inp.mx = mx / l; inp.my = my / l; }
     else if (p.body !== 'spirit') inp.wait = true;
@@ -202,6 +216,7 @@ function playRun(seed, tier, opts) {
           else if (ev.type === 'spiritdeath') { EJ.deaths++; EJ.pending = null; }
           else if (ev.type === 'hit' && ev.player) EJ.hitsTaken++;
           else if (ev.type === 'rot') EJ.rot++;
+          if (ev.type === 'deflect' || ev.type === 'parry') EVC[ev.type] = (EVC[ev.type] || 0) + 1;
           if (ev.type === 'multikill' || ev.type === 'leap' || ev.type === 'reflect' || ev.type === 'echo' || ev.type === 'mark' || ev.type === 'reaper' || (ev.type === 'blast' && ev.player)) EVC[ev.type] = (EVC[ev.type] || 0) + 1;
           if (ev.type === 'multikill' && ev.n > maxCombo) maxCombo = ev.n;
         }

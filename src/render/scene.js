@@ -368,6 +368,27 @@
             fx.star(ev.x1, ev.y1, 26, Math.random(), 0.14);
             A.reflect();
             break;
+          case 'parry':
+            A.swing('arc', true);
+            fx.ring(ev.x, ev.y, 8, 34, 0.18, 2, 1, false);
+            break;
+          case 'deflect': {
+            const pf = ev.perfect;
+            A.parry(pf, ev.n);
+            fx.star(ev.x, ev.y, pf ? 56 : 34, ev.ang, pf ? 0.24 : 0.16, 1);
+            fx.burst(ev.x, ev.y, pf ? 28 : 14, pf ? 640 : 480, 0.3, 2, 1, { kind: 1, ang: ev.ang, spread: 1.6 });
+            fx.ring(ev.x, ev.y, 10, pf ? 160 : 90, pf ? 0.45 : 0.35, 3, 1);
+            fx.invert(ev.x, ev.y, pf ? 170 : 70, pf ? 0.22 : 0.12, 1);
+            if (pf) { fx.wave(ev.x, ev.y, 700, 12, 0.6); cam.punch(0.05); }
+            cam.addTrauma(pf ? 0.5 : 0.3);
+            cam.kick(Math.cos(ev.ang), Math.sin(ev.ang), pf ? 0.5 : 0.3);
+            this.flashText = { text: pf ? (ev.n > 1 ? `PERFECT ×${ev.n}` : 'PERFECT') : ev.n > 1 ? `PARRIED ×${ev.n}` : 'PARRIED', t: pf ? 1.1 : 0.7 };
+            break;
+          }
+          case 'glint':
+            A.tink();
+            fx.star(ev.x, ev.y - ev.r * 0.6, 16, Math.PI / 4, 0.14, 1);
+            break;
           case 'reflect':
             fx.star(ev.x, ev.y, 28, ev.ang, 0.18);
             fx.ring(ev.x, ev.y, 4, 30, 0.2, 2, 1, false);
@@ -1209,6 +1230,17 @@
             ctx.strokeStyle = G(0.6 + (this.rotPulse || 0) * 0.4); ctx.lineWidth = 1.5 * U;
             ctx.beginPath(); ctx.arc(x, y, e.r + 9, -Math.PI / 2, -Math.PI / 2 + TAU * pr); ctx.stroke();
             this.pips(ctx, x, y - e.r - 16, e.hp, e.maxHp, U, 1);
+          } else if (e.parryT > 0) {
+            // parry live: a hard ring that tightens as the window closes
+            const k = V.clamp(e.parryT / s.bal.parryWindow, 0, 1);
+            ctx.strokeStyle = G(1); ctx.lineWidth = 3 * U;
+            ctx.beginPath(); ctx.arc(x, y, e.r + 6 + 10 * k, 0, TAU); ctx.stroke();
+          } else if (e.parryRec > 0) {
+            // whiffed: a broken ring while you are exposed
+            ctx.strokeStyle = G(0.7); ctx.lineWidth = 1.5 * U;
+            ctx.setLineDash([3 * U, 4 * U]);
+            ctx.beginPath(); ctx.arc(x, y, e.r + 8, 0, TAU); ctx.stroke();
+            ctx.setLineDash([]);
           } else if (e.invuln > 0) {
             ctx.strokeStyle = G(1); ctx.lineWidth = 1.5 * U;
             ctx.beginPath(); ctx.arc(x, y, e.r + 12, -Math.PI / 2, -Math.PI / 2 + TAU * V.clamp(e.invuln / (e.invulnMax || 1), 0, 1)); ctx.stroke();
@@ -1244,6 +1276,15 @@
           for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; ctx.moveTo(Math.cos(a) * R0, Math.sin(a) * R0); ctx.lineTo(Math.cos(a) * R1, Math.sin(a) * R1); }
           ctx.stroke();
           ctx.restore();
+        }
+        // Reeling from a parry: three ticks circling the head
+        if (e.stunT > 0) {
+          const hy = y - e.r - 12;
+          ctx.fillStyle = G(1);
+          for (let i = 0; i < 3; i++) {
+            const a = t * 6 + (i / 3) * TAU;
+            ctx.beginPath(); ctx.arc(x + Math.cos(a) * 9, hy + Math.sin(a) * 3, 1.8 * U, 0, TAU); ctx.fill();
+          }
         }
         // Provoke: a jagged spark over the head while it hunts its own
         if (e.provokeT > 0) {
