@@ -24,6 +24,7 @@
   // run.deeds: progress this run. known: deeds already done in the save (no banner for those)
   function init(run, known) {
     run.deeds = { prog: {}, done: {}, queue: [], known: known || {} };
+    run.bodyKills = {}; // kills made while wearing each body (codex record)
   }
 
   function progress(run, id, v) {
@@ -48,6 +49,8 @@
           if (e.team !== 'enemy' || e.body === 'shade') break;
           // your own multi-kills, on the game's combo window (world time)
           if (e.byPlayer) {
+            const host = s.player && s.player.body !== 'spirit' ? s.player.body : null;
+            if (host) run.bodyKills[host] = (run.bodyKills[host] || 0) + 1;
             T.kills = s.t - T.lastKill <= s.bal.comboWindow ? T.kills + 1 : 1;
             T.lastKill = s.t;
             progress(run, 'massacre', T.kills);
@@ -79,6 +82,16 @@
       }
     }
     return fresh;
+  }
+
+  // Your record in each body, kept across runs: worn, kills in it, deaths to it. Call once per finished run.
+  function recordBodies(meta, run) {
+    const st = meta.bodyStats;
+    const get = (b) => st[b] || (st[b] = { possessed: 0, kills: 0, killedBy: 0 });
+    for (const b of run.chain) if (PZ.BODIES[b] && b !== 'spirit') get(b).possessed++;
+    for (const b in run.bodyKills || {}) get(b).kills += run.bodyKills[b];
+    const k = run.outcome === 'dead' && run.autopsy && run.autopsy.killer;
+    if (k && PZ.ROSTER.indexOf(k.body) >= 0) get(k.body).killedBy++;
   }
 
   // Locks: run.unlocks null = everything open (daily and custom seeds)
@@ -132,5 +145,5 @@
 
   PZ.DEEDS = DEEDS;
   PZ.DEED_BY_ID = DEED_BY_ID;
-  PZ.Meta = { init, observe, settle, isOpen, metaOpen, knownDone, rewardText, nearest, LOCKED, makeRevenant, revenantFloor, revenantName };
+  PZ.Meta = { init, observe, settle, isOpen, metaOpen, knownDone, rewardText, nearest, LOCKED, makeRevenant, revenantFloor, revenantName, recordBodies };
 })();

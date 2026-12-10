@@ -12,9 +12,10 @@
     return {
       v: VERSION,
       settings: { palette: 'ink', shake: 1, reduceMotion: false, dither: 1, fps: false, volume: 0.7 },
-      unlocked: 0, records: {}, codex: { bodies: {}, perks: {} }, runs: 0,
-      // meta: deeds done/progress, rewards opened, best Grave won per nature, the waiting revenant
-      meta: { deeds: {}, open: {}, natureWins: {}, revenant: null, laidToRest: 0, lastNature: 'drifter' },
+      unlocked: 0, records: {}, codex: { bodies: {}, perks: {}, elites: {}, foes: {} }, runs: 0,
+      // meta: deeds done/progress, rewards opened, best Grave won per nature, the waiting revenant,
+      // your record in each body, bosses met and slain by act
+      meta: { deeds: {}, open: {}, natureWins: {}, revenant: null, laidToRest: 0, lastNature: 'drifter', bodyStats: {}, bosses: {} },
     };
   }
   // Every object-valued default is merged one level deep, so keys added later survive old saves.
@@ -605,35 +606,97 @@
     keys((ev) => { if (ev.key === 'Escape') { onBack(); return true; } });
   }
 
+  // Codex: four tabs. Deeds (what to chase), Bodies (with your record in each), Foes, Gifts.
+  const CODEX_TABS = [['deeds', 'Deeds'], ['bodies', 'Bodies'], ['foes', 'Foes'], ['gifts', 'Gifts']];
+  let codexTab = 'deeds';
   function codex(app) {
     const cx = app.store.codex, meta = app.store.meta;
-    // deeds first: what to chase next
-    let dh = '';
-    for (const d of PZ.DEEDS) {
-      const m = meta.deeds[d.id] || { best: 0, done: false };
-      dh += `<div class="cx deed ${m.done ? 'done' : ''}"><span style="font-size:20px">${m.done ? '✦' : '◇'}</span><b>${esc(d.name)}</b><span>${esc(d.hint)}.${!m.done && d.goal > 1 ? ` ${m.best}/${d.goal}` : ''}</span><em>${m.done ? 'done · ' : ''}${esc(PZ.Meta.rewardText(d))}</em></div>`;
-    }
-    for (const n of PZ.NATURES) {
-      const open = PZ.Meta.metaOpen(meta, n.id), won = meta.natureWins[n.id];
-      dh += open ? `<div class="cx res"><span style="font-size:20px">${n.glyph}</span><b>${esc(n.name)}</b><span>nature · ${esc(n.desc)}</span>${won !== undefined ? `<em>won at grave ${won}</em>` : ''}</div>` : `<div class="cx unk">?</div>`;
-    }
-    let h = '';
-    for (const b of PZ.ROSTER) {
-      if (cx.bodies[b]) h += `<div class="cx">${glyphHTML(b)}<b>${esc(B[b].name)}</b><span>${B[b].hp} HP · ${esc(B[b].desc)}</span></div>`;
-      else h += `<div class="cx unk">?</div>`;
-    }
-    for (const t in PZ.RESONANCE) {
-      const R = PZ.RESONANCE[t];
-      h += `<div class="cx res"><span style="font-size:20px">${PZ.TAG_GLYPH[t]}</span><b>${esc(R.name)}</b><span>resonance · ${PZ.RES_AT} ${PZ.TAG_NAME[t].toLowerCase()} perks · ${esc(R.desc)}</span></div>`;
-    }
-    for (const p of PZ.PERKS.concat(PZ.RELICS, PZ.CURSES)) {
-      if (cx.perks[p.id]) h += `<div class="cx"><span style="font-size:20px">${PZ.TAG_GLYPH[p.tag]}</span><b>${esc(p.name)}</b><span>${p.rarity} · ${esc(p.desc)}</span></div>`;
-      else h += `<div class="cx unk">?</div>`;
-    }
-    const nDone = PZ.DEEDS.filter((d) => meta.deeds[d.id] && meta.deeds[d.id].done).length;
-    setScreen(`<div class="scr deep"><h2>Codex</h2><div class="sub dim">deeds ${nDone} / ${PZ.DEEDS.length}${meta.laidToRest ? ' · ' + meta.laidToRest + ' laid to rest' : ''}</div><div class="codex">${dh}${h}</div><button class="btn" data-a="back">Back</button></div>`);
-    screen().onclick = (ev) => { if (ev.target.closest('[data-a="back"]')) title(app); };
-    keys((ev) => { if (ev.key === 'Escape') { title(app); return true; } });
+    const card = (glyph, name, text, note, cls) => `<div class="cx ${cls || ''}">${glyph}<b>${esc(name)}</b><span>${text}</span>${note ? `<em>${note}</em>` : ''}</div>`;
+    const big = (g) => `<span style="font-size:20px">${g}</span>`;
+    const unk = '<div class="cx unk">?</div>';
+    const tabs = {
+      deeds() {
+        let h = '', n = 0;
+        for (const d of PZ.DEEDS) {
+          const m = meta.deeds[d.id] || { best: 0, done: false };
+          if (m.done) n++;
+          h += card(big(m.done ? '✦' : '◇'), d.name, esc(d.hint) + '.' + (!m.done && d.goal > 1 ? ` ${m.best}/${d.goal}` : ''), (m.done ? 'done · ' : '') + esc(PZ.Meta.rewardText(d)), 'deed' + (m.done ? ' done' : ''));
+        }
+        for (const nt of PZ.NATURES) {
+          const won = meta.natureWins[nt.id];
+          h += PZ.Meta.metaOpen(meta, nt.id) ? card(big(nt.glyph), nt.name, 'nature · ' + esc(nt.desc), won !== undefined ? 'won at grave ' + won : '', 'res') : unk;
+        }
+        return [h, `${n} / ${PZ.DEEDS.length} deeds${meta.laidToRest ? ' · ' + meta.laidToRest + ' laid to rest' : ''}`];
+      },
+      bodies() {
+        let h = '', n = 0;
+        for (const b of PZ.ROSTER) {
+          if (!cx.bodies[b]) { h += unk; continue; }
+          n++;
+          const st = meta.bodyStats[b] || {};
+          const rec = [];
+          if (st.possessed) rec.push('worn ' + st.possessed + '×');
+          if (st.kills) rec.push(st.kills + ' slain in it');
+          if (st.killedBy) rec.push('ended you ' + st.killedBy + '×');
+          h += card(glyphHTML(b), B[b].name, `${B[b].hp} HP · act ${B[b].act} · ${esc(B[b].desc)}`, rec.join(' · '));
+        }
+        return [h, `${n} / ${PZ.ROSTER.length} bodies met`];
+      },
+      foes() {
+        let h = '', n = 0, total = 0;
+        h += card(big('♛'), 'The Keyholder', 'One enemy on every floor wears a crown. Kill it and the way opens.', '');
+        total++; if (cx.foes.dread) n++;
+        h += cx.foes.dread ? card(big('♪'), 'The Dread', `After ${PZ.BALANCE_BASE.dreadDelay} s the bell tolls. Unkillable Shades come for you, one more every ${PZ.BALANCE_BASE.shadeInterval} s.`, '') : unk;
+        total++; if (cx.foes.revenant) n++;
+        h += cx.foes.revenant ? card(big('◌'), 'Revenants', 'Your last death walks again on a later run, wearing your last host. Lay it to rest for its gift.', meta.laidToRest ? meta.laidToRest + ' laid to rest' : '') : unk;
+        for (const a of [1, 2, 3]) {
+          total++;
+          const m = meta.bosses[a];
+          if (!m || !m.met) { h += unk; continue; }
+          n++;
+          h += card(big('♛'), PZ.Bosses.NAMES[a], `act ${a} · ${esc(PZ.Bosses.SUBTITLES[a])} · ${esc(PZ.Bosses.DESCS[a])}`, `met ${m.met}× · slain ${m.slain || 0}×`, 'res');
+        }
+        for (const k of PZ.ELITE_KEYS) {
+          total++;
+          if (!cx.elites[k]) { h += unk; continue; }
+          n++;
+          h += card(big('✸'), PZ.ELITES[k].name, 'elite · ' + esc(PZ.ELITES[k].desc), '');
+        }
+        return [h, `${n} / ${total} foes known`];
+      },
+      gifts() {
+        let h = '', n = 0;
+        for (const t in PZ.RESONANCE) {
+          const R = PZ.RESONANCE[t];
+          h += card(big(PZ.TAG_GLYPH[t]), R.name, `resonance · ${PZ.RES_AT} ${PZ.TAG_NAME[t].toLowerCase()} perks · ${esc(R.desc)}`, '', 'res');
+        }
+        const all = PZ.PERKS.concat(PZ.RELICS, PZ.CURSES);
+        for (const p of all) {
+          if (!cx.perks[p.id]) { h += unk; continue; }
+          n++;
+          h += card(big(PZ.TAG_GLYPH[p.tag]), p.name, `${p.rarity} · ${esc(p.desc)}`, '');
+        }
+        return [h, `${n} / ${all.length} gifts seen`];
+      },
+    };
+    const render = () => {
+      const [h, count] = tabs[codexTab]();
+      const row = CODEX_TABS.map(([k, l], i) => `<button class="tab ${k === codexTab ? 'on' : ''}" data-tab="${k}">${l} <span class="dim">${i + 1}</span></button>`).join('');
+      setScreen(`<div class="scr deep"><h2>Codex</h2><div class="tabs">${row}</div><div class="sub dim">${count}</div><div class="codex">${h}</div><button class="btn" data-a="back">Back</button></div>`);
+    };
+    render();
+    screen().onclick = (ev) => {
+      const t = ev.target.closest('[data-tab]');
+      if (t) { codexTab = t.dataset.tab; render(); }
+      if (ev.target.closest('[data-a="back"]')) title(app);
+    };
+    keys((ev) => {
+      if (ev.key === 'Escape') { title(app); return true; }
+      const i = CODEX_TABS.findIndex(([k]) => k === codexTab);
+      const n = parseInt(ev.key, 10);
+      const j = n >= 1 && n <= CODEX_TABS.length ? n - 1 : ev.key === 'ArrowRight' ? (i + 1) % CODEX_TABS.length : ev.key === 'ArrowLeft' ? (i + CODEX_TABS.length - 1) % CODEX_TABS.length : -1;
+      if (j >= 0) { codexTab = CODEX_TABS[j][0]; render(); return true; }
+    });
   }
 
   function pause(app) {

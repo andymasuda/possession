@@ -218,7 +218,12 @@
       this.state = 'play';
       setTimeout(() => { this.renderer.essenceTarget = UI.essenceTarget(); }, 50);
       const s = this.s;
-      for (const b of PZ.ROSTER) if (run.seen[b]) this.store.codex.bodies[b] = true;
+      const cx = this.store.codex, meta = this.store.meta;
+      for (const b of PZ.ROSTER) if (run.seen[b]) cx.bodies[b] = true;
+      // foes met: elites on this floor, the boss, your revenant
+      for (const e of s.entities) if (e.elite && e.team === 'enemy') cx.elites[e.elite] = true;
+      if (s.boss) { const m = meta.bosses[s.act] || (meta.bosses[s.act] = { met: 0, slain: 0 }); m.met++; }
+      if (s.revenant) cx.foes.revenant = true;
       if (s.revenant) {
         const rv = run.revenant;
         UI.banner(rv.name + ' walks again', `${PZ.BODIES[rv.body].name} · fell on floor ${rv.floor} · run ${rv.runNo}`);
@@ -240,6 +245,8 @@
       if (s.outcome === 'dead') run.autopsy = PZ.Autopsy.snapshot(s);
       const r = PZ.Run.endFloor(run, s);
       run.deedsNew = (run.deedsNew || []).concat(PZ.Meta.settle(this.store.meta, run));
+      if (s.boss && s.outcome === 'exit' && this.store.meta.bosses[s.act]) this.store.meta.bosses[s.act].slain++;
+      if (s.dreadTolled) this.store.codex.foes.dread = true;
       const rv = run.revenant, mr = this.store.meta.revenant;
       if (rv && rv.slain && !rv.rested) {
         rv.rested = true;
@@ -296,6 +303,7 @@
       const prev = Object.assign({}, rec);
       const floor = run.outcome === 'victory' ? 12 : run.deathFloor;
       rec.best = Math.max(rec.best || 0, floor);
+      PZ.Meta.recordBodies(st.meta, run);
       const ghost = PZ.Meta.makeRevenant(run, st.runs);
       if (ghost) st.meta.revenant = ghost;
       const score = PZ.Run.score(run);

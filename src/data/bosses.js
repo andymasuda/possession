@@ -6,6 +6,12 @@
 
   const NAMES = { 1: 'The Ossuary Mother', 2: 'The Twin Lances', 3: 'The Hollow' };
   const SUBTITLES = { 1: 'she births the dead', 2: 'two blades, one will', 3: 'another like you' };
+  // codex lines
+  const DESCS = {
+    1: 'Rats pour from her, and their husks are yours to take. Past half, her blast becomes a ring you must stand inside.',
+    2: 'Two lances charge in turn while squires are fed to them. Kill one and the other is enraged.',
+    3: 'A spirit that wears bodies as you do. Break its cores while it is bare.',
+  };
 
   function setup(s, rng) {
     const G = PZ.Game;
@@ -243,5 +249,5 @@
     }
   }
 
-  PZ.Bosses = { setup, update, allDead, onBossDeath, hollowHostDied, hitHollow, NAMES, SUBTITLES };
+  PZ.Bosses = { setup, update, allDead, onBossDeath, hollowHostDied, hitHollow, NAMES, SUBTITLES, DESCS };
 })();
