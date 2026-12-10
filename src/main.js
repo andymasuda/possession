@@ -214,6 +214,7 @@
       const r = PZ.Run.endFloor(run, s);
       for (const b of PZ.ROSTER) if (run.seen[b]) this.store.codex.bodies[b] = true;
       if (r === 'dead' || r === 'victory') { this.endRun(); return; }
+      UI.save(this.store);
       this.transition(() => {
         UI.showHUD(false);
         this.state = 'menu';
@@ -223,6 +224,8 @@
           if (!ids.length) { this.showDoors(); return; }
           UI.draft(this, ids, r, (id) => { PZ.Run.takePerk(run, id); this.codexPerk(id); this.transition(() => this.showDoors(), 0.25, 0.35); },
             () => { run.essence += run.bal.skipDraftEssence; this.transition(() => this.showDoors(), 0.25, 0.35); });
+        } else if (r === 'ossuary') {
+          UI.ossuary(this, (choice) => { PZ.Run.ossuaryClaim(run, choice); this.transition(() => this.showDoors(), 0.25, 0.35); });
         } else this.showDoors();
       });
     },

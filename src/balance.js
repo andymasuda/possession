@@ -75,6 +75,8 @@
     shrineMend: 3,
     shrinePurge: 6,
     skipDraftEssence: 3,
+    ossuaryMend: 2, // ossuary reward: heal your host...
+    ossuaryEssence: 3, // ...or take essence
     roomWeights: { combat: 45, elite: 20, shrine: 15, pact: 10, ossuary: 10 },
 
     // bosses

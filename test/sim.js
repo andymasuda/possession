@@ -215,6 +215,7 @@ function playRun(seed, tier, opts) {
       fs_.n++; fs_.t += s.t; fs_.ej += s.stats.ejections; fs_.dmg += s.stats.damageTaken; fs_.kills += s.stats.kills; fs_.toll += s.dreadTolled ? 1 : 0;
       const r = PZ.Run.endFloor(run, s);
       if (r === 'dead' || r === 'victory') break;
+      if (r === 'ossuary') PZ.Run.ossuaryClaim(run, PZ.Run.canOssuaryMend(run) ? 'mend' : 'essence');
       if (r === 'draft' || r === 'draft-rare' || r === 'relic') {
         const d = PZ.Run.makeDraft(run, r);
         if (d.length) {

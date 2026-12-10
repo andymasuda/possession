@@ -7,18 +7,35 @@
 
   // ------------------------------------------------------------------ storage
   const KEY = 'possession.v1';
+  const VERSION = 2;
   function defaults() {
     return {
+      v: VERSION,
       settings: { palette: 'ink', shake: 1, reduceMotion: false, dither: 2, fps: false, volume: 0.7 },
       unlocked: 0, records: {}, codex: { bodies: {}, perks: {} }, runs: 0,
+      // meta: deeds done/progress, rewards opened, best Grave won per nature, the waiting revenant
+      meta: { deeds: {}, open: {}, natureWins: {}, revenant: null, laidToRest: 0, lastNature: 'drifter' },
     };
+  }
+  // Every object-valued default is merged one level deep, so keys added later survive old saves.
+  function migrate(d) {
+    const base = defaults();
+    const out = Object.assign({}, base, d);
+    for (const k in base) {
+      const b = base[k];
+      if (b && typeof b === 'object' && !Array.isArray(b)) out[k] = Object.assign(b, d[k] && typeof d[k] === 'object' ? d[k] : {});
+    }
+    if ((d.v || 1) < 2) {
+      // v1 → v2: relics you have already met stay open when deed locks arrive
+      for (const r of PZ.RELICS || []) if (out.codex.perks[r.id]) out.meta.open[r.id] = true;
+    }
+    out.v = VERSION;
+    return out;
   }
   function load() {
     try {
       const d = JSON.parse(localStorage.getItem(KEY) || 'null');
-      if (!d) return defaults();
-      const base = defaults();
-      return Object.assign(base, d, { settings: Object.assign(base.settings, d.settings || {}), codex: Object.assign(base.codex, d.codex || {}) });
+      return d ? migrate(d) : defaults();
     } catch (e) { return defaults(); }
   }
   function save(store) { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { /* private mode */ } }
@@ -64,7 +81,7 @@
     elite: { g: '✸', name: 'Elite', desc: 'A harder fight with a marked elite. A rare perk.' },
     shrine: { g: '△', name: 'Shrine', desc: 'No fight. Spend essence.' },
     pact: { g: '☍', name: 'Pact', desc: 'No fight. Take a curse for a rare perk.' },
-    ossuary: { g: '☠', name: 'Ossuary', desc: 'Light resistance. Unknown bodies wait.' },
+    ossuary: { g: '☠', name: 'Ossuary', desc: 'Light resistance. Unknown bodies wait. Then mend or essence.' },
     boss: { g: '♛', name: 'Boss', desc: '' },
   };
 
@@ -390,6 +407,20 @@
     keys((ev) => { const n = parseInt(ev.key, 10); if (n >= 1 && n <= offers.length) { onPick(offers[n - 1]); return true; } if (ev.key === 'Escape') { onLeave(); return true; } });
   }
 
+  function ossuary(app, onPick) {
+    const run = app.run, bal = run.bal, c = run.carry;
+    const canMend = PZ.Run.canOssuaryMend(run);
+    const host = c && c.body !== 'spirit' ? `${B[c.body].name}: ${c.hp} / ${c.maxHp} HP → +${bal.ossuaryMend}` : 'You have no host to mend.';
+    setScreen(`<div class="scr deep"><h2>The ossuary rests</h2><div class="sub dim">the dead give one thing back</div><div class="pact">
+      <button class="offer" data-a="mend" ${canMend ? '' : 'disabled'}><span class="o-glyph">✚</span><span class="o-body"><div class="o-name">Mend host</div><div class="o-desc">${esc(host)}</div></span><span class="o-cost">[1]</span></button>
+      <button class="offer" data-a="essence"><span class="o-glyph">◆</span><span class="o-body"><div class="o-name">Gather essence</div><div class="o-desc">+${bal.ossuaryEssence} essence. ◆ ${run.essence} now.</div></span><span class="o-cost">[2]</span></button>
+    </div></div>`);
+    let done = false;
+    const pick = (ch) => { if (done || (ch === 'mend' && !canMend)) return; done = true; onPick(ch); };
+    screen().onclick = (ev) => { const t = ev.target.closest('[data-a]'); if (t && !t.disabled) pick(t.dataset.a); };
+    keys((ev) => { if (ev.key === '1') { pick('mend'); return true; } if (ev.key === '2') { pick('essence'); return true; } });
+  }
+
   // The build at a glance: resonance progress + every perk, relic, curse with its text
   function buildHTML(run, compact) {
     const m = run.mods;
@@ -516,6 +547,6 @@
 
   PZ.UI = {
     load, save, clear, keys, showHUD, resetHUD, updateHUD, bumpEssence, essenceTarget, banner, letterbox,
-    title, tiers, draft, doors, shrine, pact, summary, settings, codex, pause, bodyIcon, glyphHTML, ROOM,
+    title, tiers, draft, doors, shrine, pact, ossuary, summary, settings, codex, pause, bodyIcon, glyphHTML, ROOM,
   };
 })();

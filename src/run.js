@@ -23,6 +23,12 @@
     return run;
   }
 
+  // Menus draw from their own per-floor streams, so which buttons you press never shifts later rolls
+  // and a shared seed offers the same doors, drafts and shrines to everyone.
+  function stream(run, label) {
+    return new PZ.RNG(PZ.hashString(run.seed + '|' + label + '|' + run.floor));
+  }
+
   function recomputeMods(run) {
     run.mods = PZ.buildMods(run.perks, run.relics, run.curses);
   }
@@ -67,7 +73,7 @@
       if (run.floor >= run.bal.floors) { run.outcome = 'victory'; return 'victory'; }
       return 'relic';
     }
-    if (type === 'ossuary') return 'none';
+    if (type === 'ossuary') return 'ossuary';
     return type === 'elite' ? 'draft-rare' : 'draft';
   }
 
@@ -112,8 +118,9 @@
     const out = [];
     const avail = pool.slice();
     const tagN = {};
+    const rng = stream(run, 'draft|' + kind);
     while (out.length < n && avail.length) {
-      const p = run.rng.weighted(avail, (q) => {
+      const p = rng.weighted(avail, (q) => {
         if (kind === 'relic') return 1;
         if ((tagN[q.tag] || 0) >= 2) return 0.0001; // keep drafts varied
         return (q.rarity === 'rare' && kind === 'draft' ? 30 : 70) * synergyWeight(run, q);
@@ -152,10 +159,11 @@
     if (run.lastType === 'shrine' || run.lastType === 'pact') { w.shrine = 0; w.pact = 0; }
     const types = Object.keys(w);
     const out = [];
+    const rng = stream(run, 'doors');
     while (out.length < n) {
       const left = types.filter((t) => out.indexOf(t) < 0 && w[t] > 0);
       if (!left.length) break;
-      out.push(run.rng.weighted(left, (t) => w[t]));
+      out.push(rng.weighted(left, (t) => w[t]));
     }
     return out;
   }
@@ -166,21 +174,22 @@
   }
 
   // Rest rooms (no combat)
-  function makeShrine(run) {
+  function makeShrine(run, rolls) {
     const owned = ownedSet(run);
     const pool = PZ.PERKS.filter((p) => !owned[p.id]);
     const stock = [];
+    const rng = stream(run, 'shrine|' + (rolls || 0));
     while (stock.length < 2 && pool.length) {
-      const p = run.rng.weighted(pool, (q) => synergyWeight(run, q));
+      const p = rng.weighted(pool, (q) => synergyWeight(run, q));
       stock.push(p.id); pool.splice(pool.indexOf(p), 1);
     }
-    return { stock, bought: {} };
+    return { stock, bought: {}, rolls: rolls || 0 };
   }
   function shrineReroll(run, shrine) {
     if (run.essence < run.bal.shrineReroll) return false;
     run.essence -= run.bal.shrineReroll;
-    const fresh = makeShrine(run);
-    shrine.stock = fresh.stock; shrine.bought = {};
+    const fresh = makeShrine(run, shrine.rolls + 1);
+    shrine.stock = fresh.stock; shrine.bought = {}; shrine.rolls = fresh.rolls;
     return true;
   }
   function shrineBuy(run, shrine, id) {
@@ -204,11 +213,22 @@
     recomputeMods(run);
     return true;
   }
+  // Ossuary reward: one free choice
+  function canOssuaryMend(run) {
+    const c = run.carry;
+    return !!(c && c.body !== 'spirit' && c.hp < c.maxHp);
+  }
+  function ossuaryClaim(run, choice) {
+    if (choice === 'mend' && canOssuaryMend(run)) { run.carry.hp = Math.min(run.carry.maxHp, run.carry.hp + run.bal.ossuaryMend); return true; }
+    if (choice === 'essence') { run.essence += run.bal.ossuaryEssence; return true; }
+    return false;
+  }
   function makePact(run) {
     const owned = ownedSet(run);
     const curses = PZ.CURSES.filter((c) => !owned[c.id]);
     const perks = PZ.PERKS.filter((p) => !owned[p.id] && p.rarity === 'rare');
-    run.rng.shuffle(curses); run.rng.shuffle(perks);
+    const rng = stream(run, 'pact');
+    rng.shuffle(curses); rng.shuffle(perks);
     const out = [];
     for (let i = 0; i < 2 && i < curses.length && i < perks.length; i++) out.push({ curse: curses[i].id, perk: perks[i].id });
     return out;
@@ -229,6 +249,7 @@
   PZ.Run = {
     newRun, recomputeMods, beginFloor, endFloor, makeDraft, takePerk, makeDoors, chooseDoor,
     makeShrine, shrineReroll, shrineBuy, shrineMend, shrinePurge, makePact, takePact, finishRestRoom,
+    canOssuaryMend, ossuaryClaim,
     score, actOf, isBossFloor, resonanceInfo, synergyWeight,
   };
 })();
