@@ -199,7 +199,7 @@
     // hint
     let hint;
     if (s.startPhase) hint = 'Touch a husk to possess it';
-    else if (p.body === 'spirit') hint = 'One hit ends you · <kbd>Click</kbd> parry as it lands · reach a husk';
+    else if (p.body === 'spirit') hint = 'One hit ends you · <kbd>Click</kbd> parry as it lands, on the move · reach a husk';
     else if (s.portalOpen) hint = 'The way is open';
     else hint = `<kbd>WASD</kbd> move · <kbd>Click</kbd> strike${s.bal.parryHost ? ' · <kbd>Right-click</kbd> parry' : ''}${s.mods.noSwap ? '' : ' · <kbd>E</kbd> swap'} · <kbd>Space</kbd> let time pass`;
     if (hud.hint !== hint) { hud.hint = hint; $('hint').innerHTML = hint; }
@@ -614,7 +614,8 @@
         <kbd>WASD</kbd> move — time flows only while you move<br>
         <kbd>Mouse</kbd> aim · <kbd>Click</kbd> / <kbd>J</kbd> strike · <kbd>Right-click</kbd> / <kbd>K</kbd> parry · <kbd>Q</kbd> legion<br>
         <kbd>E</kbd> swap into a husk (cooldown) · <kbd>Space</kbd> let time pass<br>
-        Parry as the blow lands: its owner reels, and a host's next strike is ready at once. Time flows while you parry.<br>
+        Parry as the blow lands: its owner reels, and a host's next strike is ready at once.<br>
+        Only while time flows (move, or hold <kbd>Space</kbd>): a frozen world can't be parried in. Blasts still push you.<br>
         A bare spirit can't strike, so its <kbd>Click</kbd> parries too<br>
         Kill the crowned Keyholder to open the way. Husks fade — and weaken as they fade.
       </div>

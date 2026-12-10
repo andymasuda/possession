@@ -32,6 +32,7 @@
     // spirit parry (prototype): click as a bare spirit. Time flows while you parry, so you commit to it.
     // Tuned by hand in playtests: one window, caught or not.
     parryWindow: 0.2, // world seconds the parry is live
+    parryMinTime: 0.5, // the world must be moving at least this fast (time scale) to parry: no frozen-time parries
     parryCue: true, // attackers glint (and tink) when their blow will land inside the window
     parryRecover: 0.3, // whiffed parry: slowed, time flowing, exposed
     parryCooldown: 0.6, // between parries (refunded on success)

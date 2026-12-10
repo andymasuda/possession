@@ -107,14 +107,65 @@ function bomberDetonates(playerBody, at, opts) {
   check('volatile bomber: parry covers the detonation and the volatile burst after it', !r.s.outcome && r.p.alive, 'outcome=' + r.s.outcome + ' blasts=' + blasts);
 }
 
+// ---------------------------------------------------------------- the speed gate and blast knockback
+{
+  // stand still: time freezes, the parry is refused; then let time pass and the blast lands
+  const s = setup('spirit');
+  const b = enemy(s, 'bomber', 55, 0);
+  G.beginAttack(s, b, Math.PI);
+  let phase = 0;
+  const evs = run(s, (s, i) => {
+    if (phase === 0 && remaining(b) <= 0.1) { phase = 1; return { wait: true }; }
+    if (phase === 1) { phase = 2; return { wait: false }; } // stop: let the world freeze
+    if (phase >= 2 && phase < 60) { phase++; return phase === 50 ? { wait: false, parry: true } : { wait: false }; }
+    return { wait: true };
+  }, () => !b.alive && s.t > 1.8, 900);
+  check('parry while time is frozen is refused (and you die to the blast)', has(evs, 'parryfail') && !has(evs, 'deflect') && s.outcome === 'dead', 'fail=' + has(evs, 'parryfail') + ' outcome=' + s.outcome);
+}
+{
+  // walking at about half speed keeps the world above the gate
+  const s = setup('spirit');
+  const b = enemy(s, 'bomber', 55, 0);
+  G.beginAttack(s, b, Math.PI);
+  let pressed = false, ts = 0;
+  const evs = run(s, () => {
+    const o = { wait: false, mx: 0, my: (Math.floor(s.realT * 4) % 2 ? 0.75 : -0.75) }; // pace up and down
+    if (!pressed && remaining(b) <= 0.08) { pressed = true; ts = s.timeScale; o.parry = true; }
+    return o;
+  }, () => !b.alive && s.t > 1.8, 3000);
+  check('parry while moving (time flowing) works', has(evs, 'deflect') && !s.outcome, 'timeScale at press=' + ts.toFixed(2) + ' outcome=' + s.outcome);
+}
+{
+  const r = bomberDetonates('spirit', 0.1);
+  check('parried detonation still knocks you back', r.p.x < 640 - 15, 'x=' + r.p.x.toFixed(0) + ' (bomber was at +55)');
+  const d = r.evs.find((e) => e.type === 'deflect');
+  check('  and is flagged as a blast parry', d && d.blast === true);
+}
+{
+  const r = bomberDetonates('brute', 0.1);
+  check('brute host parries a detonation: no damage, still pushed', r.p.hp === r.p.maxHp && r.p.x < 640 - 15, 'hp=' + r.p.hp + ' x=' + r.p.x.toFixed(0));
+}
+{
+  // melee parries still make the attacker reel
+  const s = setup('spirit');
+  const br = enemy(s, 'brute', 70, 0);
+  G.beginAttack(s, br, Math.PI);
+  let pressed = false, stun = 0;
+  const evs = run(s, () => {
+    if (!pressed && br.state === 'windup' && remaining(br) <= 0.1) { pressed = true; return { parry: true }; }
+    if (br.stunT > stun) stun = br.stunT;
+  }, () => pressed && s.t > 2, 900);
+  check('melee parry: the brute reels and takes the parry damage', has(evs, 'deflect') && stun > 0 && br.hp === br.maxHp - 1 && !s.outcome, 'stun=' + stun.toFixed(2) + ' hp=' + br.hp + '/' + br.maxHp);
+}
+
 // ---------------------------------------------------------------- a bomber's death blast (killed by something else)
 {
   const s = setup('spirit');
   const b = enemy(s, 'bomber', 50, 0);
   let killed = false;
   const evs = run(s, (s, i) => {
-    if (i === 0) return { parry: true };
-    if (!killed && i >= 6) { killed = true; G.kill(s, b, null, 'test'); }
+    if (i === 8) return { parry: true }; // once time is flowing (the gate refuses a frozen-world parry)
+    if (!killed && i >= 12) { killed = true; G.kill(s, b, null, 'test'); }
   }, () => killed && s.t > 0.5, 300);
   check('spirit parrying as a nearby bomber is killed: its death blast is parried', !s.outcome && has(evs, 'deflect'), 'outcome=' + s.outcome);
 }

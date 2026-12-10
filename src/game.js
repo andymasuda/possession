@@ -115,7 +115,7 @@
 
     // Parry (spirit or host)
     if (t.isPlayer && t.parryT > 0 && srcTeam === 'enemy' && canParry(s, t)) {
-      deflect(s, t, src, dirx, diry);
+      deflect(s, t, src, dirx, diry, opts.cause === 'a blast' ? knock : 0);
       return false;
     }
     if (t.isPlayer && t.body === 'spirit') {
@@ -365,8 +365,9 @@
   // ------------------------------------------------------------------ spirit parry
   function canParry(s, p) { return !s.bal.parryCharges || p.parryLeft > 0; }
 
-  // A parried hit: the spirit is untouched, the attacker reels (stunned, knocked away, turned on its own)
-  function deflect(s, p, src, dirx, diry) {
+  // A parried hit: the spirit is untouched, the attacker reels (stunned, knocked away, turned on its own).
+  // blastKnock > 0: an explosion. No damage gets through, but its push still does, and nothing reels.
+  function deflect(s, p, src, dirx, diry, blastKnock) {
     const b = s.bal;
     const lead = b.parryWindow - p.parryT; // world seconds from click to impact
     p.parryHit = true; p.parryT = 0; // a caught blow ends the parry: move freely again
@@ -381,7 +382,8 @@
     s.hitStop = Math.max(s.hitStop, b.parryHitStop);
     s.slowmoT = Math.max(s.slowmoT, b.parrySlowmo);
     if (s.run && s.run.parry) { const P = s.run.parry; P.ok++; P.lead += lead; }
-    ev(s, 'deflect', { x: p.x - dirx * p.r, y: p.y - diry * p.r, ang: Math.atan2(-diry, -dirx), id: p.id, n: s.parryChain, lead, host });
+    ev(s, 'deflect', { x: p.x - dirx * p.r, y: p.y - diry * p.r, ang: Math.atan2(-diry, -dirx), id: p.id, n: s.parryChain, lead, host, blast: blastKnock > 0 });
+    if (blastKnock > 0) { p.kx += dirx * blastKnock * 0.8; p.ky += diry * blastKnock * 0.8; p.knockT = 0.2; return; }
     if (!src || !src.alive || src.isPlayer || !B[src.body]) return;
     const a = Math.atan2(src.y - p.y, src.x - p.x);
     const stun = b.parryStagger;
@@ -1055,7 +1057,11 @@
     // A host must be between swings to parry.
     const wantParry = input.parry || (p.body === 'spirit' && input.attack);
     const free = p.body === 'spirit' || (s.bal.parryHost && p.state === 'move');
-    if (wantParry && free && !locked && !(s.parryCd > 0) && !parrying && canParry(s, p)) {
+    if (wantParry && free && !locked && !(s.parryCd > 0) && !parrying && canParry(s, p) && s.timeScale < s.bal.parryMinTime) {
+      // too still: time is (nearly) frozen. Refused, with a tell, and no cost
+      if (input.parry) s.consumed.parry = true; else s.consumed.attack = true;
+      ev(s, 'parryfail', { x: p.x, y: p.y, id: p.id });
+    } else if (wantParry && free && !locked && !(s.parryCd > 0) && !parrying && canParry(s, p)) {
       if (input.parry) s.consumed.parry = true; else s.consumed.attack = true;
       p.parryT = s.bal.parryWindow; p.parryHit = false;
       s.parryCd = s.bal.parryCooldown;
