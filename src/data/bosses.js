@@ -9,7 +9,7 @@
   // codex lines
   const DESCS = {
     1: 'Rats pour from her: husks for you. She blasts close and rings you from afar; wounded, she lurches.',
-    2: 'The Waking moves when you move. The Still moves when you stand still, and tears you from your body.',
+    2: 'Keep moving and the Still is stone, but the Waking hunts you. Stop, and the Still is behind you.',
     3: 'A colossus wearing every body you wore. Parry four of its blows to break its guard.',
   };
 
