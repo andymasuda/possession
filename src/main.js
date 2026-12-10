@@ -36,6 +36,13 @@
     }
   });
   window.addEventListener('keyup', (ev) => { input.keys[ev.code] = false; });
+  // Tab on any non-combat screen (drafts, doors, shrine, pact, ossuary) shows your build. Capture phase:
+  // while it is open, keys never reach the screen underneath.
+  window.addEventListener('keydown', (ev) => {
+    if (App.state !== 'menu' || !App.run) { if (UI.peekOpen()) UI.closePeek(); return; }
+    if (ev.key === 'Tab') { ev.preventDefault(); ev.stopImmediatePropagation(); UI.peek(App); return; }
+    if (UI.peekOpen()) { ev.preventDefault(); ev.stopImmediatePropagation(); if (ev.key === 'Escape') UI.closePeek(); }
+  }, true);
   window.addEventListener('mousemove', (ev) => { input.mx = ev.clientX; input.my = ev.clientY; input.lastMouse = performance.now(); input.kbAim = false; });
   window.addEventListener('mousedown', (ev) => {
     if (App.state !== 'play') return;
@@ -387,6 +394,7 @@
       // backdrop dimming for menus (dithered dissolve toward the background)
       const dimT = PZ.UI.deep ? 0.86 : this.state === 'play' ? 0 : this.state === 'title' ? 0.3 : this.state === 'pause' ? 0.5 : 0.62;
       r.dim = (r.dim || 0) + (dimT - (r.dim || 0)) * (1 - Math.exp(-dt * 8));
+      UI.peekHint(this, this.state === 'menu' && !!this.run && !this.transitioning);
       if (this.run && this.run.pendingResonance && this.state === 'play' && this.s && this.s.realT > 1.8 && !this.transitioning) {
         const t = this.run.pendingResonance; this.run.pendingResonance = null;
         const R = PZ.RESONANCE[t];

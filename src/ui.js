@@ -74,8 +74,40 @@
   // ------------------------------------------------------------------ helpers
   const screen = () => $('screen');
   // 'deep' screens are text-heavy: the backdrop dims further so text never sits on bright pillar outlines
-  function setScreen(html) { screen().innerHTML = html; PZ.UI.deep = html.indexOf('scr deep') >= 0; }
-  function clear() { screen().innerHTML = ''; PZ.UI.deep = false; }
+  function setScreen(html) { closePeek(); screen().innerHTML = html; PZ.UI.deep = html.indexOf('scr deep') >= 0; }
+  function clear() { closePeek(); screen().innerHTML = ''; PZ.UI.deep = false; }
+
+  // ------------------------------------------------------------------ build peek (Tab on non-combat screens)
+  let peekOpen = false;
+  function closePeek() { if (!peekOpen) return; peekOpen = false; $('peek').classList.add('hidden'); $('peek').innerHTML = ''; }
+  function peek(app, on) {
+    const want = on === undefined ? !peekOpen : on;
+    if (!want || !app.run) { closePeek(); return; }
+    const run = app.run, c = run.carry, el = $('peek');
+    const host = c && c.body && c.body !== 'spirit'
+      ? `${glyphHTML(c.body)}<b>${esc(B[c.body].name)}</b> ${c.hp} / ${c.maxHp} HP${c.elite ? ' · ' + esc(PZ.ELITES[c.elite].name) : ''}`
+      : `${glyphHTML('spirit')}<b>Spirit</b> no host`;
+    const facts = [`◆ ${run.essence}`, `floor ${run.floor}`];
+    if (run.tier) facts.push('grave ' + run.tier);
+    if (run.nature !== 'drifter') facts.push(esc(PZ.NATURE_BY_ID[run.nature].name.toLowerCase()));
+    el.innerHTML = `<div class="scr deep peek-panel"><h2>Your build</h2>
+      <div class="peek-host">${host}</div>
+      <div class="sub dim">${facts.join(' · ')}</div>
+      ${buildHTML(run, false) || '<div class="sub dim">no gifts yet</div>'}
+      ${parryLine(run)}
+      <div class="sub dim">[Tab] or [Esc] to close</div></div>`;
+    el.classList.remove('hidden');
+    el.onclick = (ev) => { if (!ev.target.closest('.peek-panel')) closePeek(); }; // click outside the panel to close
+    peekOpen = true;
+  }
+  let hintOn = false;
+  function peekHint(app, on) {
+    if (on === hintOn) return;
+    hintOn = on;
+    const h = $('peek-hint');
+    h.classList.toggle('hidden', !on);
+    h.onclick = on ? () => peek(app, true) : null;
+  }
   const ROMAN = ['', 'I', 'II', 'III'];
   const ROOM = {
     combat: { g: '✕', name: 'Combat', desc: 'A fight. Then a perk.' },
@@ -726,5 +758,6 @@
   PZ.UI = {
     load, save, clear, keys, showHUD, resetHUD, updateHUD, bumpEssence, essenceTarget, banner, letterbox,
     title, prepare, draft, doors, shrine, pact, ossuary, summary, settings, codex, pause, bodyIcon, glyphHTML, ROOM,
+    peek, closePeek, peekHint, peekOpen: () => peekOpen,
   };
 })();

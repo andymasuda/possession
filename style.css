@@ -248,6 +248,13 @@ body { cursor: crosshair; }
 .cx { border: 1px solid var(--fg); padding: 10px; display: flex; flex-direction: column; gap: 6px; font-size: 10px; letter-spacing: .1em; min-height: 110px; }
 .cx b { font-size: 11px; letter-spacing: .2em; text-transform: uppercase; }
 .cx.unk { border-style: dotted; justify-content: center; align-items: center; font-size: 18px; }
+#peek { position: fixed; inset: 0; z-index: 20; display: flex; align-items: center; justify-content: center; background: var(--bg); cursor: pointer; }
+#peek .peek-panel { cursor: default; }
+.peek-host { display: flex; align-items: center; gap: 10px; background: var(--bg); padding: 6px 14px; font-size: 13px; letter-spacing: .12em; border: 1px solid var(--fg); }
+.peek-host .glyph { width: 30px; height: 30px; }
+.peek-host b { letter-spacing: .25em; text-transform: uppercase; }
+#peek-hint { position: fixed; right: 18px; bottom: 14px; z-index: 11; background: var(--bg); color: var(--fg); border: 1px dashed var(--fg); font-family: var(--mono); font-size: 11px; letter-spacing: .2em; text-transform: uppercase; padding: 5px 10px; cursor: pointer; }
+#peek-hint:hover, #peek-hint:focus-visible { background: var(--fg); color: var(--bg); outline: none; }
 .tabs { display: flex; gap: 0; border: 1px solid var(--fg); background: var(--bg); }
 .tab { background: var(--bg); color: var(--fg); border: none; border-right: 1px solid var(--fg); font-family: var(--mono); font-size: 11px; letter-spacing: .25em; text-transform: uppercase; padding: 8px 16px; cursor: pointer; }
 .tab:last-child { border-right: none; }
