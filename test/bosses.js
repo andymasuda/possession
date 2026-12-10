@@ -1,0 +1,94 @@
+// Scripted scenarios: the Ossuary Mother, boss phase turns, and your allies' perks. Usage: node test/bosses.js
+const { PZ, G, setup, enemy, run, has, check, grant, summary } = require('./harness');
+const V = PZ.V;
+
+function bossFloor(floor) {
+  const r = PZ.Run.newRun('boss-scn', 0);
+  r.floor = floor;
+  r.carry = { body: 'brute', hp: 30, maxHp: 30, elite: null, rot: 0 };
+  const s = PZ.Run.beginFloor(r);
+  s.arena.obstacles = s.arena.obstacles.filter((o) => o.border);
+  s.arena.bells.length = 0;
+  s.startPhase = false;
+  return s;
+}
+const strikes = (evs, id) => evs.filter((e) => e.type === 'strike' && e.id === id).map((e) => e.kind);
+// hold the player at a distance from the boss (and out of harm) and record its first strike
+function firstStrike(s, m, dist) {
+  const evs = [];
+  run(s, () => { s.player.invuln = 1; s.player.x = m.x; s.player.y = Math.min(s.arena.H - 30, m.y + dist); return { wait: true }; }, () => strikes(evs, m.id).length >= 1 || s.t > 8, 3000, evs);
+  return strikes(evs, m.id)[0];
+}
+
+// ---------------------------------------------------------------- the Ossuary Mother
+{
+  const s = bossFloor(4); const m = s.bossUnits[0];
+  check('Mother, full health, close: her blast', firstStrike(s, m, 120) === 'blast');
+}
+{
+  const s = bossFloor(4); const m = s.bossUnits[0];
+  check('Mother, full health, farther: her ring (no longer waits for half)', firstStrike(s, m, 230) === 'ring');
+}
+{
+  const s = bossFloor(4); const m = s.bossUnits[0];
+  const k = firstStrike(s, m, 420);
+  check('Mother, full health, far off: she walks in, no lurch yet', k !== 'dash', 'first strike=' + k);
+}
+{
+  const s = bossFloor(4); const m = s.bossUnits[0];
+  m.hp = Math.floor(m.maxHp / 2);
+  const evs = [];
+  run(s, () => ({ wait: true }), () => s.t > 0.05, 100, evs);
+  const ph = evs.find((e) => e.type === 'bossphase');
+  check('at half health she screams: a phase turn', ph && ph.title === 'SHE SCREAMS' && m.angry === true, ph && ph.title);
+  check('  she rears (paused) and you are spared for the beat', m.stunT > 0 && s.player.invuln > 1);
+  run(s, () => ({ wait: true }), () => !(m.stunT > 0), 3000);
+  check('  then, far off, she lurches at you', firstStrike(s, m, 420) === 'dash');
+}
+// ---------------------------------------------------------------- phase turns for the other bosses
+{
+  const s = bossFloor(8); const [wk, st] = s.bossUnits;
+  wk.hp = Math.floor(wk.maxHp * 0.55);
+  const evs = [];
+  run(s, () => ({ wait: true }), () => s.t > 0.05, 100, evs);
+  check('the Waking, wounded: a phase turn (THE WAKING HUNGERS)', evs.some((e) => e.type === 'bossphase' && e.title === 'THE WAKING HUNGERS') && wk.angry);
+  st.hp = Math.floor(st.maxHp / 2);
+  const evs2 = [];
+  run(s, () => ({ wait: true }), () => s.t > 0.2, 100, evs2);
+  check('the Still, wounded: a phase turn (THE STILL STIRS)', evs2.some((e) => e.type === 'bossphase' && e.title === 'THE STILL STIRS') && st.angry);
+  const evs3 = [];
+  G.kill(s, wk, s.player);
+  run(s, () => ({ wait: true }), () => true, 1, evs3);
+  check('one twin falls: the other rages (a phase turn)', evs3.some((e) => e.type === 'bossphase' && e.title === 'THE STILL RAGES') && st.enraged);
+}
+{
+  const s = bossFloor(12); const h = s.bossUnits[0];
+  h.hp = Math.floor(h.maxHp * 0.6);
+  const evs = [];
+  run(s, () => ({ wait: true }), () => s.t > 0.05, 100, evs);
+  check('the Hollow\'s phases are phase turns too', evs.some((e) => e.type === 'bossphase' && e.phase === 2) && h.angry && h.stunT > 0);
+}
+// ---------------------------------------------------------------- your allies carry the perks that fit them
+{
+  const s = setup('caller');
+  grant(s, 'heart', 'quick', 'executioner', 'reach');
+  const rat = G.summonRat(s, 700, 400, 'ally', s.player);
+  check('a summoned rat gains your max HP (Ossuary Heart: 2 HP)', rat.maxHp === 2 && rat.hp === 2, rat.hp + '/' + rat.maxHp);
+  check('  attacks faster with Quickening and reaches further with Long Reach', rat.atk.cd < PZ.BODIES.rat.attack.cd && rat.atk.R > PZ.BODIES.rat.attack.R, 'cd ' + rat.atk.cd.toFixed(2) + ' R ' + rat.atk.R.toFixed(0));
+  const foe = enemy(s, 'brute', 120, 0);
+  foe.hp = 2; // below half
+  const hp0 = foe.hp;
+  G.damage(s, foe, 1, rat, 1, 0, 0, { atk: true });
+  check('  and Executioner adds to its bites on the wounded', hp0 - foe.hp === 2 || !foe.alive, 'took ' + (hp0 - foe.hp));
+}
+{
+  const s = setup('caller');
+  grant(s, 'ossify', 'grudge');
+  const rat = G.summonRat(s, 700, 400, 'ally', s.player);
+  const foe = enemy(s, 'brute', 120, 0);
+  const hp0 = foe.hp;
+  G.damage(s, foe, 1, rat, 1, 0, 0, { atk: true });
+  check('host-only perks (Ossify, Grudge) do not apply to allies', hp0 - foe.hp === 1, 'took ' + (hp0 - foe.hp));
+}
+
+summary('boss and ally scenarios');

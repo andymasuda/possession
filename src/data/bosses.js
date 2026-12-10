@@ -8,9 +8,9 @@
   const SUBTITLES = { 1: 'she births the dead', 2: 'one moves when you move', 3: 'it wears them all' };
   // codex lines
   const DESCS = {
-    1: 'Rats pour from her, and their husks are yours to take. Past half, her blast becomes a ring you must stand inside.',
-    2: 'Twins in opposite time. The Waking moves with the world: it sweeps, charges and reaps. The Still moves only while you stand still; stop too often and it is behind you, and its hands tear you from your body. They trade places without warning. Kill one and the other is enraged.',
-    3: 'A colossus stitched from every body you wore. Parry four of its blows to break its guard. As it sheds what it wore, it grows desperate.',
+    1: 'Rats pour from her: husks for you. She blasts close and rings you from afar; wounded, she lurches.',
+    2: 'The Waking moves when you move. The Still moves when you stand still, and tears you from your body.',
+    3: 'A colossus wearing every body you wore. Parry four of its blows to break its guard.',
   };
 
   function setup(s, rng) {
@@ -22,7 +22,7 @@
     const extra = s.bal.bossExtraPattern;
     if (s.act === 1) {
       const m = G.makeEntity(s, 'mother', W / 2, H / 2 - 150, 'enemy', { facing: Math.PI / 2 });
-      m.keyholder = true; m.bossUnit = true;
+      m.keyholder = true; m.bossUnit = true; m.scripted = true;
       m.maxHp = m.hp = 56;
       m.summonT = 2.5;
       m.phase = 1;
@@ -45,6 +45,34 @@
     } else {
       hollowSetup(s);
     }
+  }
+
+  // A boss enters a new phase: everything pauses for a beat while it rears and roars (you are spared for
+  // that beat), then the phase begins. It stays visibly angry from then on.
+  function phaseTurn(s, e, phase, title, sub) {
+    for (const u of s.bossUnits) if (u.alive) {
+      u.stunT = Math.max(u.stunT || 0, 1.1);
+      if (u.state !== 'move') { u.state = 'move'; u.st = 0; }
+      u.cd = Math.max(u.cd, 0.6);
+      if (u.still) { u.grabT = 0; u.blink = null; }
+    }
+    if (s.player.alive) s.player.invuln = Math.max(s.player.invuln, 1.4);
+    s.hitStop = Math.max(s.hitStop, 0.2);
+    s.slowmoT = Math.max(s.slowmoT, 0.9);
+    e.angry = true;
+    PZ.Game.ev(s, 'bossphase', { x: e.x, y: e.y, r: e.r, id: e.id, phase, title, sub });
+  }
+  // begin a scripted boss attack (an exposed soul makes it strike faster, as every enemy does)
+  function bossBegin(s, e, atk, pattern) {
+    const p = s.player;
+    e.atk = atk; e.pattern = pattern;
+    const frenzy = p.body === 'spirit' ? (s.mods.calmDead ? s.bal.frenzyMul + (1 - s.bal.frenzyMul) / 3 : s.bal.frenzyMul) : 1;
+    PZ.Game.beginAttack(s, e, Math.atan2(p.y - e.y, p.x - e.x), frenzy);
+  }
+
+  // the Mother's lurch, unlocked when she screams: she throws her whole bulk along a line
+  function lurchAtk(s) {
+    return { kind: 'dash', dist: 300, width: 30, windup: 1.05 * s.bal.windupMulByAct[1], strike: 0.38, recover: 0.7, cd: 1.6, dmg: 2, knock: 380, pierce: true };
   }
 
   function ringAtk(s) {
@@ -118,6 +146,7 @@
     if (s.act !== 2 || !s.bossUnits) return;
     const st = s.bossUnits[1], p = s.player;
     if (!st || !st.alive || !p.alive || s.outcome) return;
+    if (st.stunT > 0) { st.stunT -= dt; st.frozen = true; return; } // rearing in a phase turn
     // possession and ejection slow-motion are not you standing still; and it turns to stone the instant
     // you move (keyed to the time you ask for, not the time still ramping up)
     const k = s.possessT > 0 || s.slowmoT > 0 || s.tsTarget > 0.2 ? 0 : Math.max(0, 1 - s.timeScale);
@@ -261,7 +290,7 @@
     s.hitStop = Math.max(s.hitStop, 0.3);
     // bodies tear away: fewer hang from it each phase
     h.worn = h.worn.slice(0, ph === 2 ? Math.ceil(h.worn.length / 2) : 0);
-    G.ev(s, 'bossphase', { x: h.x, y: h.y, phase: ph, title: FINAL_LINES[ph][0], sub: FINAL_LINES[ph][1] });
+    phaseTurn(s, h, ph, FINAL_LINES[ph][0], FINAL_LINES[ph][1]);
     hollowShed(s, h, 2);
   }
 
@@ -313,7 +342,7 @@
         u.enraged = true;
         u.speed *= 1.3;
         PZ.Game.computeAtk(s, u);
-        PZ.Game.ev(s, 'enrage', { x: u.x, y: u.y, id: u.id });
+        phaseTurn(s, u, 3, u.body === 'waking' ? 'THE WAKING RAGES' : 'THE STILL RAGES', 'it is alone now, and faster');
       }
       // both twins down: the squires scatter (no essence for stragglers)
       if (allDead(s)) for (const o of s.entities) if (o.alive && o.squire && o.team === 'enemy') { o.summoned = true; PZ.Game.kill(s, o, null); }
@@ -336,15 +365,19 @@
     if (s.act === 1) {
       const m = s.bossUnits[0];
       if (!m.alive) return;
-      if (!m.blastAtk) { m.blastAtk = m.atk; m.ringAtk = ringAtk(s); }
+      if (!m.blastAtk) { m.blastAtk = m.atk; m.ringAtk = ringAtk(s); m.lurchAtk = lurchAtk(s); }
       if (m.phase === 1 && m.hp <= m.maxHp / 2) {
         m.phase = 2;
-        G.ev(s, 'phase', { x: m.x, y: m.y, id: m.id });
+        phaseTurn(s, m, 2, 'SHE SCREAMS', 'and now she lurches at you');
       }
-      if (m.phase === 2 && m.state === 'move') {
-        const p = s.player;
+      // her blast close in, her ring from afar; once she screams, she lurches across the floor too
+      const p = s.player;
+      if (m.state === 'move' && m.cd <= 0 && !(m.stunT > 0) && p.alive) {
         const d = V.dist(p.x, p.y, m.x, m.y);
-        m.atk = d < 165 ? m.blastAtk : m.ringAtk;
+        if (d < 165) bossBegin(s, m, m.blastAtk, 'blast');
+        else if (m.phase === 2 && (m.lurchNext = !m.lurchNext)) bossBegin(s, m, m.lurchAtk, 'lurch');
+        else if (d < 300) bossBegin(s, m, m.ringAtk, 'ring');
+        else if (m.phase === 2) bossBegin(s, m, m.lurchAtk, 'lurch');
       }
       m.summonT -= wdt;
       if (m.summonT <= 0 && m.state === 'move') {
@@ -355,6 +388,10 @@
         }
       }
     } else if (s.act === 2) {
+      // wounded twins turn a phase: the Waking throws its blades, the Still notices sooner
+      const [wk, st] = s.bossUnits;
+      if (wk.alive && !wk.woundTurn && wk.hp <= wk.maxHp * 0.6) { wk.woundTurn = true; phaseTurn(s, wk, 2, 'THE WAKING HUNGERS', 'it throws its blades now'); }
+      if (st.alive && !st.woundTurn && st.hp <= st.maxHp / 2) { st.woundTurn = true; phaseTurn(s, st, 2, 'THE STILL STIRS', 'it notices you sooner'); }
       wakingUpdate(s);
       exchangeUpdate(s, wdt);
       // squires: fodder, and bodies for you

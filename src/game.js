@@ -48,7 +48,12 @@
       if (o.kind === 'dash' && m.skewer) { o.pierce = true; o.dist *= 1.3; o.strike *= 1.15; }
       if (o.kind === 'detonate' && m.payload) o.R *= 1.3;
     } else if (e.team === 'ally') {
+      // your allies: quick to strike, and they carry your attack-shape perks
+      const m = s.mods;
       o.windup = a.windup * 0.7;
+      o.cd = a.cd * m.cdMul;
+      if (o.R) o.R *= m.rangeMul;
+      if (o.kind === 'arc' && m.cleave) o.half = Math.min(Math.PI * 0.95, o.half * 1.4);
     } else {
       o.windup = a.windup * s.bal.windupMulByAct[s.act];
       if (e.enraged) { o.windup *= 0.7; o.cd *= 0.7; }
@@ -108,9 +113,14 @@
       if (m.executioner && t.hp * 2 < t.maxHp) amount += 1;
       if (m.mercies && B[src.body] && B[src.body].hp <= 2) amount += 1;
       if (t.painMark) { amount += 2; t.painMark = false; }
+    } else if (opts.atk && src && src.team === 'ally' && t.team === 'enemy') {
+      // your summoned allies carry the attack perks that make sense for them (not the host-only ones)
+      if (m.executioner && t.hp * 2 < t.maxHp) amount += 1;
+      if (m.mercies && B[src.body] && B[src.body].hp <= 2) amount += 1;
+      if (t.painMark) { amount += 2; t.painMark = false; }
     }
 
-    if (t.vulnT > 0 && srcTeam === 'player') amount *= 2; // a broken guard
+    if (t.vulnT > 0 && (srcTeam === 'player' || srcTeam === 'ally')) amount *= 2; // a broken guard
     // Parry (spirit or host)
     if (t.isPlayer && t.parryT > 0 && srcTeam === 'enemy' && canParry(s, t)) {
       deflect(s, t, src, dirx, diry, opts.cause === 'a blast' ? knock : 0);
@@ -151,13 +161,14 @@
     t.flash = 1;
     t.lastHitBy = src;
     const byP = !!(src && src.isPlayer);
+    const byAlly = !!(src && src.team === 'ally');
     if (knock) {
-      const kmul = (t.isPlayer ? 0.8 : 1) * (byP && m.juggernaut ? 1.5 : 1);
+      const kmul = (t.isPlayer ? 0.8 : 1) * ((byP || byAlly) && m.juggernaut ? 1.5 : 1);
       t.kx += dirx * knock * kmul; t.ky += diry * knock * kmul; t.knockT = 0.2;
-      t.slamSrc = src && ((src.atk && src.atk.slam) || (byP && m.juggernaut)) ? src : null;
+      t.slamSrc = src && ((src.atk && src.atk.slam) || ((byP || byAlly) && m.juggernaut)) ? src : null;
     }
     if (t.isPlayer && t.body !== 'spirit' && m.retaliate) t.retaliateReady = true;
-    if (byP && opts.atk && m.provoke && t.team === 'enemy' && !t.def.boss && t.hp > 0) t.provokeT = 3;
+    if ((byP || byAlly) && opts.atk && m.provoke && t.team === 'enemy' && !t.def.boss && t.hp > 0) t.provokeT = 3;
     // Interrupt wind-ups on hit (not bosses)
     if (!t.def.boss && t.state === 'windup' && t.team === 'enemy') { t.state = 'recover'; t.st = 0; }
     t.asleep = false;
@@ -625,7 +636,7 @@
     PZ.Physics.move(s, r, 0, 0);
     r.summoned = true;
     r.cd = 0.4;
-    if (team === 'ally') { r.maxHp = 1; r.hp = 1; }
+    if (team === 'ally') { r.maxHp = r.hp = Math.max(1, 1 + s.mods.maxHpAdd); r.speed *= s.mods.hostSpeedMul; } // your max-HP and speed perks
     computeAtk(s, r);
     ev(s, 'summon', { x: r.x, y: r.y, id: r.id, ally: team === 'ally' });
     return r;
@@ -1015,7 +1026,7 @@
       if (e.wallImpact > 140 && e.slamSrc && e.alive) {
         const src = e.slamSrc; e.slamSrc = null;
         ev(s, 'slam', { x: e.x, y: e.y, id: e.id, nx: e.colNx || 0, ny: e.colNy || 0, r: e.r });
-        damage(s, e, 1 + (src.isPlayer && s.mods.juggernaut ? 1 : 0), src, e.colNx || 0, e.colNy || 0, 0);
+        damage(s, e, 1 + ((src.isPlayer || src.team === 'ally') && s.mods.juggernaut ? 1 : 0), src, e.colNx || 0, e.colNy || 0, 0);
       }
     }
   }

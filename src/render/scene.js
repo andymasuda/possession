@@ -597,17 +597,8 @@
           case 'chain':
             for (let i = 0; i < 14; i++) { const t = i / 14; fx.particle(ev.x0 + (ev.x1 - ev.x0) * t, ev.y0 + (ev.y1 - ev.y0) * t, 0, 0, 0.3, 4, 1, 2, false); }
             break;
-          case 'enrage':
-            fx.ring(ev.x, ev.y, 20, 140, 0.6, 4, 1);
-            fx.invert(ev.x, ev.y, 60, 0.3, 1);
-            if (this.onBanner) this.onBanner('ENRAGED', 'the surviving lance quickens');
-            break;
-          case 'phase':
-            fx.wave(ev.x, ev.y, 1000, 14, 0.8);
-            fx.ring(ev.x, ev.y, 40, 300, 0.8, 4, 1);
-            cam.addTrauma(0.6);
-            if (this.onBanner) this.onBanner('SHE SCREAMS', 'the ossuary shakes');
-            break;
+
+
           case 'hollowdeath':
             fx.invert(ev.x, ev.y, 3000, 1.4, 0);
             fx.wave(ev.x, ev.y, 1600, 28, 1.6);
@@ -617,15 +608,20 @@
             cam.addTrauma(1); cam.punch(0.1);
             if (this.onBanner) this.onBanner('THE HOLLOW FALLS', 'nothing wears you now');
             break;
-          case 'bossphase':
+          case 'bossphase': {
+            // a new phase: the boss rears and roars (rings pulse out of it, roar lines, letterbox, banner)
             fx.invert(ev.x, ev.y, 2400, 0.9, 0);
             fx.wave(ev.x, ev.y, 1600, 20, 1.1);
-            fx.ring(ev.x, ev.y, 60, 460, 1.0, 4, 1);
             fx.burst(ev.x, ev.y, 40, 700, 1.0, 3, 1, { kind: 1, drag: 1.5 });
             A.phaseTurn(ev.phase);
-            cam.addTrauma(0.9); cam.punch(0.07);
+            cam.addTrauma(0.9); cam.punch(0.09);
+            const an = this.anims.get(ev.id);
+            if (an) { an.pop.kick(-6); an.stretch.kick(4); }
+            this.phaseFx = { id: ev.id, x: ev.x, y: ev.y, r: ev.r || 40, t: 0, rings: 0 };
+            if (this.onPhase) this.onPhase();
             if (this.onBanner) this.onBanner(ev.title, ev.sub);
             break;
+          }
           case 'creep':
             A.creep();
             break;
@@ -793,6 +789,25 @@
         ctx.fillStyle = gr;
         ctx.fillRect(px - 3000, py - 3000, 6000, 6000);
       } else this.darkT = 0;
+      // ---- a boss's phase turn: rings pulse out of it, and roar lines burst around it
+      if (this.phaseFx && s) {
+        const F = this.phaseFx;
+        F.t += dtReal;
+        const e = s.entities.find((o) => o.id === F.id);
+        if (e) { F.x = e.x; F.y = e.y; }
+        while (F.rings < 3 && F.t >= F.rings * 0.22) { this.fx.ring(F.x, F.y, F.r, F.r + 320, 0.7, 4, 1); F.rings++; }
+        if (F.t < 1.1) {
+          const k = F.t / 1.1;
+          ctx.strokeStyle = G(1 - k * 0.6); ctx.lineWidth = (4 - 2.5 * k) * U; ctx.lineCap = 'round';
+          ctx.beginPath();
+          for (let i = 0; i < 16; i++) {
+            const a = (i / 16) * TAU + Math.sin(i * 7.1) * 0.15;
+            const r0 = F.r + 14 + k * 90, r1 = r0 + 24 + 50 * Math.abs(Math.sin(i * 3.3 + F.t * 9));
+            ctx.moveTo(F.x + Math.cos(a) * r0, F.y + Math.sin(a) * r0); ctx.lineTo(F.x + Math.cos(a) * r1, F.y + Math.sin(a) * r1);
+          }
+          ctx.stroke();
+        } else if (F.t > 1.5) this.phaseFx = null;
+      }
       // ---- overlays
       this.drawOverlays(ctx, s, alpha, U);
       // the Hollow's heartbeat quickens with each phase
@@ -1386,6 +1401,21 @@
           const o = s.bossUnits[1], ox = V.lerp(o.px, o.x, alpha), oy = V.lerp(o.py, o.y, alpha);
           ctx.strokeStyle = G(Math.floor(t * 14) % 2 ? 1 : 0.4); ctx.lineWidth = 2 * U; ctx.setLineDash([6 * U, 6 * U]);
           ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(ox, oy); ctx.stroke(); ctx.setLineDash([]);
+        }
+        // anger, from a boss's phase turn onward: a jagged outline that trembles, and wisps of steam
+        if (e.angry && e.def.boss) {
+          ctx.strokeStyle = G(0.9); ctx.lineWidth = 2 * U;
+          ctx.beginPath();
+          const n = 22;
+          for (let i = 0; i <= n; i++) {
+            const a = (i / n) * TAU, jag = i % 2 ? 8 : 16;
+            const rr = e.r + 6 + jag + Math.sin(t * 31 + i * 2.7) * 3;
+            const px = x + Math.cos(a) * rr, py = y + Math.sin(a) * rr;
+            if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+          }
+          ctx.stroke();
+          this.steamT = (this.steamT || 0) - 1 / 60;
+          if (this.steamT <= 0) { this.steamT = 0.12; this.fx.burst(x + (Math.random() - 0.5) * e.r, y - e.r * 0.8, 2, 40, 0.8, 2, 0.6, { grav: -90 }); }
         }
         // a broken guard: a flickering ring while it takes double damage
         if (e.vulnT > 0 && Math.floor(t * 12) % 2) {

@@ -98,6 +98,8 @@
       this.renderer = new PZ.Renderer(document.getElementById('view'), this.store.settings);
       this.renderer.onBanner = (t, sub) => UI.banner(t, sub);
       this.renderer.onEssence = () => UI.bumpEssence();
+      // a boss phase turn: letterbox for the beat it rears
+      this.renderer.onPhase = () => { UI.letterbox(true); clearTimeout(this.phaseLb); this.phaseLb = setTimeout(() => UI.letterbox(false), 1500); };
       window.addEventListener('resize', () => { this.renderer.resize(); this.renderer.essenceTarget = UI.essenceTarget(); });
       document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'play') this.pause(); });
       this.applySettings();
