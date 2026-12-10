@@ -64,6 +64,7 @@
     // enemies
     budgetBase: 5,
     budgetPerFloor: 2.5,
+    budgetActAdd: [0, 0, 0, 0], // extra enemy budget by act (more enemies mostly meant more essence, not more danger)
     eliteBudgetMul: 1.35,
     ossuaryBudgetMul: 0.6,
     windupMulByAct: [0, 1.0, 0.75, 0.62],

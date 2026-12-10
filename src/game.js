@@ -831,7 +831,7 @@
 
   function populate(s, rng, type) {
     const bal = s.bal, act = s.act;
-    let budget = bal.budgetBase + bal.budgetPerFloor * s.floor;
+    let budget = bal.budgetBase + bal.budgetPerFloor * s.floor + (bal.budgetActAdd ? bal.budgetActAdd[act] : 0);
     if (type === 'elite') budget = Math.round(budget * bal.eliteBudgetMul);
     if (type === 'ossuary') budget = Math.round(budget * bal.ossuaryBudgetMul);
     const avail = PZ.ROSTER.filter((b) => B[b].act <= act);

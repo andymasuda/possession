@@ -23,7 +23,7 @@
     if (s.act === 1) {
       const m = G.makeEntity(s, 'mother', W / 2, H / 2 - 150, 'enemy', { facing: Math.PI / 2 });
       m.keyholder = true; m.bossUnit = true;
-      m.maxHp = m.hp = 34;
+      m.maxHp = m.hp = 56;
       m.summonT = 2.5;
       m.phase = 1;
       m.ringNext = false;
@@ -59,7 +59,7 @@
   }
 
   // ------------------------------------------------------------------ act 2: the Waking & the Still
-  const GRAB = { reach: 30, windup: 0.55, dmg: 2, knock: 300, creep: 150 };
+  const GRAB = { reach: 30, windup: 0.55, dmg: 2, knock: 300, creep: 170 };
 
   function wakingAtk(s, e, name) {
     const wm = s.bal.windupMulByAct[1] * (e.enraged ? 0.75 : 1);
@@ -289,7 +289,7 @@
       }
       m.summonT -= wdt;
       if (m.summonT <= 0 && m.state === 'move') {
-        m.summonT = m.phase === 2 ? 3.2 : 4.0;
+        m.summonT = m.phase === 2 ? 2.6 : 3.3;
         for (const sx of [-1, 1]) {
           const a = m.facing + sx * 1.1;
           G.summonRat(s, m.x + Math.cos(a) * 75, m.y + Math.sin(a) * 75, 'enemy', m); // husks for you, no essence (no farm)

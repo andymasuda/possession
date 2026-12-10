@@ -14,6 +14,8 @@ for (const f of FILES) vm.runInThisContext(fs.readFileSync(path.join(ROOT, f), '
 const PZ = globalThis.PZ;
 const V = PZ.V;
 const POLICY = require('./policy');
+// tuning: BAL_<key>=<json> overrides any balance number (BAL_windupMulByAct=[0,1,0.75,0.5])
+for (const k in process.env) if (k.startsWith('BAL_') && k.slice(4) in PZ.BALANCE_BASE) PZ.BALANCE_BASE[k.slice(4)] = JSON.parse(process.env[k]);
 // same overrides as the ?parry...= URL params, from the environment (parryHost=false node test/sim.js)
 for (const k in process.env) if (/^parry[A-Za-z]+$/.test(k) && k in PZ.BALANCE_BASE) { const v = process.env[k]; PZ.BALANCE_BASE[k] = v === 'true' ? true : v === 'false' ? false : parseFloat(v); }
 
@@ -338,7 +340,7 @@ let wins = 0, possessions = 0, ejections = 0, essence = 0, errCount = 0, timeout
 const errSamples = new Set();
 for (let i = 0; i < RUNS; i++) {
   let res;
-  try { res = playRun('sim-' + i, TIER); }
+  try { res = playRun('sim-' + (process.env.SEEDBASE ? process.env.SEEDBASE + '-' : '') + i, TIER); } // SEEDBASE: a different seed set
   catch (err) { errCount++; errSamples.add('CRASH ' + err.stack.split('\n').slice(0, 3).join(' | ')); continue; }
   const { run, errors, log } = res;
   for (const e of errors) { errCount++; errSamples.add(e); }
