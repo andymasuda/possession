@@ -246,15 +246,14 @@ function bomberDetonates(playerBody, at, opts) {
   check('as a bomber: after your detonation ejects you, the spirit parries the next blast', !s.outcome && has(evs, 'deflect'), 'outcome=' + s.outcome + ' armed=' + armed + ' bomberAlive=' + b.alive);
 }
 
-// ---------------------------------------------------------------- no fighting in a frozen world
+// ---------------------------------------------------------------- attacking in a frozen world
 {
-  // an archer standing still: clicks are refused while time is frozen, so no frozen-time volleys
+  // an archer standing still and clicking: the first shot fires, then the cooldown is frozen with the world
   const s = setup('archer');
   enemy(s, 'rat', 300, 0);
-  let tries = 0;
-  const evs = run(s, () => { tries++; return { wait: false, attack: true }; }, () => s.realT > 3, 400);
-  check('standing still in frozen time: attacks are refused', !evs.some((e) => e.type === 'strike' && e.player) && has(evs, 'toostill'), 'strikes=' + evs.filter((e) => e.type === 'strike' && e.player).length + ' tells=' + evs.filter((e) => e.type === 'toostill').length);
-  check('  the refusal tell is rate-limited', evs.filter((e) => e.type === 'toostill').length <= 7, 'tells=' + evs.filter((e) => e.type === 'toostill').length + ' over ' + tries + ' clicks');
+  const evs = run(s, () => ({ wait: false, attack: true }), () => s.realT > 3, 400);
+  const shots = evs.filter((e) => e.type === 'strike' && e.player).length;
+  check('standing still in frozen time: one shot, then the cooldown waits for the world', shots === 1, 'shots in 3 real s=' + shots + ' world t=' + s.t.toFixed(2));
 }
 {
   // holding Space keeps time flowing: the archer fires at its normal rhythm

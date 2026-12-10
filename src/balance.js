@@ -76,7 +76,7 @@
 
     // player attack
     playerWindupMul: 1.0,
-    attackMinTime: 0.5, // the world must be moving at least this fast (time scale) to start an attack: no frozen-time volleys
+
 
     // hit feel
     hitStop: 0.06,
