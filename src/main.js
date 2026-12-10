@@ -72,8 +72,10 @@
     if (s.consumed.attack) input.attackBuf = 0;
     if (s.consumed.alt) input.altBuf = 0;
     if (s.consumed.parry) input.parryBuf = 0;
-    input.parryBuf = Math.max(0, input.parryBuf - STEP);
     if (s.consumed.possess) input.possessBuf = 0;
+    // the sim ignores input during hit-stop: a press made in a freeze (the counter after a parry) waits it out
+    if (s.hitStop > 0) return;
+    input.parryBuf = Math.max(0, input.parryBuf - STEP);
     input.attackBuf = Math.max(0, input.attackBuf - STEP);
     input.altBuf = Math.max(0, input.altBuf - STEP);
     input.possessBuf = Math.max(0, input.possessBuf - STEP);
