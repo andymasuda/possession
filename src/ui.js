@@ -650,11 +650,12 @@
         for (const d of PZ.DEEDS) {
           const m = meta.deeds[d.id] || { best: 0, done: false };
           if (m.done) n++;
-          h += card(big(m.done ? '✦' : '◇'), d.name, esc(d.hint) + '.' + (!m.done && d.goal > 1 ? ` ${m.best}/${d.goal}` : ''), (m.done ? 'done · ' : '') + esc(PZ.Meta.rewardText(d)), 'deed' + (m.done ? ' done' : ''));
+          // the reward is part of the text (what it opens), not a line underneath
+          const text = esc(d.hint) + '.' + (!m.done && d.goal > 1 ? ` ${m.best}/${d.goal}` : '') + (d.reward ? ' · ' + esc(PZ.Meta.rewardText(d)) : '');
+          h += card(big(m.done ? '✦' : '◇'), d.name, text, '', 'deed' + (m.done ? ' done' : ''));
         }
         for (const nt of PZ.NATURES) {
-          const won = meta.natureWins[nt.id];
-          h += PZ.Meta.metaOpen(meta, nt.id) ? card(big(nt.glyph), nt.name, 'nature · ' + esc(nt.desc), won !== undefined ? 'won at grave ' + won : '', 'res') : unk;
+          h += PZ.Meta.metaOpen(meta, nt.id) ? card(big(nt.glyph), nt.name, 'nature · ' + esc(nt.desc), '', 'res') : unk;
         }
         return [h, `${n} / ${PZ.DEEDS.length} deeds`];
       },
@@ -663,12 +664,7 @@
         for (const b of PZ.ROSTER) {
           if (!cx.bodies[b]) { h += unk; continue; }
           n++;
-          const st = meta.bodyStats[b] || {};
-          const rec = [];
-          if (st.possessed) rec.push('worn ' + st.possessed + '×');
-          if (st.kills) rec.push(st.kills + ' slain in it');
-          if (st.killedBy) rec.push('ended you ' + st.killedBy + '×');
-          h += card(glyphHTML(b), B[b].name, `${B[b].hp} HP · act ${ROMAN[B[b].act]} · ${esc(B[b].desc)}`, rec.join(' · '));
+          h += card(glyphHTML(b), B[b].name, `${B[b].hp} HP · act ${ROMAN[B[b].act]} · ${esc(B[b].desc)}`, '');
         }
         return [h, `${n} / ${PZ.ROSTER.length} bodies met`];
       },
