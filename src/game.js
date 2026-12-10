@@ -1020,8 +1020,9 @@
     if (!p.alive) return;
     if (p.invuln > 0) p.invuln -= wdt;
     if (p.flash > 0) p.flash -= dt * 8;
-    if (p.cd > 0 && p.state === 'move') p.cd -= dt;
-    if (s.legionCd > 0) s.legionCd -= dt;
+    // attack cooldowns recover in world time: standing in a frozen world earns no extra strikes
+    if (p.cd > 0 && p.state === 'move') p.cd -= wdt;
+    if (s.legionCd > 0) s.legionCd -= wdt;
     if (s.swapCd > 0) s.swapCd -= wdt;
     if (s.parryCd > 0) s.parryCd -= wdt;
     if (p.parryT > 0) { p.parryT -= wdt; if (p.parryT <= 0) p.parryRec = p.parryHit ? 0 : s.bal.parryRecover; }

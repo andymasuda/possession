@@ -265,6 +265,16 @@ function bomberDetonates(playerBody, at, opts) {
   check('holding Space, the archer fires at its normal rate', shots >= 2 && shots <= 4, 'shots in 4 world-s=' + shots);
 }
 
+{
+  // shuffling at about half speed: the cooldown runs on world time, so no extra shots per world second
+  const s = setup('archer');
+  enemy(s, 'rat', 300, 0);
+  let slowT = 0, steps = 0;
+  const evs = run(s, () => { steps++; slowT += s.timeScale; return { wait: false, mx: 0, my: Math.floor(s.realT * 4) % 2 ? 0.6 : -0.6, attack: true }; }, () => s.t > 4, 6000);
+  const shots = evs.filter((e) => e.type === 'strike' && e.player).length;
+  check('walking at half speed, the archer fires no faster per world second', shots <= 3, 'shots in 4 world-s=' + shots + ' avg timeScale=' + (slowT / steps).toFixed(2));
+}
+
 // ---------------------------------------------------------------- the Quillback's fan of quills
 {
   // a Quillback looses at a host standing off-centre of the fan: only the quill that would hit is parried
