@@ -174,8 +174,10 @@
     demoInput(s, t) {
       const p = s.player;
       const tx = 640 + Math.cos(t * 0.37) * 420, ty = 400 + Math.sin(t * 0.61) * 230;
+      // arrive steering: ease off as it nears its moving target, so it glides instead of stop-starting
       const dx = tx - p.x, dy = ty - p.y, l = Math.hypot(dx, dy) || 1;
-      inp.mx = l > 30 ? dx / l : 0; inp.my = l > 30 ? dy / l : 0;
+      const k = Math.min(1, l / 160);
+      inp.mx = (dx / l) * k; inp.my = (dy / l) * k;
       inp.ax = tx; inp.ay = ty; inp.attack = false; inp.alt = false; inp.parry = false; inp.possess = false; inp.wait = true;
       return inp;
     },

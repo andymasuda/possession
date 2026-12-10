@@ -104,7 +104,8 @@
   }
 
   function ringAtk(s) {
-    return { kind: 'ring', r0: 105, r1: 280, windup: 1.25 * s.bal.windupMulByAct[1], strike: 0.12, recover: 0.6, cd: 1.6, dmg: 2, knock: 320 };
+    // longer than her close blast: escaping the band takes more travel than escaping the blast
+    return { kind: 'ring', r0: 105, r1: 280, windup: 1.45 * s.bal.windupMulByAct[1], strike: 0.12, recover: 0.6, cd: 1.6, dmg: 2, knock: 320 };
   }
 
   function hollowHost(s, body, x, y, elite) {

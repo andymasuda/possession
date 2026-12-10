@@ -84,7 +84,7 @@ body { cursor: crosshair; }
 /* ------------------------------------------------------------------ screens */
 #screen { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center; pointer-events: none; }
 #screen > * { pointer-events: auto; }
-#screen > .scr { max-height: 100vh; overflow-y: auto; padding: 18px 0; box-sizing: border-box; }
+#screen > .scr { max-height: 100vh; overflow-y: auto; overflow-x: hidden; padding: 18px 16px; box-sizing: border-box; }
 #screen:empty { display: none; }
 .scr { display: flex; flex-direction: column; align-items: center; gap: 28px; animation: rise .6s var(--out); max-width: 96vw; }
 @keyframes rise { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
