@@ -643,7 +643,7 @@
         <kbd>Mouse</kbd> aim · <kbd>Click</kbd> / <kbd>J</kbd> strike · <kbd>Right-click</kbd> / <kbd>K</kbd> parry · <kbd>Q</kbd> legion<br>
         <kbd>E</kbd> swap into a husk (cooldown) · <kbd>Space</kbd> let time pass<br>
         Parry as the blow lands: its owner reels, and a host's next strike is ready at once.<br>
-        Only while time flows (move, or hold <kbd>Space</kbd>): a frozen world can't be parried in. Blasts still push you.<br>
+        Strike and parry only while time flows (move, or hold <kbd>Space</kbd>): a frozen world can't be fought in. Blasts still push you.<br>
 
         Kill the crowned Keyholder to open the way. Husks fade — and weaken as they fade.
       </div>

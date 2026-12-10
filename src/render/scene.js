@@ -384,8 +384,8 @@
             cam.kick(Math.cos(ev.ang), Math.sin(ev.ang), 0.42);
             this.flashText = { text: ev.n > 1 ? `PARRIED ×${ev.n}` : 'PARRIED', t: 0.9 };
             break;
-          case 'parryfail':
-            // refused: the world is too still to parry in
+          case 'toostill':
+            // refused: the world is too still to strike or parry in
             A.mark();
             fx.ring(ev.x, ev.y, 18, 22, 0.25, 1, 0.6, false);
             this.flashText = { text: 'TOO STILL', t: 0.6 };

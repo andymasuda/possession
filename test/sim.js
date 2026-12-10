@@ -14,7 +14,7 @@ for (const f of FILES) vm.runInThisContext(fs.readFileSync(path.join(ROOT, f), '
 const PZ = globalThis.PZ;
 const V = PZ.V;
 // same overrides as the ?parry...= URL params, from the environment (parryHost=false node test/sim.js)
-for (const k in process.env) if (/^parry[A-Za-z]+$/.test(k) && k in PZ.BALANCE_BASE) { const v = process.env[k]; PZ.BALANCE_BASE[k] = v === 'true' ? true : v === 'false' ? false : parseFloat(v); }
+for (const k in process.env) if (/^(parry|attack)[A-Za-z]+$/.test(k) && k in PZ.BALANCE_BASE) { const v = process.env[k]; PZ.BALANCE_BASE[k] = v === 'true' ? true : v === 'false' ? false : parseFloat(v); }
 
 const RUNS = parseInt(process.argv[2] || '150', 10);
 const TIER = parseInt(process.argv[3] || '0', 10);

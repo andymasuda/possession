@@ -362,6 +362,13 @@
     if (s.startPhase === false && s.run) s.run.chain.push('✕');
   }
 
+  // A strike or parry refused because time is (nearly) frozen: a tell, at most twice a second, and no cost
+  function tooStill(s, p) {
+    if (s.realT - (s.stillTellT === undefined ? -9 : s.stillTellT) < 0.5) return;
+    s.stillTellT = s.realT;
+    ev(s, 'toostill', { x: p.x, y: p.y, id: p.id });
+  }
+
   // ------------------------------------------------------------------ spirit parry
   function canParry(s, p) { return !s.bal.parryCharges || p.parryLeft > 0; }
 
@@ -1057,14 +1064,18 @@
 
     // attacks
     const parrying = p.parryT > 0 || p.parryRec > 0;
+    const still = s.timeScale < s.bal.attackMinTime; // a frozen world can't be fought in: move, or hold Space
     if (p.body !== 'spirit' && p.atk) {
       if (p.state === 'move' && p.cd <= 0 && input.attack && !locked && !parrying) {
         s.consumed.attack = true;
-        beginAttack(s, p, aimAng);
+        if (still) tooStill(s, p); else beginAttack(s, p, aimAng);
       }
       if (p.state !== 'move') updateAttack(s, p, dt);
       // Legion alt-fire: previous host's attack
-      if (s.mods.legion && input.alt && s.prevBody && s.legionCd <= 0 && p.state === 'move' && !locked && !parrying && B[s.prevBody].attack) {
+      if (s.mods.legion && input.alt && s.prevBody && s.legionCd <= 0 && p.state === 'move' && !locked && !parrying && B[s.prevBody].attack && still) {
+        s.consumed.alt = true;
+        tooStill(s, p);
+      } else if (s.mods.legion && input.alt && s.prevBody && s.legionCd <= 0 && p.state === 'move' && !locked && !parrying && B[s.prevBody].attack) {
         s.consumed.alt = true;
         const saved = p.atk;
         const tmpE = { atk: null, def: B[s.prevBody], team: 'player', isPlayer: true };
@@ -1084,7 +1095,7 @@
     if (wantParry && free && !locked && !(s.parryCd > 0) && !parrying && canParry(s, p) && s.timeScale < s.bal.parryMinTime) {
       // too still: time is (nearly) frozen. Refused, with a tell, and no cost
       s.consumed.parry = true;
-      ev(s, 'parryfail', { x: p.x, y: p.y, id: p.id });
+      tooStill(s, p);
     } else if (wantParry && free && !locked && !(s.parryCd > 0) && !parrying && canParry(s, p)) {
       s.consumed.parry = true;
       p.parryT = s.bal.parryWindow; p.parryHit = false;

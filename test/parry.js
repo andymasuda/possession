@@ -132,7 +132,7 @@ function bomberDetonates(playerBody, at, opts) {
     if (phase >= 2 && phase < 60) { phase++; return phase === 50 ? { wait: false, parry: true } : { wait: false }; }
     return { wait: true };
   }, () => !b.alive && s.t > 1.8, 900);
-  check('parry while time is frozen is refused (and you die to the blast)', has(evs, 'parryfail') && !has(evs, 'deflect') && s.outcome === 'dead', 'fail=' + has(evs, 'parryfail') + ' outcome=' + s.outcome);
+  check('parry while time is frozen is refused (and you die to the blast)', has(evs, 'toostill') && !has(evs, 'deflect') && s.outcome === 'dead', 'fail=' + has(evs, 'toostill') + ' outcome=' + s.outcome);
 }
 {
   // walking at about half speed keeps the world above the gate
@@ -193,8 +193,10 @@ function bomberDetonates(playerBody, at, opts) {
 {
   const s = setup('bomber');
   const t = enemy(s, 'rat', 60, 0);
-  const evs = run(s, (s, i) => (i === 0 ? { attack: true } : null), () => s.player.body === 'spirit' && s.t > 1.5, 900);
-  check('as a bomber: detonating kills nearby enemies and ejects you', s.player.body === 'spirit' && !t.alive && has(evs, 'eject'), 'body=' + s.player.body + ' ratAlive=' + t.alive);
+  const evs = [];
+  run(s, (s, i) => (i === 8 ? { attack: true } : null), () => has(evs, 'eject') && s.t > 1.5, 900, evs);
+  // (the fresh spirit may land on the rat's husk and take it: that's fine)
+  check('as a bomber: detonating kills nearby enemies and ejects you', !t.alive && has(evs, 'eject'), 'body=' + s.player.body + ' ratAlive=' + t.alive);
   check('  you survive your own blast as a spirit', !s.outcome && s.player.alive, 'outcome=' + s.outcome);
 }
 {
@@ -202,7 +204,7 @@ function bomberDetonates(playerBody, at, opts) {
   const p = s.player;
   let tried = 0;
   const evs = run(s, (s, i) => {
-    if (i === 0) return { attack: true };
+    if (i === 8) return { attack: true }; // once time flows
     if (p.state === 'windup' && tried < 5) { tried++; return { parry: true }; }
   }, () => s.player.body === 'spirit' && s.t > 1.5, 900);
   check('as a bomber: parry is refused during your own detonation wind-up', tried > 0 && !has(evs, 'parry'), 'tried=' + tried + ' parries=' + evs.filter((e) => e.type === 'parry').length);
@@ -237,11 +239,30 @@ function bomberDetonates(playerBody, at, opts) {
   b.stunT = 99; // frozen, out of your own blast, until we arm it (sleepers wake near a host)
   let armed = false, pressed = false;
   const evs = run(s, (s, i) => {
-    if (i === 0) return { attack: true };
+    if (i === 8) return { attack: true }; // once time flows
     if (s.player.body === 'spirit' && !armed) { armed = true; b.stunT = 0; b.x = s.player.x + 55; b.y = s.player.y; G.beginAttack(s, b, Math.PI); }
     if (armed && !pressed && b.state === 'windup' && remaining(b) <= 0.05) { pressed = true; return { parry: true }; }
   }, () => armed && !b.alive && s.t > 2.5, 1500);
   check('as a bomber: after your detonation ejects you, the spirit parries the next blast', !s.outcome && has(evs, 'deflect'), 'outcome=' + s.outcome + ' armed=' + armed + ' bomberAlive=' + b.alive);
+}
+
+// ---------------------------------------------------------------- no fighting in a frozen world
+{
+  // an archer standing still: clicks are refused while time is frozen, so no frozen-time volleys
+  const s = setup('archer');
+  enemy(s, 'rat', 300, 0);
+  let tries = 0;
+  const evs = run(s, () => { tries++; return { wait: false, attack: true }; }, () => s.realT > 3, 400);
+  check('standing still in frozen time: attacks are refused', !evs.some((e) => e.type === 'strike' && e.player) && has(evs, 'toostill'), 'strikes=' + evs.filter((e) => e.type === 'strike' && e.player).length + ' tells=' + evs.filter((e) => e.type === 'toostill').length);
+  check('  the refusal tell is rate-limited', evs.filter((e) => e.type === 'toostill').length <= 7, 'tells=' + evs.filter((e) => e.type === 'toostill').length + ' over ' + tries + ' clicks');
+}
+{
+  // holding Space keeps time flowing: the archer fires at its normal rhythm
+  const s = setup('archer');
+  enemy(s, 'rat', 300, 0);
+  const evs = run(s, () => ({ wait: true, attack: true }), () => s.t > 4, 900);
+  const shots = evs.filter((e) => e.type === 'strike' && e.player).length;
+  check('holding Space, the archer fires at its normal rate', shots >= 2 && shots <= 4, 'shots in 4 world-s=' + shots);
 }
 
 // ---------------------------------------------------------------- the Quillback's fan of quills
