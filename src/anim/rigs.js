@@ -1,0 +1,409 @@
+// Procedural vector rigs. Every body is a few shapes animated by springs:
+// squash & stretch along motion, anticipation / strike / follow-through, lean, distance-driven bob,
+// and Verlet secondary motion for tails, pennants, fuses and wisps.
+(function () {
+  const PZ = (globalThis.PZ = globalThis.PZ || {});
+  const V = PZ.V;
+  const TAU = Math.PI * 2;
+
+  const GRAY = [];
+  for (let i = 0; i <= 255; i++) GRAY.push('rgb(' + i + ',' + i + ',' + i + ')');
+  const G = (v) => GRAY[Math.max(0, Math.min(255, (v * 255) | 0))];
+
+  // chain configuration per body: [count, segment (×r), root offset x (×r), damping, stiffness, width]
+  const CHAINS = {
+    rat: [6, 0.42, -1.05, 0.9, 0.06, 0.16],
+    hound: [4, 0.4, -1.2, 0.88, 0.12, 0.2],
+    lancer: [5, 0.38, -0.55, 0.86, 0.05, 0.5],
+    bomber: [4, 0.32, -0.85, 0.82, 0.18, 0.12],
+    phantom: [6, 0.5, -0.6, 0.93, 0.03, 0.7],
+    leech: [4, 0.78, -0.55, 0.8, 0.15, 0.82],
+    spirit: [9, 0.85, 0, 0.88, 0.0, 1],
+    hollow: [9, 0.85, 0, 0.88, 0.0, 1],
+    twin: [5, 0.4, -0.55, 0.86, 0.05, 0.5],
+    shade: [5, 0.55, -0.5, 0.92, 0.04, 0.6],
+    caller: [3, 0.5, -0.8, 0.85, 0.2, 0.3],
+  };
+
+  function createAnim(e) {
+    const sp = e.def.spring || { f: 3, z: 0.5, r: 1 };
+    const a = {
+      id: e.id, body: e.body, r: e.r, x: e.x, y: e.y,
+      facing: new PZ.AngleSpring(sp.f * 1.6, 0.75, 0, e.facing),
+      stretch: new PZ.Spring(sp.f, sp.z, sp.r, 1),
+      off: new PZ.Spring(sp.f * 1.3, sp.z + 0.1, sp.r, 0),
+      lean: new PZ.Spring(sp.f, 0.5, 0, 0),
+      pop: new PZ.Spring(3.5, 0.35, 0, 1),
+      // hit recoil: kicked along the hit direction, springs back with a little wobble
+      rx: new PZ.Spring(6.5, 0.32, 0, 0), ry: new PZ.Spring(6.5, 0.32, 0, 0),
+      axis: e.facing, flash: 0, t: Math.random() * 10, prevFacing: e.facing,
+      chain: null, alive: true, stampT: 0, spin: 0, swell: 0,
+    };
+    const c = CHAINS[e.body];
+    if (c) a.chain = new PZ.Chain(c[0], c[1] * e.r, e.x, e.y);
+    return a;
+  }
+
+  function attackProgress(e) {
+    if (!e.atk || e.state === 'move') return 0;
+    if (e.state === 'windup') return V.clamp(e.st / (e.atk.windup * (e.wmul || 1)), 0, 1);
+    return 1;
+  }
+
+  function updateAnim(a, e, x, y, dt) {
+    a.x = x; a.y = y; a.r = e.r;
+    a.t += dt;
+    const r = e.r;
+    const sp = Math.sqrt(e.vx * e.vx + e.vy * e.vy);
+    const frac = V.clamp(sp / Math.max(1, e.speed), 0, 1.6);
+    let stretchT = 1 + 0.16 * frac;
+    let offT = 0;
+    let axis = sp > 8 ? Math.atan2(e.vy, e.vx) : a.axis;
+    const p = attackProgress(e);
+    if (e.state === 'windup') {
+      const ep = V.ease.outCubic(p);
+      stretchT = 1 - 0.22 * ep;
+      offT = -0.32 * r * ep;
+      axis = e.adir;
+      // pre-strike tremble
+      if (p > 0.82) offT += Math.sin(a.t * 90) * 0.04 * r;
+    } else if (e.state === 'strike') {
+      stretchT = 1.32; offT = 0.38 * r; axis = e.adir;
+    } else if (e.state === 'recover') {
+      stretchT = 0.94; offT = 0.1 * r;
+    }
+    if (e.body === 'bomber' && e.state === 'windup') a.swell = p; else a.swell *= Math.exp(-dt * 8);
+    a.axis = axis;
+    a.stretch.update(dt, stretchT);
+    a.off.update(dt, offT);
+    const f = a.facing.update(dt, e.facing);
+    const turn = dt > 0 ? V.angDiff(a.prevFacing, f) / dt : 0;
+    a.prevFacing = f;
+    a.lean.update(dt, V.clamp(turn * 0.03, -0.35, 0.35));
+    a.pop.update(dt, 1);
+    a.rx.update(dt, 0); a.ry.update(dt, 0);
+    a.bob = Math.sin((e.dist / (r * 2.4)) * Math.PI) * 0.07 * r * Math.min(1, frac);
+    if (a.flash > 0) a.flash -= dt;
+    if (a.chain) {
+      const c = CHAINS[e.body];
+      const fa = a.facing.y;
+      const ca = Math.cos(fa), sa = Math.sin(fa);
+      const rx = x + ca * c[2] * r, ry = y + sa * c[2] * r;
+      let dx = -ca, dy = -sa;
+      if (e.body === 'bomber') { dx = -ca * 0.5; dy = -0.85; } // fuse curls upward
+      a.chain.update(dt, rx, ry, dx, dy, c[3], c[4]);
+    }
+    a.spin += dt * (e.state === 'windup' ? 6 : 1.2);
+  }
+
+  // ---------------------------------------------------------------- drawing helpers
+  function circle(ctx, x, y, r) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, TAU); }
+  function ellipse(ctx, x, y, rx, ry, rot) { ctx.moveTo(x + rx * Math.cos(rot), y + rx * Math.sin(rot)); ctx.ellipse(x, y, rx, ry, rot, 0, TAU); }
+
+  function paint(ctx, P) {
+    if (P.fill) { ctx.fillStyle = P.fill; ctx.fill(); }
+    if (P.outline) { ctx.strokeStyle = P.outline; ctx.lineWidth = P.lw; ctx.stroke(); }
+  }
+
+  // Chain drawn as tapering strokes (world coordinates)
+  function drawChain(ctx, a, P, w0, w1, color) {
+    const c = a.chain; if (!c) return;
+    ctx.strokeStyle = color || P.outline || P.fill;
+    ctx.lineCap = 'round';
+    for (let i = 1; i < c.n; i++) {
+      const t = i / (c.n - 1);
+      ctx.lineWidth = Math.max(0.5, w0 + (w1 - w0) * t);
+      ctx.beginPath();
+      ctx.moveTo(c.x[i - 1], c.y[i - 1]);
+      ctx.lineTo(c.x[i], c.y[i]);
+      ctx.stroke();
+    }
+  }
+
+  // ---------------------------------------------------------------- rigs (local space, facing +x)
+  const RIG = {};
+
+  RIG.rat = (ctx, r, P, a, e) => {
+    ctx.beginPath();
+    ellipse(ctx, -0.1 * r, 0, 1.2 * r, 0.82 * r, 0);
+    ctx.moveTo(0.7 * r, -0.55 * r); ctx.lineTo(1.55 * r, 0); ctx.lineTo(0.7 * r, 0.55 * r);
+    paint(ctx, P);
+    ctx.beginPath(); circle(ctx, 0.35 * r, -0.72 * r, 0.36 * r); circle(ctx, 0.35 * r, 0.72 * r, 0.36 * r); paint(ctx, P);
+    ctx.fillStyle = P.detail;
+    ctx.beginPath(); circle(ctx, 0.95 * r, -0.28 * r, 0.13 * r); circle(ctx, 0.95 * r, 0.28 * r, 0.13 * r); ctx.fill();
+  };
+
+  RIG.hound = (ctx, r, P, a, e) => {
+    ctx.beginPath();
+    ctx.moveTo(1.7 * r, 0);
+    ctx.lineTo(0.9 * r, -0.62 * r);
+    ctx.quadraticCurveTo(-0.6 * r, -0.95 * r, -1.25 * r, -0.4 * r);
+    ctx.lineTo(-1.25 * r, 0.4 * r);
+    ctx.quadraticCurveTo(-0.6 * r, 0.95 * r, 0.9 * r, 0.62 * r);
+    ctx.closePath();
+    paint(ctx, P);
+    ctx.beginPath();
+    ctx.moveTo(0.35 * r, -0.62 * r); ctx.lineTo(0.05 * r, -1.35 * r); ctx.lineTo(0.75 * r, -0.72 * r);
+    ctx.moveTo(0.35 * r, 0.62 * r); ctx.lineTo(0.05 * r, 1.35 * r); ctx.lineTo(0.75 * r, 0.72 * r);
+    paint(ctx, P);
+    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.16 * r; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0.85 * r, -0.3 * r); ctx.lineTo(1.2 * r, -0.18 * r); ctx.moveTo(0.85 * r, 0.3 * r); ctx.lineTo(1.2 * r, 0.18 * r); ctx.stroke();
+  };
+
+  RIG.archer = (ctx, r, P, a, e) => {
+    ctx.beginPath();
+    ctx.moveTo(1.15 * r, 0);
+    ctx.lineTo(-0.55 * r, -1.0 * r);
+    ctx.quadraticCurveTo(-1.25 * r, 0, -0.55 * r, 1.0 * r);
+    ctx.closePath();
+    paint(ctx, P);
+    ctx.fillStyle = P.detail;
+    ctx.beginPath(); circle(ctx, 0.25 * r, 0, 0.24 * r); ctx.fill();
+    // bow + string drawn back during windup
+    const pull = e.state === 'windup' ? V.ease.outCubic(attackProgress(e)) : 0;
+    const bx = 1.0 * r, br = 1.15 * r;
+    ctx.strokeStyle = P.outline || P.fill; ctx.lineWidth = 0.22 * r; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(bx - br, 0, br, -1.0, 1.0); ctx.stroke();
+    const ex = bx - br + Math.cos(1.0) * br, ey = Math.sin(1.0) * br;
+    const sx = ex - pull * 0.9 * r;
+    ctx.lineWidth = 0.07 * r;
+    ctx.beginPath(); ctx.moveTo(ex, -ey); ctx.lineTo(sx, 0); ctx.lineTo(ex, ey); ctx.stroke();
+    if (pull > 0.05) { ctx.lineWidth = 0.1 * r; ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx + 1.6 * r, 0); ctx.stroke(); }
+  };
+
+  RIG.bomber = (ctx, r, P, a, e) => {
+    const sw = 1 + a.swell * 0.28 + (a.swell > 0.6 ? Math.sin(a.t * 60) * 0.05 : 0);
+    ctx.beginPath(); circle(ctx, 0, 0, r * sw); paint(ctx, P);
+    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.14 * r;
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.62 * sw, 0, TAU); ctx.stroke();
+    ctx.beginPath();
+    for (let i = 0; i < 3; i++) { const an = a.spin * 0.4 + (i * TAU) / 3; ctx.moveTo(Math.cos(an) * 0.2 * r, Math.sin(an) * 0.2 * r); ctx.lineTo(Math.cos(an) * 0.5 * r * sw, Math.sin(an) * 0.5 * r * sw); }
+    ctx.stroke();
+  };
+
+  RIG.brute = (ctx, r, P, a, e) => {
+    // fists swing: back during windup, sweep during strike
+    const p = attackProgress(e);
+    let fx = 0.55 * r, sw = 0;
+    if (e.state === 'windup') { fx = 0.55 * r - 0.55 * r * V.ease.outCubic(p); sw = -0.5 * p; }
+    else if (e.state === 'strike') { fx = 1.2 * r; sw = 0.6; }
+    ctx.beginPath();
+    ctx.roundRect(-0.9 * r, -0.85 * r, 1.75 * r, 1.7 * r, 0.42 * r);
+    paint(ctx, P);
+    ctx.beginPath();
+    circle(ctx, fx + Math.sin(sw) * 0.3 * r, -1.08 * r, 0.46 * r);
+    circle(ctx, fx - Math.sin(sw) * 0.3 * r, 1.08 * r, 0.46 * r);
+    paint(ctx, P);
+    ctx.fillStyle = P.detail;
+    ctx.beginPath(); ctx.rect(0.42 * r, -0.42 * r, 0.16 * r, 0.84 * r); ctx.fill();
+  };
+
+  RIG.lancer = (ctx, r, P, a, e) => {
+    ctx.strokeStyle = P.outline || P.fill; ctx.lineCap = 'round';
+    ctx.lineWidth = 0.24 * r;
+    ctx.beginPath(); ctx.moveTo(-0.6 * r, 0); ctx.lineTo(2.35 * r, 0); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(2.9 * r, 0); ctx.lineTo(2.2 * r, -0.32 * r); ctx.lineTo(2.2 * r, 0.32 * r); ctx.closePath(); paint(ctx, P);
+    ctx.beginPath(); ctx.moveTo(1.05 * r, 0); ctx.lineTo(0, -0.95 * r); ctx.lineTo(-0.95 * r, 0); ctx.lineTo(0, 0.95 * r); ctx.closePath(); paint(ctx, P);
+    ctx.fillStyle = P.detail; ctx.beginPath(); ctx.moveTo(0.45 * r, 0); ctx.lineTo(0, -0.3 * r); ctx.lineTo(-0.3 * r, 0); ctx.lineTo(0, 0.3 * r); ctx.closePath(); ctx.fill();
+  };
+  RIG.twin = (ctx, r, P, a, e) => {
+    RIG.lancer(ctx, r, P, a, e);
+    ctx.beginPath(); ctx.moveTo(-0.2 * r, -0.6 * r); ctx.lineTo(-0.9 * r, -1.3 * r); ctx.lineTo(-0.5 * r, -0.4 * r);
+    ctx.moveTo(-0.2 * r, 0.6 * r); ctx.lineTo(-0.9 * r, 1.3 * r); ctx.lineTo(-0.5 * r, 0.4 * r); paint(ctx, P);
+  };
+
+  RIG.phantom = (ctx, r, P, a, e) => {
+    ctx.beginPath();
+    ctx.arc(0.25 * r, 0, r, -Math.PI / 2, Math.PI / 2);
+    const n = 3;
+    for (let i = 0; i <= n; i++) {
+      const yy = r - (2 * r * i) / n;
+      const xx = -1.1 * r + Math.sin(a.t * 6 + i * 1.7) * 0.25 * r;
+      if (i === 0) ctx.lineTo(xx, yy); else ctx.quadraticCurveTo(-0.6 * r, yy + r / n, xx, yy);
+    }
+    ctx.closePath();
+    paint(ctx, P);
+    ctx.fillStyle = P.detail;
+    ctx.beginPath(); ellipse(ctx, 0.6 * r, -0.33 * r, 0.16 * r, 0.24 * r, 0); ellipse(ctx, 0.6 * r, 0.33 * r, 0.16 * r, 0.24 * r, 0); ctx.fill();
+  };
+
+  RIG.leech = (ctx, r, P, a, e) => {
+    ctx.beginPath(); circle(ctx, 0, 0, r); paint(ctx, P);
+    ctx.fillStyle = P.detail; ctx.beginPath(); circle(ctx, 0.45 * r, 0, 0.42 * r); ctx.fill();
+    ctx.fillStyle = P.outline || P.fill; ctx.beginPath();
+    for (let i = 0; i < 6; i++) { const an = (i / 6) * TAU + a.spin * 0.5; circle(ctx, 0.45 * r + Math.cos(an) * 0.28 * r, Math.sin(an) * 0.28 * r, 0.07 * r); }
+    ctx.fill();
+  };
+
+  RIG.warden = (ctx, r, P, a, e) => {
+    ctx.beginPath(); circle(ctx, 0, 0, r); paint(ctx, P);
+    ctx.fillStyle = P.detail; ctx.beginPath(); ctx.rect(0.2 * r, -0.5 * r, 0.18 * r, r); ctx.fill();
+    ctx.strokeStyle = P.outline || P.fill; ctx.lineWidth = 0.42 * r; ctx.lineCap = 'butt';
+    const sh = e.def.shield || 1;
+    ctx.beginPath(); ctx.arc(0, 0, 1.38 * r, -sh, sh); ctx.stroke();
+  };
+
+  RIG.caller = (ctx, r, P, a, e) => {
+    ctx.beginPath();
+    ctx.moveTo(1.1 * r, 0);
+    ctx.quadraticCurveTo(0.3 * r, -1.2 * r, -1.0 * r, -0.85 * r);
+    ctx.lineTo(-0.7 * r, 0);
+    ctx.lineTo(-1.0 * r, 0.85 * r);
+    ctx.quadraticCurveTo(0.3 * r, 1.2 * r, 1.1 * r, 0);
+    paint(ctx, P);
+    ctx.fillStyle = P.detail; ctx.beginPath(); circle(ctx, 0.35 * r, 0, 0.28 * r); ctx.fill();
+    ctx.fillStyle = P.outline || P.fill; ctx.beginPath();
+    const n = 3, rr = 1.55 * r;
+    for (let i = 0; i < n; i++) { const an = a.spin * 1.5 + (i * TAU) / n; circle(ctx, Math.cos(an) * rr, Math.sin(an) * rr, 0.17 * r); }
+    ctx.fill();
+  };
+
+  RIG.shade = (ctx, r, P, a, e) => {
+    ctx.beginPath();
+    const n = 9;
+    for (let i = 0; i <= n * 2; i++) {
+      const an = (i / (n * 2)) * TAU + a.spin * 0.6;
+      const rr = (i % 2 ? 0.78 : 1.28 + Math.sin(a.t * 7 + i) * 0.08) * r;
+      if (i === 0) ctx.moveTo(Math.cos(an) * rr, Math.sin(an) * rr); else ctx.lineTo(Math.cos(an) * rr, Math.sin(an) * rr);
+    }
+    ctx.closePath();
+    paint(ctx, P);
+    ctx.fillStyle = P.eye || P.detail;
+    ctx.beginPath(); ellipse(ctx, 0.45 * r, -0.3 * r, 0.22 * r, 0.12 * r, 0.3); ellipse(ctx, 0.45 * r, 0.3 * r, 0.22 * r, 0.12 * r, -0.3); ctx.fill();
+  };
+
+  RIG.mother = (ctx, r, P, a, e) => {
+    ctx.beginPath(); circle(ctx, 0, 0, r); paint(ctx, P);
+    // crown of bone spikes
+    ctx.beginPath();
+    const n = 11;
+    for (let i = 0; i < n; i++) {
+      const an = Math.PI * 0.5 + (i / (n - 1) - 0.5) * Math.PI * 1.4 + Math.PI / 2;
+      const b = 0.92 * r;
+      ctx.moveTo(Math.cos(an - 0.09) * b, Math.sin(an - 0.09) * b);
+      ctx.lineTo(Math.cos(an) * (1.38 + 0.1 * Math.sin(a.t * 3 + i)) * r, Math.sin(an) * (1.38 + 0.1 * Math.sin(a.t * 3 + i)) * r);
+      ctx.lineTo(Math.cos(an + 0.09) * b, Math.sin(an + 0.09) * b);
+    }
+    paint(ctx, P);
+    // ribs
+    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.07 * r; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = -2; i <= 2; i++) { const yy = i * 0.22 * r; ctx.moveTo(-0.55 * r, yy); ctx.quadraticCurveTo(0, yy + 0.14 * r * Math.sign(i || 1), 0.55 * r, yy); }
+    ctx.moveTo(-0.62 * r, 0); ctx.lineTo(0.62 * r, 0);
+    ctx.stroke();
+    ctx.fillStyle = P.detail; ctx.beginPath(); circle(ctx, 0.62 * r, -0.36 * r, 0.12 * r); circle(ctx, 0.62 * r, 0.36 * r, 0.12 * r); ctx.fill();
+  };
+
+  // flame for spirit / hollow: noise-displaced, stretched against velocity
+  function flamePath(ctx, r, a, vx, vy, t) {
+    const n = 14;
+    const sp = Math.sqrt(vx * vx + vy * vy);
+    const ang = sp > 5 ? Math.atan2(-vy, -vx) : -Math.PI / 2; // tail points opposite to motion (or up when still)
+    const stretch = 1.5 + Math.min(1.6, sp / 220);
+    ctx.beginPath();
+    for (let i = 0; i <= n; i++) {
+      const th = (i / n) * TAU;
+      const d = Math.cos(th - ang);
+      let rr = r * (1 + Math.max(0, d) * Math.max(0, d) * (stretch - 1));
+      rr *= 1 + 0.14 * PZ.noise1(t * 7 + i * 3.1) * (0.4 + Math.max(0, d));
+      const x = Math.cos(th) * rr, y = Math.sin(th) * rr;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+  }
+
+  // ---------------------------------------------------------------- main draw
+  // style: { fill, detail, outline, lw, glyphScale }
+  function draw(ctx, a, e, P, U) {
+    const r = a.r;
+    const body = e.body;
+    // secondary chains first (world space, behind body)
+    if (a.chain && body !== 'spirit' && body !== 'hollow') {
+      const c = CHAINS[body];
+      const col = body === 'phantom' || body === 'shade' ? P.fill : (P.outline || P.fill);
+      if (body === 'leech') {
+        ctx.fillStyle = P.fill; if (P.outline) { ctx.strokeStyle = P.outline; ctx.lineWidth = P.lw; }
+        for (let i = a.chain.n - 1; i >= 1; i--) {
+          const rr = r * (0.9 - i * 0.14);
+          ctx.beginPath(); circle(ctx, a.chain.x[i], a.chain.y[i], rr);
+          ctx.fill(); if (P.outline) ctx.stroke();
+        }
+      } else if (body === 'lancer' || body === 'twin') {
+        // pennant: filled ribbon
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        const ch = a.chain;
+        ctx.moveTo(ch.x[0], ch.y[0]);
+        for (let i = 1; i < ch.n; i++) ctx.lineTo(ch.x[i], ch.y[i] - (1 - i / ch.n) * r * 0.45);
+        for (let i = ch.n - 1; i >= 0; i--) ctx.lineTo(ch.x[i], ch.y[i] + (1 - i / ch.n) * r * 0.2);
+        ctx.fill();
+      } else {
+        drawChain(ctx, a, P, c[5] * r * 1.2, c[5] * r * 0.3, col);
+        if (body === 'bomber') {
+          const ch = a.chain, k = ch.n - 1;
+          const fl = 0.5 + 0.5 * Math.sin(a.t * 40);
+          ctx.fillStyle = P.outline || P.fill;
+          ctx.beginPath(); circle(ctx, ch.x[k], ch.y[k], r * (0.22 + 0.12 * fl + a.swell * 0.25)); ctx.fill();
+        }
+      }
+    }
+
+    if (body === 'spirit' || body === 'hollow') { drawFlame(ctx, a, e, P, U); return; }
+
+    const rig = RIG[body];
+    if (!rig) return;
+    ctx.save();
+    ctx.translate(a.x + (a.rx ? a.rx.y : 0), a.y + (a.bob || 0) + (a.ry ? a.ry.y : 0));
+    const ax = a.axis;
+    const s = a.stretch.y;
+    ctx.rotate(ax);
+    ctx.scale(s, 1 / Math.max(0.6, s));
+    ctx.translate(a.off.y, 0);
+    ctx.rotate(-ax);
+    ctx.rotate(a.facing.y + a.lean.y);
+    const pop = a.pop.y * (P.scale || 1);
+    ctx.scale(pop, pop);
+    ctx.lineJoin = 'round';
+    rig(ctx, r, P, a, e);
+    ctx.restore();
+  }
+
+  function drawFlame(ctx, a, e, P, U) {
+    const r = a.r;
+    const ch = a.chain;
+    // trail ribbon of shrinking circles
+    if (ch) {
+      ctx.fillStyle = P.trail || P.fill;
+      for (let i = ch.n - 1; i >= 1; i--) {
+        const k = 1 - i / ch.n;
+        ctx.beginPath(); circle(ctx, ch.x[i], ch.y[i], r * 0.55 * k * k); ctx.fill();
+      }
+    }
+    ctx.save();
+    ctx.translate(a.x + (a.rx ? a.rx.y : 0), a.y + (a.ry ? a.ry.y : 0));
+    const s = a.pop.y * (P.scale || 1);
+    ctx.scale(s, s);
+    flamePath(ctx, r, a, e.vx, e.vy, a.t);
+    ctx.fillStyle = P.fill; ctx.fill();
+    if (P.outline) { ctx.strokeStyle = P.outline; ctx.lineWidth = P.lw; ctx.stroke(); }
+    // inner flame + core
+    ctx.scale(0.55, 0.55);
+    flamePath(ctx, r, a, e.vx * 0.7, e.vy * 0.7, a.t + 3.3);
+    ctx.fillStyle = P.detail; ctx.fill();
+    ctx.fillStyle = P.fill;
+    ctx.beginPath(); circle(ctx, 0, 0, r * 0.42 * (1 + 0.15 * Math.sin(a.t * 9))); ctx.fill();
+    ctx.restore();
+  }
+
+  // Draw a small soul flame (used inside player hosts)
+  function drawSoul(ctx, x, y, r, t, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    const a = { t };
+    flamePath(ctx, r, a, 0, 0, t);
+    ctx.fillStyle = color; ctx.fill();
+    ctx.restore();
+  }
+
+  PZ.Rigs = { createAnim, updateAnim, draw, drawSoul, G, GRAY, attackProgress, CHAINS, flamePath };
+})();

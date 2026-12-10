@@ -1,0 +1,135 @@
+// One table drives both player hosts and enemies.
+// attack.kind: arc | dash | shot | blast(self-centered) | detonate | summon
+// Enemy windups are base (Act 1) values; balance.windupMulByAct scales them.
+(function () {
+  const PZ = (globalThis.PZ = globalThis.PZ || {});
+  const D = Math.PI / 180;
+
+  const BODIES = {
+    spirit: {
+      name: 'Spirit', hp: 1, r: 10, speed: 380, act: 0, cost: 0,
+      desc: 'Fragile. Cannot attack. Touch a husk to possess it.',
+      attack: null, spring: { f: 4.5, z: 0.35, r: 1.5 },
+    },
+    rat: {
+      name: 'Rat', hp: 1, r: 11, speed: 265, act: 1, cost: 1,
+      desc: 'Very fast. Quick bite.',
+      attack: { kind: 'arc', R: 50, half: 55 * D, windup: 0.5, pWindup: 0.08, strike: 0.08, recover: 0.18, cd: 0.9, dmg: 1, knock: 90, lunge: 26 },
+      ai: { engage: 56, style: 'swarm' },
+      spring: { f: 6, z: 0.6, r: 2 }, accel: 0.05,
+    },
+    hound: {
+      name: 'Hound', hp: 2, r: 14, speed: 225, act: 1, cost: 2,
+      desc: 'Pounce: a short dash that bites on landing.',
+      attack: { kind: 'dash', dist: 165, windup: 0.7, pWindup: 0.12, strike: 0.17, recover: 0.25, cd: 1.5, dmg: 2, knock: 140, width: 18 },
+      ai: { engage: 165, style: 'flank' },
+      spring: { f: 4.5, z: 0.45, r: 1.5 }, accel: 0.06,
+    },
+    archer: {
+      name: 'Archer', hp: 2, r: 13, speed: 175, act: 1, cost: 2,
+      desc: 'Fires a bolt. Slowed while aiming.',
+      attack: { kind: 'shot', windup: 0.85, pWindup: 0.14, strike: 0.05, recover: 0.2, cd: 1.6, dmg: 1, projSpeed: 520, projR: 6, range: 700, knock: 80 },
+      ai: { engage: 420, keep: 260, style: 'kite' },
+      spring: { f: 3.5, z: 0.5, r: 1 }, accel: 0.07, aimSlow: 0.45,
+    },
+    bomber: {
+      name: 'Bomber', hp: 2, r: 15, speed: 165, act: 1, cost: 2,
+      desc: 'Detonate: explode, ejecting you. Blasts everyone on death.',
+      attack: { kind: 'detonate', R: 115, windup: 1.0, pWindup: 0.2, strike: 0.05, recover: 0, cd: 1, dmg: 3, knock: 260 },
+      ai: { engage: 70, style: 'rush' },
+      deathBlast: { R: 115, dmg: 3, knock: 260 },
+      spring: { f: 3, z: 0.3, r: 1 }, accel: 0.07,
+    },
+    brute: {
+      name: 'Brute', hp: 5, r: 22, speed: 128, act: 1, cost: 4,
+      desc: 'Wide swing with heavy knockback. Slams into walls hurt.',
+      attack: { kind: 'arc', R: 86, half: 72 * D, windup: 0.95, pWindup: 0.2, strike: 0.12, recover: 0.35, cd: 1.7, dmg: 2, knock: 330, lunge: 14, slam: true },
+      ai: { engage: 90, style: 'press' },
+      spring: { f: 2.2, z: 0.35, r: 0.5 }, accel: 0.12,
+    },
+    lancer: {
+      name: 'Lancer', hp: 3, r: 15, speed: 175, act: 2, cost: 3,
+      desc: 'Long piercing charge. Cannot turn mid-dash.',
+      attack: { kind: 'dash', dist: 330, windup: 0.85, pWindup: 0.12, strike: 0.22, recover: 0.4, cd: 2.0, dmg: 2, knock: 200, width: 16, pierce: true },
+      ai: { engage: 320, style: 'line' },
+      spring: { f: 3.2, z: 0.5, r: 1.2 }, accel: 0.08,
+    },
+    phantom: {
+      name: 'Phantom', hp: 2, r: 14, speed: 195, act: 2, cost: 3,
+      desc: 'Drifts through pillars. Chilling touch.',
+      attack: { kind: 'arc', R: 46, half: 70 * D, windup: 0.6, pWindup: 0.1, strike: 0.1, recover: 0.2, cd: 1.1, dmg: 1, knock: 70, lunge: 16 },
+      ai: { engage: 50, style: 'swarm' },
+      ghost: true,
+      spring: { f: 1.6, z: 0.25, r: 0.5 }, accel: 0.12,
+    },
+    leech: {
+      name: 'Leech', hp: 3, r: 15, speed: 172, act: 2, cost: 3,
+      desc: 'Short bite. Heals 1 on kill.',
+      attack: { kind: 'arc', R: 54, half: 55 * D, windup: 0.7, pWindup: 0.1, strike: 0.1, recover: 0.22, cd: 1.2, dmg: 1, knock: 90, lunge: 22 },
+      ai: { engage: 58, style: 'press' },
+      healOnKill: 1,
+      spring: { f: 3, z: 0.4, r: 1 }, accel: 0.08,
+    },
+    warden: {
+      name: 'Warden', hp: 4, r: 19, speed: 122, act: 3, cost: 4,
+      desc: 'Shield blocks frontal hits. Bash knocks back.',
+      attack: { kind: 'arc', R: 64, half: 45 * D, windup: 0.8, pWindup: 0.14, strike: 0.1, recover: 0.3, cd: 1.5, dmg: 1, knock: 280, lunge: 18, slam: true },
+      ai: { engage: 68, style: 'press' },
+      shield: 62 * D,
+      spring: { f: 2.5, z: 0.6, r: 0.5 }, accel: 0.1,
+    },
+    caller: {
+      name: 'Caller', hp: 3, r: 16, speed: 112, act: 3, cost: 4,
+      desc: 'Summons rats every few seconds.',
+      attack: { kind: 'summon', windup: 1.0, pWindup: 0.18, strike: 0.05, recover: 0.4, cd: 3.0, count: 1, spawnDist: 50 },
+      ai: { engage: 999, keep: 300, style: 'kite' },
+      spring: { f: 2.8, z: 0.35, r: 1 }, accel: 0.1,
+    },
+
+    // ---- non-roster ----
+    shade: {
+      name: 'Shade', hp: 99, r: 15, speed: 235, act: 0, cost: 0,
+      desc: 'Unkillable hunter that comes when the bell tolls.',
+      attack: { kind: 'arc', R: 44, half: 80 * D, windup: 0.45, pWindup: 0.1, strike: 0.08, recover: 0.3, cd: 0.9, dmg: 1, knock: 140, lunge: 18 },
+      ai: { engage: 46, style: 'swarm' },
+      ghost: true, unkillable: true,
+      spring: { f: 2, z: 0.3, r: 0.5 }, accel: 0.1,
+    },
+    mother: {
+      name: 'Ossuary Mother', hp: 26, r: 46, speed: 70, act: 0, cost: 0, boss: true,
+      desc: 'She births the dead.',
+      attack: { kind: 'blast', R: 150, windup: 1.1, pWindup: 0.3, strike: 0.1, recover: 0.6, cd: 2.4, dmg: 2, knock: 360 },
+      ai: { engage: 170, style: 'boss' },
+      spring: { f: 1.4, z: 0.4, r: 0.3 }, accel: 0.2,
+    },
+    twin: {
+      name: 'Twin Lance', hp: 10, r: 20, speed: 160, act: 0, cost: 0, boss: true,
+      desc: 'Two blades, one will.',
+      attack: { kind: 'dash', dist: 520, windup: 1.1, pWindup: 0.15, strike: 0.3, recover: 0.5, cd: 2.2, dmg: 2, knock: 260, width: 20, pierce: true },
+      ai: { engage: 520, style: 'line' },
+      spring: { f: 3, z: 0.45, r: 1 }, accel: 0.1,
+    },
+    hollow: {
+      name: 'The Hollow', hp: 1, r: 12, speed: 300, act: 0, cost: 0, boss: true,
+      desc: 'Another like you.',
+      attack: null,
+      spring: { f: 4, z: 0.3, r: 1.5 },
+    },
+  };
+
+  const ROSTER = ['rat', 'hound', 'archer', 'bomber', 'brute', 'lancer', 'phantom', 'leech', 'warden', 'caller'];
+
+  const ELITES = {
+    armored: { name: 'Armored', desc: '+2 HP' },
+    swift: { name: 'Swift', desc: '+40% speed' },
+    volatile: { name: 'Volatile', desc: 'Explodes on death' },
+    vengeful: { name: 'Vengeful', desc: 'Bolts burst out on death' },
+    warded: { name: 'Warded', desc: 'Ignores the first hit' },
+  };
+  const ELITE_KEYS = Object.keys(ELITES);
+
+  PZ.BODIES = BODIES;
+  PZ.ROSTER = ROSTER;
+  PZ.ELITES = ELITES;
+  PZ.ELITE_KEYS = ELITE_KEYS;
+})();

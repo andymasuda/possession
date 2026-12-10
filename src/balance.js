@@ -1,0 +1,113 @@
+// ALL tunable numbers live here. Grave tiers are cumulative override layers.
+(function () {
+  const PZ = (globalThis.PZ = globalThis.PZ || {});
+
+  const BASE = {
+    // world
+    arenaW: 1280,
+    arenaH: 800,
+    step: 1 / 120,
+
+    // time scale (Superhot-style): world time follows player speed
+    timeMin: 0.0,
+    timeResponse: 16, // 1/s exponential approach
+    timeCurve: 0.85, // timeScale = (speedFrac)^curve
+
+    // player movement
+    accelTime: 0.07,
+    decelTime: 0.09,
+    spiritSpeed: 330,
+    spiritRadius: 10,
+    hostSpeedMul: 1.0,
+
+    // possession / husks
+    huskTime: 2.5,
+    ejectInvuln: 0.5,
+    ejectSlowmo: 0.3, // real seconds
+    possessTime: 0.35, // real seconds of choreography (world frozen-ish)
+    possessInvuln: 0.35,
+    frenzyMul: 0.45, // enemy wind-ups vs. your exposed spirit
+    swapCooldown: 8, // world seconds between host-to-host swaps (spirit possession is always free)
+
+    // rot
+    rotInterval: 10,
+    rotMul: 1.0,
+
+    // dread
+    dreadDelay: 45,
+    shadeInterval: 15,
+    shadeSpeed: 235,
+    shadeRadius: 15,
+
+    // essence
+    essenceNormal: 1,
+    essenceElite: 3,
+    cleanBonus: 2,
+
+    // enemies
+    budgetBase: 5,
+    budgetPerFloor: 2.5,
+    eliteBudgetMul: 1.35,
+    ossuaryBudgetMul: 0.6,
+    windupMulByAct: [0, 1.0, 0.75, 0.62],
+    eliteChanceByAct: [0, 0.0, 0.25, 0.45],
+    extraElites: 0,
+    eliteCost: 2, // elites consume extra budget: fewer, tougher enemies
+    maxAttackersBase: 3, // simultaneous enemy wind-ups: base + act
+    enemySleepRadius: 0, // enemies wake when player is hosted
+
+    // player attack
+    playerWindupMul: 1.0,
+
+    // hit feel
+    hitStop: 0.06,
+    hitStopBig: 0.09,
+    hitStopKill: 0.1, // your kills freeze a beat longer
+    comboWindow: 1.2, // world seconds between kills to keep a multi-kill going
+
+    // run
+    floors: 12,
+    startHusks: 3,
+    draftSize: 3,
+    doors: 2,
+    shrinePerk: 6,
+    shrineReroll: 2,
+    shrineMend: 3,
+    shrinePurge: 6,
+    skipDraftEssence: 3,
+    roomWeights: { combat: 45, elite: 20, shrine: 15, pact: 10, ossuary: 10 },
+
+    // bosses
+    bossExtraPattern: false,
+    hollowCores: 3,
+
+    // hazards
+    bellInterval: 6,
+    bellWindup: 1.0,
+  };
+
+  const TIERS = [
+    { name: 'Grave 0', desc: 'The standard descent.', apply: () => {} },
+    { name: 'Grave 1', desc: 'Elites stir in the first act.', apply: (b) => { b.eliteChanceByAct = b.eliteChanceByAct.slice(); b.eliteChanceByAct[1] = 0.1; } },
+    { name: 'Grave 2', desc: 'Rot works 25% faster.', apply: (b) => { b.rotMul *= 1.25; } },
+    { name: 'Grave 3', desc: 'Husks last 1.8 s.', apply: (b) => { b.huskTime = 1.8; } },
+    { name: 'Grave 4', desc: 'Only 2 starting husks.', apply: (b) => { b.startHusks = 2; } },
+    { name: 'Grave 5', desc: 'Wind-ups are 15% shorter.', apply: (b) => { b.windupMulByAct = b.windupMulByAct.map((v) => v * 0.85); } },
+    { name: 'Grave 6', desc: 'Dread tolls at 30 s.', apply: (b) => { b.dreadDelay = 30; } },
+    { name: 'Grave 7', desc: 'Shrines cost +50%. Drafts offer 2.', apply: (b) => { b.shrinePerk = 9; b.shrineReroll = 3; b.shrineMend = 5; b.shrinePurge = 9; b.draftSize = 2; } },
+    { name: 'Grave 8', desc: 'Bosses gain a new pattern.', apply: (b) => { b.bossExtraPattern = true; } },
+    { name: 'Grave 9', desc: 'Ejection grace is 0.3 s.', apply: (b) => { b.ejectInvuln = 0.3; } },
+    { name: 'Grave 10', desc: '+1 elite every floor. The Hollow grows.', apply: (b) => { b.extraElites += 1; b.hollowCores = 4; } },
+  ];
+
+  function balanceFor(tier) {
+    const b = JSON.parse(JSON.stringify(BASE));
+    for (let i = 0; i <= tier && i < TIERS.length; i++) TIERS[i].apply(b);
+    b.tier = tier;
+    return b;
+  }
+
+  PZ.BALANCE_BASE = BASE;
+  PZ.TIERS = TIERS;
+  PZ.balanceFor = balanceFor;
+})();

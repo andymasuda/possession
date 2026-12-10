@@ -1,0 +1,407 @@
+// Boot, app state machine, fixed-step loop with render interpolation, input, transitions.
+(function () {
+  const PZ = globalThis.PZ;
+  const V = PZ.V;
+  const UI = PZ.UI;
+  const STEP = PZ.BALANCE_BASE.step;
+  const DEBUG = /[?&]debug=1/.test(location.search);
+
+  // ------------------------------------------------------------------ input
+  const input = {
+    keys: Object.create(null), mx: 0, my: 0, mouseDown: false, rightDown: false,
+    attackBuf: 0, altBuf: 0, possessBuf: 0, lastMouse: 0, kbAim: false,
+  };
+  const inp = { mx: 0, my: 0, ax: 0, ay: 0, attack: false, alt: false, possess: false, wait: false };
+  const MOVE = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
+
+  // audio may only start after a user gesture
+  const unlockAudio = () => { if (App.store) PZ.Audio.init(App.store.settings.volume); };
+  window.addEventListener('pointerdown', unlockAudio, true);
+  window.addEventListener('keydown', unlockAudio, true);
+  window.addEventListener('keydown', (ev) => {
+    if (ev.target && ev.target.tagName === 'INPUT') return;
+    input.keys[ev.code] = true;
+    if (App.state === 'play') {
+      if (ev.code === 'KeyE') input.possessBuf = 0.12;
+      if (ev.code === 'KeyJ') { input.attackBuf = 0.12; input.kbAim = performance.now() - input.lastMouse > 1500; }
+      if (ev.code === 'KeyK') input.altBuf = 0.12;
+      if (ev.code === 'Escape') { App.pause(); ev.preventDefault(); }
+      if (MOVE[ev.code] || ev.code === 'Space') ev.preventDefault();
+      if (DEBUG) debugKey(ev.code);
+    }
+  });
+  window.addEventListener('keyup', (ev) => { input.keys[ev.code] = false; });
+  window.addEventListener('mousemove', (ev) => { input.mx = ev.clientX; input.my = ev.clientY; input.lastMouse = performance.now(); input.kbAim = false; });
+  window.addEventListener('mousedown', (ev) => {
+    if (App.state !== 'play') return;
+    if (ev.button === 0) { input.mouseDown = true; input.attackBuf = 0.12; }
+    if (ev.button === 2) { input.rightDown = true; input.altBuf = 0.12; }
+  });
+  window.addEventListener('mouseup', (ev) => { if (ev.button === 0) input.mouseDown = false; if (ev.button === 2) input.rightDown = false; });
+  window.addEventListener('contextmenu', (ev) => ev.preventDefault());
+  window.addEventListener('blur', () => { for (const k in input.keys) input.keys[k] = false; input.mouseDown = false; if (App.state === 'play') App.pause(); });
+
+  function buildInput(s) {
+    let mx = 0, my = 0;
+    for (const code in MOVE) if (input.keys[code]) { mx += MOVE[code][0]; my += MOVE[code][1]; }
+    const l = Math.sqrt(mx * mx + my * my);
+    inp.mx = l ? mx / l : 0; inp.my = l ? my / l : 0;
+    const cam = App.renderer.camera, dpr = App.renderer.dpr;
+    const p = s.player;
+    if (input.kbAim) {
+      const f = l ? Math.atan2(inp.my, inp.mx) : p.facing;
+      inp.ax = p.x + Math.cos(f) * 100; inp.ay = p.y + Math.sin(f) * 100;
+    } else {
+      inp.ax = cam.toWorldX(input.mx * dpr); inp.ay = cam.toWorldY(input.my * dpr);
+    }
+    if (input.mouseDown) input.attackBuf = Math.max(input.attackBuf, STEP * 1.5);
+    inp.attack = input.attackBuf > 0;
+    inp.alt = input.altBuf > 0;
+    inp.possess = input.possessBuf > 0;
+    inp.wait = !!input.keys.Space;
+    return inp;
+  }
+  function consumeInput(s) {
+    if (s.consumed.attack) input.attackBuf = 0;
+    if (s.consumed.alt) input.altBuf = 0;
+    if (s.consumed.possess) input.possessBuf = 0;
+    input.attackBuf = Math.max(0, input.attackBuf - STEP);
+    input.altBuf = Math.max(0, input.altBuf - STEP);
+    input.possessBuf = Math.max(0, input.possessBuf - STEP);
+  }
+
+  // ------------------------------------------------------------------ app
+  const App = {
+    state: 'boot', store: null, renderer: null, run: null, s: null,
+    demo: null, acc: 0, endT: 0, transitioning: false, godMode: false,
+
+    init() {
+      this.store = UI.load();
+      this.renderer = new PZ.Renderer(document.getElementById('view'), this.store.settings);
+      this.renderer.onBanner = (t, sub) => UI.banner(t, sub);
+      this.renderer.onEssence = () => UI.bumpEssence();
+      window.addEventListener('resize', () => { this.renderer.resize(); this.renderer.essenceTarget = UI.essenceTarget(); });
+      document.addEventListener('visibilitychange', () => { if (document.hidden && this.state === 'play') this.pause(); });
+      this.applySettings();
+      // menu sounds
+      const scr = document.getElementById('screen');
+      let lastHover = null;
+      scr.addEventListener('pointerover', (ev) => { const b = ev.target.closest('button'); if (b && b !== lastHover && !b.disabled) PZ.Audio.uiSound('hover'); lastHover = b; });
+      scr.addEventListener('click', (ev) => { const b = ev.target.closest('button'); if (b && !b.disabled) PZ.Audio.uiSound(b.classList.contains('card') || b.classList.contains('door') ? 'pick' : 'click'); }, true);
+      if (DEBUG) { document.getElementById('frametime').classList.remove('hidden'); }
+      this.toTitle(true);
+      // test hooks: ?autostart=SEED&floor=N&auto=1
+      const qs = new URLSearchParams(location.search);
+      if (qs.get('autostart')) {
+        const fl = parseInt(qs.get('floor') || '1', 10);
+        this.run = PZ.Run.newRun(qs.get('autostart'), parseInt(qs.get('tier') || '0', 10));
+        if (fl > 1) { this.run.floor = fl; this.run.nextType = qs.get('type') || 'combat'; this.run.carry = { body: qs.get('body') || 'brute', hp: 5, maxHp: 5, elite: null, rot: 0 }; }
+        UI.clear();
+        this.beginFloor();
+        this.autopilot = qs.get('auto') === '1';
+      }
+      let last = performance.now();
+      const frame = (now) => {
+        const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
+        last = now;
+        this.frame(dt, now);
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    },
+
+    applySettings() {
+      const st = this.store.settings;
+      document.body.className = 'pal-' + st.palette;
+      document.getElementById('fps').classList.toggle('hidden', !st.fps);
+      PZ.Audio.setVolume(st.volume);
+      UI.save(this.store);
+    },
+
+    // ---- transitions: dissolve to the background color, swap, dissolve back
+    transition(fn, outT, inT) {
+      if (this.transitioning) return;
+      this.transitioning = true;
+      const r = this.renderer;
+      outT = outT || 0.32; inT = inT || 0.45;
+      const t0 = performance.now();
+      const tick = () => {
+        const t = (performance.now() - t0) / 1000;
+        if (t < outT) { r.wipe = V.ease.inQuad(t / outT); requestAnimationFrame(tick); return; }
+        if (!tick.done) { tick.done = true; r.wipe = 1; fn(); }
+        if (!tick.sfx) { tick.sfx = true; PZ.Audio.uiSound('wipe'); }
+        const u = (t - outT) / inT;
+        if (u < 1) { r.wipe = 1 - V.ease.outCubic(u); requestAnimationFrame(tick); return; }
+        r.wipe = 0; this.transitioning = false;
+      };
+      requestAnimationFrame(tick);
+    },
+
+    // ---- title with a living background
+    toTitle(first) {
+      const go = () => {
+        this.state = 'title';
+        this.run = null; this.s = null;
+        UI.showHUD(false); UI.letterbox(false);
+        this.makeDemo();
+        UI.title(this);
+      };
+      if (first) go(); else this.transition(go);
+    },
+    makeDemo() {
+      const run = PZ.Run.newRun('title-' + (Date.now() % 1e6), 0);
+      run.floor = 1 + Math.floor(Math.random() * 3) * 4 + 1;
+      const s = PZ.Run.beginFloor(run);
+      s.entities = s.entities.filter((e) => e.isPlayer);
+      s.husks.length = 0;
+      s.startPhase = false;
+      s.portalOpen = true;
+      this.demo = s;
+      this.renderer.reset();
+      this.renderer.camera.snap(640, 400);
+    },
+    demoInput(s, t) {
+      const p = s.player;
+      const tx = 640 + Math.cos(t * 0.37) * 420, ty = 400 + Math.sin(t * 0.61) * 230;
+      const dx = tx - p.x, dy = ty - p.y, l = Math.hypot(dx, dy) || 1;
+      inp.mx = l > 30 ? dx / l : 0; inp.my = l > 30 ? dy / l : 0;
+      inp.ax = tx; inp.ay = ty; inp.attack = false; inp.alt = false; inp.possess = false; inp.wait = true;
+      return inp;
+    },
+
+    // ---- runs
+    startRun(seed, tier) {
+      seed = seed || Math.random().toString(36).slice(2, 8).toUpperCase();
+      UI.keys(null);
+      this.transition(() => {
+        this.run = PZ.Run.newRun(seed, tier || 0);
+        this.store.runs++;
+        UI.save(this.store);
+        this.beginFloor();
+      }, 0.4, 0.6);
+    },
+    beginFloor() {
+      const run = this.run;
+      const type = PZ.Run.isBossFloor(run.floor) ? 'boss' : run.nextType;
+      UI.clear(); UI.keys(null);
+      if (type === 'shrine') { this.state = 'menu'; this.showShrine(); return; }
+      if (type === 'pact') { this.state = 'menu'; this.showPact(); return; }
+      this.s = PZ.Run.beginFloor(run);
+      this.renderer.reset();
+      const p = this.s.player;
+      this.renderer.camera.snap(640 + (p.x - 640) * 0.1, 400 + (p.y - 400) * 0.1);
+      this.acc = 0; this.endT = 0;
+      input.attackBuf = input.altBuf = input.possessBuf = 0;
+      UI.resetHUD(); UI.showHUD(true);
+      this.state = 'play';
+      setTimeout(() => { this.renderer.essenceTarget = UI.essenceTarget(); }, 50);
+      const s = this.s;
+      for (const b of PZ.ROSTER) if (run.seen[b]) this.store.codex.bodies[b] = true;
+      if (s.boss) {
+        UI.letterbox(true);
+        setTimeout(() => UI.banner(s.bossName, s.bossSub), 350);
+        setTimeout(() => UI.letterbox(false), 2600);
+        this.renderer.camera.punch(0.06);
+      } else if (run.floor === 1) {
+        UI.banner('Floor 1', 'choose your first body');
+      } else {
+        UI.banner('Floor ' + run.floor, UI.ROOM[s.type].name);
+      }
+    },
+
+    finishFloor() {
+      const run = this.run, s = this.s;
+      const r = PZ.Run.endFloor(run, s);
+      for (const b of PZ.ROSTER) if (run.seen[b]) this.store.codex.bodies[b] = true;
+      if (r === 'dead' || r === 'victory') { this.endRun(); return; }
+      this.transition(() => {
+        UI.showHUD(false);
+        this.state = 'menu';
+        if (r === 'draft' || r === 'draft-rare' || r === 'relic') {
+          const ids = PZ.Run.makeDraft(run, r);
+          ids.forEach((id) => this.codexPerk(id));
+          if (!ids.length) { this.showDoors(); return; }
+          UI.draft(this, ids, r, (id) => { PZ.Run.takePerk(run, id); this.codexPerk(id); this.transition(() => this.showDoors(), 0.25, 0.35); },
+            () => { run.essence += run.bal.skipDraftEssence; this.transition(() => this.showDoors(), 0.25, 0.35); });
+        } else this.showDoors();
+      });
+    },
+    showDoors() {
+      const run = this.run;
+      const types = PZ.Run.makeDoors(run);
+      UI.doors(this, types, (t) => {
+        UI.keys(null);
+        PZ.Run.chooseDoor(run, t);
+        this.transition(() => this.beginFloor(), 0.35, 0.55);
+      });
+    },
+    showShrine() {
+      const run = this.run;
+      const sh = PZ.Run.makeShrine(run);
+      sh.stock.forEach((id) => this.codexPerk(id));
+      UI.showHUD(false);
+      UI.shrine(this, sh, () => { PZ.Run.finishRestRoom(run); this.transition(() => this.showDoors(), 0.25, 0.35); });
+    },
+    showPact() {
+      const run = this.run;
+      const offers = PZ.Run.makePact(run);
+      UI.showHUD(false);
+      const leave = () => { PZ.Run.finishRestRoom(run); this.transition(() => this.showDoors(), 0.25, 0.35); };
+      if (!offers.length) { leave(); return; }
+      UI.pact(this, offers, (o) => { PZ.Run.takePact(run, o); this.codexPerk(o.curse); this.codexPerk(o.perk); leave(); }, leave);
+    },
+    codexPerk(id) { this.store.codex.perks[id] = true; },
+
+    endRun() {
+      const run = this.run;
+      const st = this.store;
+      const rec = st.records[run.tier] || (st.records[run.tier] = { best: 0, wins: 0, fastest: 0, score: 0 });
+      const floor = run.outcome === 'victory' ? 12 : run.deathFloor;
+      rec.best = Math.max(rec.best || 0, floor);
+      const score = PZ.Run.score(run);
+      const newRecord = score > (rec.score || 0);
+      rec.score = Math.max(rec.score || 0, score);
+      let unlocked = 0;
+      if (run.outcome === 'victory') {
+        rec.wins = (rec.wins || 0) + 1;
+        if (!rec.fastest || run.stats.time < rec.fastest) rec.fastest = run.stats.time;
+        if (run.tier >= st.unlocked && run.tier < PZ.TIERS.length - 1) { st.unlocked = run.tier + 1; unlocked = st.unlocked; }
+      }
+      UI.save(st);
+      this.transition(() => {
+        this.state = 'summary';
+        UI.showHUD(false); UI.letterbox(false);
+        UI.summary(this, run, newRecord, unlocked);
+      }, 0.6, 0.6);
+    },
+
+    pause() {
+      if (this.state !== 'play') return;
+      this.state = 'pause';
+      UI.pause(this);
+    },
+    resume() {
+      if (this.state !== 'pause') return;
+      UI.clear(); UI.keys(null);
+      this.state = 'play';
+      for (const k in input.keys) input.keys[k] = false;
+    },
+    abandon() {
+      if (!this.run) return this.toTitle();
+      this.s.outcome = 'dead'; this.s.deathCause = 'surrender';
+      this.state = 'play';
+      UI.clear();
+      this.endT = 0.01;
+    },
+
+    // ---- frame
+    frame(dt, now) {
+      const t0 = performance.now();
+      const r = this.renderer;
+      let s = null, alpha = 1, mode = 'menu';
+      if (this.state === 'title' && this.demo) {
+        s = this.demo; mode = 'title';
+        this.acc += dt;
+        while (this.acc >= STEP) { PZ.Game.step(s, this.demoInput(s, s.realT), STEP); s.events.length = 0; this.acc -= STEP; }
+        alpha = this.acc / STEP;
+        r.aimX = undefined;
+      } else if (this.state === 'play' && this.s) {
+        s = this.s; mode = 'play';
+        this.acc += dt;
+        let n = 0;
+        while (this.acc >= STEP && n < 24) {
+          if (this.godMode) { s.player.invuln = Math.max(s.player.invuln, 0.2); }
+          PZ.Game.step(s, this.autopilot ? autoInput(s) : buildInput(s), STEP);
+          consumeInput(s);
+          this.acc -= STEP; n++;
+        }
+        if (n >= 24) this.acc = 0;
+        alpha = this.acc / STEP;
+        const cam = r.camera;
+        if (!input.kbAim) { r.aimX = cam.toWorldX(input.mx * r.dpr); r.aimY = cam.toWorldY(input.my * r.dpr); }
+        else { r.aimX = inp.ax; r.aimY = inp.ay; }
+        r.consume(s);
+        UI.updateHUD(s, this.run);
+        // floor end
+        if (s.outcome && !this.transitioning) {
+          this.endT += dt;
+          const wait = s.outcome === 'exit' ? 0.55 : 1.7;
+          if (this.endT >= wait && this.endT - dt < wait) this.finishFloor();
+        }
+      } else if (this.s && (this.state === 'pause' || this.state === 'menu' || this.state === 'summary')) {
+        s = this.s; alpha = 1; mode = this.state;
+      } else if (this.demo) { s = this.demo; mode = this.state; }
+      // backdrop dimming for menus (dithered dissolve toward the background)
+      const dimT = PZ.UI.deep ? 0.86 : this.state === 'play' ? 0 : this.state === 'title' ? 0.3 : this.state === 'pause' ? 0.5 : 0.62;
+      r.dim = (r.dim || 0) + (dimT - (r.dim || 0)) * (1 - Math.exp(-dt * 8));
+      if (this.run && this.run.pendingResonance && this.state === 'play' && this.s && this.s.realT > 1.8 && !this.transitioning) {
+        const t = this.run.pendingResonance; this.run.pendingResonance = null;
+        const R = PZ.RESONANCE[t];
+        UI.banner('RESONANCE · ' + R.name.toUpperCase(), R.desc);
+        PZ.Audio.uiSound('resonance');
+      }
+      r.render(s, alpha, dt, mode);
+      PZ.Audio.setTimeScale(mode === 'play' && s ? s.timeScale : 1, mode === 'play' && !!s && !s.outcome);
+      const ms = performance.now() - t0;
+      this.perf(dt, ms);
+    },
+
+    perf(dt, ms) {
+      const fps = document.getElementById('fps');
+      this.fpsAcc = (this.fpsAcc || 0) + dt; this.fpsN = (this.fpsN || 0) + 1;
+      if (this.fpsAcc > 0.5) { if (this.store.settings.fps) fps.textContent = Math.round(this.fpsN / this.fpsAcc) + ' FPS'; this.fpsAcc = 0; this.fpsN = 0; }
+      if (!DEBUG) return;
+      const c = document.getElementById('frametime');
+      const g = c.getContext('2d');
+      this.ft = this.ft || new Float32Array(240); this.ftI = ((this.ftI || 0) + 1) % 240;
+      this.ft[this.ftI] = ms; this.dtHist = this.dtHist || new Float32Array(240); this.dtHist[this.ftI] = dt * 1000;
+      const fg = getComputedStyle(document.body).getPropertyValue('--fg'), bg = getComputedStyle(document.body).getPropertyValue('--bg');
+      g.fillStyle = bg; g.fillRect(0, 0, 240, 70);
+      g.strokeStyle = fg; g.globalAlpha = 0.4; g.beginPath(); g.moveTo(0, 70 - 16.7 * 2); g.lineTo(240, 70 - 16.7 * 2); g.stroke(); g.globalAlpha = 1;
+      g.fillStyle = fg;
+      for (let i = 0; i < 240; i++) { const j = (this.ftI + 1 + i) % 240; const h = Math.min(70, this.ft[j] * 2); g.fillRect(i, 70 - h, 1, h); const d = Math.min(70, this.dtHist[j] * 2); g.fillRect(i, 70 - d, 1, 1); }
+      g.font = '10px monospace'; g.fillText('cpu ' + ms.toFixed(1) + 'ms  frame ' + (dt * 1000).toFixed(1) + 'ms', 4, 11);
+    },
+  };
+
+  // simple autopilot for visual testing
+  function autoInput(s) {
+    const p = s.player;
+    let tx = p.x, ty = p.y, best = 1e9;
+    if (p.body === 'spirit') {
+      for (const h of s.husks) { const d = V.dist(h.x, h.y, p.x, p.y); if (d < best) { best = d; tx = h.x; ty = h.y; } }
+    } else {
+      for (const e of s.entities) { if (!e.alive || e.team !== 'enemy') continue; const d = V.dist(e.x, e.y, p.x, p.y); if (d < best) { best = d; tx = e.x; ty = e.y; } }
+      if (s.portalOpen) { tx = s.arena.portal.x; ty = s.arena.portal.y; }
+    }
+    const dx = tx - p.x, dy = ty - p.y, l = Math.hypot(dx, dy) || 1;
+    const orbit = l < 90 && p.body !== 'spirit' ? 1 : 0;
+    inp.mx = (dx / l) * (1 - orbit) + (-dy / l) * orbit; inp.my = (dy / l) * (1 - orbit) + (dx / l) * orbit;
+    inp.ax = tx; inp.ay = ty;
+    inp.attack = p.atk && l < 140;
+    inp.alt = false; inp.possess = false; inp.wait = false;
+    return inp;
+  }
+
+  function debugKey(code) {
+    const s = App.s; if (!s) return;
+    if (code === 'KeyG') { App.godMode = !App.godMode; UI.banner(App.godMode ? 'god mode' : 'mortal', ''); }
+    if (code === 'KeyN') { s.portalOpen = true; s.outcome = 'exit'; }
+    if (code === 'KeyL') { for (const e of s.entities) if (e.alive && e.team === 'enemy' && !e.def.unkillable) PZ.Game.kill(s, e, s.player); }
+    if (code === 'KeyH' && s.player.body !== 'spirit') s.player.hp = s.player.maxHp;
+    if (code === 'KeyB') {
+      const body = PZ.ROSTER[Math.floor(Math.random() * PZ.ROSTER.length)];
+      const cam = App.renderer.camera;
+      const e = PZ.Game.makeEntity(s, body, cam.toWorldX(input.mx * App.renderer.dpr), cam.toWorldY(input.my * App.renderer.dpr), 'enemy');
+      PZ.Game.computeAtk(s, e);
+    }
+    if (code === 'KeyP') {
+      // stress test: particles + enemies
+      for (let i = 0; i < 300; i++) App.renderer.fx.particle(640 + (Math.random() - 0.5) * 900, 400 + (Math.random() - 0.5) * 500, (Math.random() - 0.5) * 400, (Math.random() - 0.5) * 400, 3, 3, 1, 1, false, 0.5);
+      for (let i = 0; i < 20; i++) { const c = s.arena.spawnCells[Math.floor(Math.random() * s.arena.spawnCells.length)]; const e = PZ.Game.makeEntity(s, PZ.ROSTER[i % 10], c.x, c.y, 'enemy'); PZ.Game.computeAtk(s, e); }
+    }
+  }
+
+  PZ.App = App;
+  window.addEventListener('load', () => App.init());
+})();

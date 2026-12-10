@@ -1,0 +1,234 @@
+// Run-level state: floors, doors, rooms, drafts, shrine, pact, essence, relics, score.
+(function () {
+  const PZ = (globalThis.PZ = globalThis.PZ || {});
+  const B = PZ.BODIES;
+
+  function newRun(seed, tier) {
+    const bal = PZ.balanceFor(tier || 0);
+    const run = {
+      seed: String(seed), tier: tier || 0, bal,
+      rng: new PZ.RNG(PZ.hashString(seed + '|run')),
+      perks: [], curses: [], relics: [], mods: null,
+      essence: 0, floor: 1, nextType: 'combat', lastType: null,
+      chain: [], seen: {}, carry: null, eternalUsed: false,
+      stats: { kills: 0, possessions: 0, ejections: 0, essence: 0, damageTaken: 0, floorsCleared: 0, time: 0 },
+      outcome: null, deathCause: null, deathFloor: 0,
+      startBodies: [],
+    };
+    recomputeMods(run);
+    const pool = PZ.ROSTER.filter((b) => B[b].act === 1);
+    run.rng.shuffle(pool);
+    run.startBodies = pool.slice(0, bal.startHusks);
+    for (const b of run.startBodies) run.seen[b] = true;
+    return run;
+  }
+
+  function recomputeMods(run) {
+    run.mods = PZ.buildMods(run.perks, run.relics, run.curses);
+  }
+
+  function actOf(floor) { return Math.min(3, Math.ceil(floor / 4)); }
+  function isBossFloor(floor) { return floor % 4 === 0; }
+
+  function beginFloor(run) {
+    const type = isBossFloor(run.floor) ? 'boss' : run.nextType;
+    run.currentType = type;
+    return PZ.Game.createFloor(run, type, run.carry);
+  }
+
+  // Called when a floor ends (exit or death). Returns reward kind.
+  function endFloor(run, s) {
+    const st = s.stats;
+    run.stats.kills += st.kills;
+    run.stats.possessions += st.possessions;
+    run.stats.ejections += st.ejections;
+    run.stats.damageTaken += st.damageTaken;
+    run.stats.time += s.t;
+    if (s.outcome === 'dead') {
+      run.outcome = 'dead';
+      run.deathCause = s.deathCause;
+      run.deathFloor = run.floor;
+      return 'dead';
+    }
+    run.essence += st.essence;
+    run.stats.essence += st.essence;
+    run.stats.floorsCleared++;
+    const p = s.player;
+    if (p.alive && p.body !== 'spirit') {
+      run.carry = { body: p.body, hp: p.hp, maxHp: p.maxHp, elite: p.elite, rot: p.rot, warded: p.warded, hostFloors: s.hostFloors + 1, prevBody: s.prevBody };
+      if (run.mods.bulwark) { run.carry.maxHp += 1; run.carry.hp = Math.min(run.carry.maxHp, run.carry.hp + 1); }
+    } else {
+      run.carry = { body: 'spirit', prevBody: s.prevBody };
+    }
+    const type = run.currentType;
+    run.lastType = type;
+    if (type === 'boss') {
+      if (run.carry.body !== 'spirit') run.carry.hp = run.carry.maxHp;
+      if (run.floor >= run.bal.floors) { run.outcome = 'victory'; return 'victory'; }
+      return 'relic';
+    }
+    if (type === 'ossuary') return 'none';
+    return type === 'elite' ? 'draft-rare' : 'draft';
+  }
+
+  function ownedSet(run) {
+    const o = {};
+    for (const id of run.perks.concat(run.relics, run.curses)) o[id] = true;
+    return o;
+  }
+
+  // Bodies the run has recently lived in (form perks for their shapes are favoured)
+  function recentBodies(run) {
+    const out = {};
+    if (run.carry && run.carry.body && run.carry.body !== 'spirit') out[run.carry.body] = true;
+    let n = 0;
+    for (let i = run.chain.length - 1; i >= 0 && n < 3; i--) if (B[run.chain[i]]) { out[run.chain[i]] = true; n++; }
+    return out;
+  }
+
+  // Draft weighting: rarity × synergy. Archetypes you've started on come up more often
+  // (until their resonance is awake), and forms that fit bodies you're using come up more.
+  function synergyWeight(run, q) {
+    const tags = run.mods.tags;
+    let w = 1;
+    const have = tags[q.tag] || 0;
+    if (PZ.RESONANCE[q.tag]) w *= have >= PZ.RES_AT ? 1.25 : 1 + 0.75 * have;
+    if (q.kind) {
+      const fits = PZ.formBodies(q.kind);
+      const rec = recentBodies(run);
+      if (fits.some((b) => rec[b])) w *= 2;
+    }
+    return w;
+  }
+
+  function makeDraft(run, kind) {
+    const owned = ownedSet(run);
+    let pool;
+    if (kind === 'relic') pool = PZ.RELICS.filter((p) => !owned[p.id]);
+    else if (kind === 'draft-rare') pool = PZ.PERKS.filter((p) => !owned[p.id] && p.rarity === 'rare');
+    else pool = PZ.PERKS.filter((p) => !owned[p.id]);
+    if (pool.length < 3 && kind === 'draft-rare') pool = PZ.PERKS.filter((p) => !owned[p.id]);
+    const n = kind === 'relic' ? 3 : run.bal.draftSize;
+    const out = [];
+    const avail = pool.slice();
+    const tagN = {};
+    while (out.length < n && avail.length) {
+      const p = run.rng.weighted(avail, (q) => {
+        if (kind === 'relic') return 1;
+        if ((tagN[q.tag] || 0) >= 2) return 0.0001; // keep drafts varied
+        return (q.rarity === 'rare' && kind === 'draft' ? 30 : 70) * synergyWeight(run, q);
+      });
+      out.push(p.id);
+      tagN[p.tag] = (tagN[p.tag] || 0) + 1;
+      avail.splice(avail.indexOf(p), 1);
+    }
+    return out;
+  }
+
+  // What taking perk `id` would do to resonance: { tag, have, need, completes }
+  function resonanceInfo(run, id) {
+    const p = PZ.PERK_BY_ID[id];
+    if (!p || !PZ.RESONANCE[p.tag]) return null;
+    const have = run.mods.tags[p.tag] || 0;
+    return { tag: p.tag, have, need: PZ.RES_AT, completes: have + 1 === PZ.RES_AT, awake: have >= PZ.RES_AT };
+  }
+
+  function takePerk(run, id) {
+    const p = PZ.PERK_BY_ID[id];
+    const before = Object.assign({}, run.mods.resonant);
+    if (p.rarity === 'relic') run.relics.push(id);
+    else if (p.rarity === 'curse') run.curses.push(id);
+    else run.perks.push(id);
+    recomputeMods(run);
+    for (const t in run.mods.resonant) if (!before[t]) run.pendingResonance = t; // UI announces it
+  }
+
+  function makeDoors(run) {
+    const next = run.floor + 1;
+    if (isBossFloor(next)) return ['boss'];
+    const n = run.bal.doors + run.mods.doorsAdd;
+    const w = Object.assign({}, run.bal.roomWeights);
+    // no back-to-back rest rooms
+    if (run.lastType === 'shrine' || run.lastType === 'pact') { w.shrine = 0; w.pact = 0; }
+    const types = Object.keys(w);
+    const out = [];
+    while (out.length < n) {
+      const left = types.filter((t) => out.indexOf(t) < 0 && w[t] > 0);
+      if (!left.length) break;
+      out.push(run.rng.weighted(left, (t) => w[t]));
+    }
+    return out;
+  }
+
+  function chooseDoor(run, type) {
+    run.floor++;
+    run.nextType = type;
+  }
+
+  // Rest rooms (no combat)
+  function makeShrine(run) {
+    const owned = ownedSet(run);
+    const pool = PZ.PERKS.filter((p) => !owned[p.id]);
+    const stock = [];
+    while (stock.length < 2 && pool.length) {
+      const p = run.rng.weighted(pool, (q) => synergyWeight(run, q));
+      stock.push(p.id); pool.splice(pool.indexOf(p), 1);
+    }
+    return { stock, bought: {} };
+  }
+  function shrineReroll(run, shrine) {
+    if (run.essence < run.bal.shrineReroll) return false;
+    run.essence -= run.bal.shrineReroll;
+    const fresh = makeShrine(run);
+    shrine.stock = fresh.stock; shrine.bought = {};
+    return true;
+  }
+  function shrineBuy(run, shrine, id) {
+    if (run.essence < run.bal.shrinePerk || shrine.bought[id]) return false;
+    run.essence -= run.bal.shrinePerk;
+    shrine.bought[id] = true;
+    takePerk(run, id);
+    return true;
+  }
+  function shrineMend(run) {
+    const c = run.carry;
+    if (!c || c.body === 'spirit' || c.hp >= c.maxHp || run.essence < run.bal.shrineMend) return false;
+    run.essence -= run.bal.shrineMend;
+    c.hp = Math.min(c.maxHp, c.hp + 2);
+    return true;
+  }
+  function shrinePurge(run, id) {
+    if (run.essence < run.bal.shrinePurge || run.curses.indexOf(id) < 0) return false;
+    run.essence -= run.bal.shrinePurge;
+    run.curses.splice(run.curses.indexOf(id), 1);
+    recomputeMods(run);
+    return true;
+  }
+  function makePact(run) {
+    const owned = ownedSet(run);
+    const curses = PZ.CURSES.filter((c) => !owned[c.id]);
+    const perks = PZ.PERKS.filter((p) => !owned[p.id] && p.rarity === 'rare');
+    run.rng.shuffle(curses); run.rng.shuffle(perks);
+    const out = [];
+    for (let i = 0; i < 2 && i < curses.length && i < perks.length; i++) out.push({ curse: curses[i].id, perk: perks[i].id });
+    return out;
+  }
+  function takePact(run, offer) {
+    takePerk(run, offer.curse);
+    takePerk(run, offer.perk);
+  }
+  function finishRestRoom(run) {
+    run.lastType = run.nextType;
+  }
+
+  function score(run) {
+    const floors = run.outcome === 'victory' ? 12 : Math.max(0, run.floor - 1);
+    return Math.round((floors * 100 + run.stats.kills * 5 + run.stats.essence * 3 + (run.outcome === 'victory' ? 1000 : 0)) * (1 + run.tier * 0.15));
+  }
+
+  PZ.Run = {
+    newRun, recomputeMods, beginFloor, endFloor, makeDraft, takePerk, makeDoors, chooseDoor,
+    makeShrine, shrineReroll, shrineBuy, shrineMend, shrinePurge, makePact, takePact, finishRestRoom,
+    score, actOf, isBossFloor, resonanceInfo, synergyWeight,
+  };
+})();

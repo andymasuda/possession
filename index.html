@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>POSSESSION</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body class="pal-ink">
+  <canvas id="view"></canvas>
+
+  <div id="hud" class="hidden">
+    <div class="hud-left">
+      <div class="hud-body"><span id="hud-glyph" class="glyph"></span><span id="hud-body">SPIRIT</span><span id="hud-elite" class="tag"></span></div>
+      <div id="hud-hp" class="pips"></div>
+      <div id="hud-status" class="dim"></div>
+    </div>
+    <div class="hud-center">
+      <div id="hud-floor">FLOOR 1</div>
+      <div id="hud-room" class="dim"></div>
+    </div>
+    <div class="hud-right">
+      <div class="hud-row"><span id="hud-dread" class="dread"></span><span id="hud-essence" class="essence">◆ 0</span></div>
+      <div id="hud-perks" class="perks"></div>
+    </div>
+  </div>
+
+  <div id="bossbar" class="hidden"><div class="boss-name"></div><div class="boss-track"><div class="boss-fill"></div></div><div class="boss-cores"></div></div>
+  <div id="hint" class="hidden"></div>
+  <div id="letterbox"><div class="lb-top"></div><div class="lb-bot"></div></div>
+  <div id="banner"><div class="b-title"></div><div class="b-sub"></div></div>
+  <div id="screen"></div>
+  <canvas id="frametime" class="hidden" width="240" height="70"></canvas>
+  <div id="fps" class="hidden"></div>
+
+  <script src="src/rng.js"></script>
+  <script src="src/vec.js"></script>
+  <script src="src/balance.js"></script>
+  <script src="src/data/bodies.js"></script>
+  <script src="src/data/perks.js"></script>
+  <script src="src/arena.js"></script>
+  <script src="src/physics.js"></script>
+  <script src="src/game.js"></script>
+  <script src="src/ai.js"></script>
+  <script src="src/data/bosses.js"></script>
+  <script src="src/run.js"></script>
+  <script src="src/anim/spring.js"></script>
+  <script src="src/anim/verlet.js"></script>
+  <script src="src/anim/rigs.js"></script>
+  <script src="src/render/camera.js"></script>
+  <script src="src/render/fx.js"></script>
+  <script src="src/render/post.js"></script>
+  <script src="src/render/scene.js"></script>
+  <script src="src/audio.js"></script>
+  <script src="src/ui.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>

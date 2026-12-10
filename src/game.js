@@ -1,0 +1,1101 @@
+// Floor simulation. Pure + deterministic: step(s, input, dt) with fixed dt.
+(function () {
+  const PZ = (globalThis.PZ = globalThis.PZ || {});
+  const V = PZ.V;
+  const B = PZ.BODIES;
+
+  // ------------------------------------------------------------------ entities
+  function makeEntity(s, body, x, y, team, opts) {
+    opts = opts || {};
+    const def = B[body];
+    const e = {
+      id: s.nextId++, body, def, team, isPlayer: false,
+      x, y, px: x, py: y, vx: 0, vy: 0, kx: 0, ky: 0, knockT: 0,
+      r: def.r * (opts.scale || 1), hp: def.hp, maxHp: def.hp, speed: def.speed,
+      facing: opts.facing !== undefined ? opts.facing : -Math.PI / 2,
+      state: 'move', st: 0, cd: 0, adir: 0, locked: false,
+      alive: true, invuln: 0, elite: null, warded: false, keyholder: false, asleep: false,
+      hitSet: [], wallImpact: 0, slamSrc: null, lastHitBy: null,
+      rot: 0, rotPause: 0, dist: 0, flash: 0, spawnT: s.t,
+      ai: { thinkT: 0, side: s.rng.chance(0.5) ? 1 : -1, jitter: s.rng.range(0, 6.28), losT: 0 },
+      atk: null, enraged: false, noDeathBlast: false, ghost: false,
+      provokeT: 0, painMark: false, polterT: 0, strikeBonus: 0, retaliateReady: false, reaperReady: false,
+    };
+    s.entities.push(e);
+    return e;
+  }
+
+  function applyElite(e, elite) {
+    e.elite = elite;
+    if (elite === 'armored') { e.maxHp += 2; e.hp += 2; }
+    if (elite === 'swift') e.speed *= 1.4;
+    if (elite === 'warded') e.warded = true;
+  }
+
+  // Effective attack parameters (player gets short windups + perk mods)
+  function computeAtk(s, e) {
+    const a = e.def.attack;
+    if (!a) { e.atk = null; return; }
+    const o = Object.assign({}, a);
+    if (e.team === 'player') {
+      const m = s.mods;
+      o.windup = a.pWindup * s.bal.playerWindupMul;
+      o.cd = a.cd * m.cdMul;
+      if (o.R) o.R *= m.rangeMul;
+      if (o.dist) o.dist *= m.rangeMul;
+      if (o.range) o.range *= m.rangeMul;
+      if (o.kind === 'arc' && m.cleave) o.half = Math.min(Math.PI * 0.95, o.half * 1.4);
+      if (o.kind === 'dash' && m.skewer) { o.pierce = true; o.dist *= 1.3; o.strike *= 1.15; }
+    } else if (e.team === 'ally') {
+      o.windup = a.windup * 0.7;
+    } else {
+      o.windup = a.windup * s.bal.windupMulByAct[s.act];
+      if (e.enraged) { o.windup *= 0.7; o.cd *= 0.7; }
+    }
+    if (e.scale && o.R) o.R *= e.scale;
+    e.atk = o;
+  }
+
+  // Hostility: who can an attack from `a` (team) hit?
+  function canHit(team, ownerId, b) {
+    if (!b.alive || b.id === ownerId) return false;
+    if (team === 'enemy') return b.body !== 'hollow';
+    // player / ally
+    return b.team === 'enemy';
+  }
+
+  // ------------------------------------------------------------------ events
+  function ev(s, type, o) { o = o || {}; o.type = type; s.events.push(o); return o; }
+
+  // ------------------------------------------------------------------ damage
+  function damage(s, t, amount, src, dirx, diry, knock, opts) {
+    opts = opts || {};
+    if (!t.alive || amount <= 0) return false;
+    if (t.invuln > 0 && !opts.pierceInvuln) return false;
+    const m = s.mods;
+    const srcTeam = src ? src.team : opts.team || 'world';
+
+    // Hollow spirit: loses a core
+    if (t.body === 'hollow') {
+      if (srcTeam === 'enemy' || srcTeam === 'world') return false;
+      PZ.Bosses.hitHollow(s, t, dirx, diry);
+      return true;
+    }
+    if (t.def.unkillable && !(m.blackBell && t.body === 'shade')) {
+      ev(s, 'clang', { x: t.x, y: t.y, id: t.id });
+      return false;
+    }
+    // Warden shield blocks frontal damage
+    if (t.def.shield && src && t.state !== 'strike') {
+      const toSrc = Math.atan2(src.y - t.y, src.x - t.x);
+      if (Math.abs(V.angDiff(t.facing, toSrc)) < t.def.shield) {
+        ev(s, 'block', { x: t.x + Math.cos(toSrc) * t.r, y: t.y + Math.sin(toSrc) * t.r, ang: toSrc, id: t.id });
+        t.kx += dirx * knock * 0.35; t.ky += diry * knock * 0.35; t.knockT = 0.12;
+        return false;
+      }
+    }
+    if (t.warded) {
+      t.warded = false;
+      ev(s, 'ward', { x: t.x, y: t.y, id: t.id });
+      return false;
+    }
+    const base = opts.base !== undefined ? opts.base : amount;
+    if (src && src.team === 'enemy' && t.team === 'enemy' && m.discord) amount *= 2;
+    // attack bonuses: only direct hits from your host's own attacks
+    if (opts.atk && src && src.isPlayer && t.team === 'enemy') {
+      if (m.grudge) amount += Math.min(2, s.hostFloors);
+      if (m.momentum && src.momentumHit) amount += 1;
+      if (m.freshBlood && s.t - s.possessAt < 4) amount += 1;
+      if (m.ossify && src.hp >= src.maxHp) amount += 1;
+      if (src.strikeBonus) amount += src.strikeBonus;
+      if (m.executioner && t.hp * 2 < t.maxHp) amount += 1;
+      if (m.mercies && B[src.body] && B[src.body].hp <= 2) amount += 1;
+      if (t.painMark) { amount += 2; t.painMark = false; }
+    }
+
+    // Player spirit
+    if (t.isPlayer && t.body === 'spirit') {
+      // Ward: once per run
+      if (m.ward && !s.run.wardUsed) {
+        s.wardUsed = true; s.run.wardUsed = true; t.invuln = 0.6;
+        ev(s, 'ward', { x: t.x, y: t.y, id: t.id, player: true });
+        return false;
+      }
+      if (m.eternal && !s.run.eternalUsed) {
+        s.run.eternalUsed = true; t.invuln = 2.0;
+        ev(s, 'eternal', { x: t.x, y: t.y, id: t.id });
+        s.slowmoT = 0.5;
+        return false;
+      }
+      t.hp = 0;
+      t.alive = false;
+      s.outcome = 'dead';
+      s.deathCause = src ? (B[src.body] ? B[src.body].name : src.body) : opts.cause || 'the dark';
+      s.hitStop = Math.max(s.hitStop, 0.12);
+      ev(s, 'spiritdeath', { x: t.x, y: t.y, dirx, diry, id: t.id });
+      return true;
+    }
+
+    // Second skin
+    if (t.isPlayer && m.secondSkin && !s.secondSkinUsed && t.hp - amount <= 0) {
+      s.secondSkinUsed = true;
+      amount = t.hp - 1;
+      ev(s, 'secondskin', { x: t.x, y: t.y, id: t.id });
+    }
+
+    const hpBefore = t.hp;
+    t.hp -= amount;
+    t.flash = 1;
+    t.lastHitBy = src;
+    const byP = !!(src && src.isPlayer);
+    if (knock) {
+      const kmul = (t.isPlayer ? 0.8 : 1) * (byP && m.juggernaut ? 1.5 : 1);
+      t.kx += dirx * knock * kmul; t.ky += diry * knock * kmul; t.knockT = 0.2;
+      t.slamSrc = src && ((src.atk && src.atk.slam) || (byP && m.juggernaut)) ? src : null;
+    }
+    if (t.isPlayer && t.body !== 'spirit' && m.retaliate) t.retaliateReady = true;
+    if (byP && opts.atk && m.provoke && t.team === 'enemy' && !t.def.boss && t.hp > 0) t.provokeT = 3;
+    // Interrupt wind-ups on hit (not bosses)
+    if (!t.def.boss && t.state === 'windup' && t.team === 'enemy') { t.state = 'recover'; t.st = 0; }
+    t.asleep = false;
+    const big = amount >= 2 || t.hp <= 0;
+    const involvesPlayer = t.isPlayer || (src && (src.isPlayer || src.team === 'ally'));
+    if (involvesPlayer) s.hitStop = Math.max(s.hitStop, big ? s.bal.hitStopBig : s.bal.hitStop);
+    ev(s, 'hit', {
+      x: t.x, y: t.y, dirx, diry, amount, bonus: Math.max(0, amount - base), id: t.id, big, player: t.isPlayer, byPlayer: byP,
+      ff: !!(src && src.team === 'enemy' && t.team === 'enemy'), hp: Math.max(0, t.hp), maxHp: t.maxHp, r: t.r,
+      pips: !t.isPlayer && !t.def.boss && t.team === 'enemy' && (hpBefore < t.maxHp || t.maxHp >= 3 || t.keyholder),
+    });
+    if (t.isPlayer) s.stats.damageTaken += amount;
+
+    if (t.isPlayer && m.thorns && src) {
+      for (const o of s.entities) if (o.alive && o.team === 'enemy' && V.dist(o.x, o.y, t.x, t.y) < 110 + o.r) {
+        const a = Math.atan2(o.y - t.y, o.x - t.x);
+        damage(s, o, 1, t, Math.cos(a), Math.sin(a), 120);
+      }
+    }
+    if (t.hp <= 0) {
+      kill(s, t, src, opts.cause);
+      // Overkill: the excess leaps to the nearest enemy
+      if (byP && m.overkill && t.team === 'enemy' && amount > hpBefore) {
+        let best = null, bd = 300;
+        for (const o of s.entities) {
+          if (!o.alive || o.team !== 'enemy' || o.def.unkillable || o.body === 'hollow') continue;
+          const d = V.dist(o.x, o.y, t.x, t.y);
+          if (d < bd) { bd = d; best = o; }
+        }
+        if (best) {
+          const a = Math.atan2(best.y - t.y, best.x - t.x);
+          ev(s, 'leap', { x0: t.x, y0: t.y, x1: best.x, y1: best.y });
+          damage(s, best, amount - hpBefore, src, Math.cos(a), Math.sin(a), 160, { cause: 'overkill' });
+        }
+      }
+    }
+    return true;
+  }
+
+  // opts: { small: corpse-bloom-sized burst, shock: knockback wave (not an explosion) }
+  function blast(s, x, y, R, dmg, knock, src, team, skipId, opts) {
+    opts = opts || {};
+    ev(s, 'blast', { x, y, R, small: !!opts.small, shock: !!opts.shock, player: team === 'player' });
+    s.hitStop = Math.max(s.hitStop, opts.small ? 0.03 : 0.05);
+    const list = s.entities.slice();
+    for (const t of list) {
+      if (!t.alive || t.id === skipId) continue;
+      if (!canHit(team, -1, t)) continue;
+      if (!V.circleInCircle(t.x, t.y, t.r, x, y, R)) continue;
+      const a = Math.atan2(t.y - y, t.x - x);
+      damage(s, t, dmg, src, Math.cos(a), Math.sin(a), knock, { team, cause: 'a blast' });
+    }
+    if (team === 'player' && s.mods.shrapnel && !opts.small && !opts.shock) {
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * V.TAU + R * 0.013;
+        const pr = spawnProj(s, x + Math.cos(a) * 10, y + Math.sin(a) * 10, a, 470, 5, 1, 'player', s.player ? s.player.id : -1, 90);
+        pr.life = 0.6;
+      }
+    }
+  }
+
+  function kill(s, e, src, cause) {
+    if (!e.alive) return;
+    e.alive = false;
+    e.hp = 0;
+    const m = s.mods;
+    const byPlayer = !!(src && (src.isPlayer || src.team === 'ally' || src.team === 'player'));
+    const byEnemy = !!(src && src.team === 'enemy' && src.id !== e.id && e.team === 'enemy');
+    // multi-kill tracking (world time: frozen time keeps the streak alive)
+    let combo = 0;
+    if (e.team === 'enemy' && e.body !== 'shade') {
+      if (s.t - s.combo.last <= s.bal.comboWindow) s.combo.n++; else s.combo.n = 1;
+      s.combo.last = s.t;
+      combo = s.combo.n;
+    }
+    ev(s, 'death', { x: e.x, y: e.y, id: e.id, body: e.body, facing: e.facing, r: e.r, elite: e.elite, team: e.team, pit: !!e.fellInPit, byPlayer, byEnemy, combo });
+
+    if (e.isPlayer) {
+      // elite traits you possessed go off when your host dies
+      if (e.body !== 'spirit' && e.elite === 'volatile') blast(s, e.x, e.y, 100, 2, 240, e, 'player', e.id);
+      if (e.body !== 'spirit' && e.elite === 'vengeful') {
+        for (let i = 0; i < 8; i++) { const a = (i / 8) * V.TAU + e.facing; const pr = spawnProj(s, e.x, e.y, a, 380, 6, 1, 'player', e.id, 80); pr.life = 1.2; }
+      }
+      eject(s, e, cause);
+      return;
+    }
+    if (e.team === 'ally') return;
+
+    // enemy died
+    if (byPlayer) s.hitStop = Math.max(s.hitStop, s.bal.hitStopKill + Math.min(0.05, 0.012 * (combo - 1)));
+    if (combo >= 2) {
+      ev(s, 'multikill', { x: e.x, y: e.y, n: combo });
+      if (m.tithe) { s.stats.essence += 1; ev(s, 'essence', { x: e.x, y: e.y, amount: 1 }); }
+    }
+    if ((e.body !== 'shade' || m.blackBell) && !e.def.boss) {
+      const h = makeHusk(s, e, src);
+      if (byEnemy && m.ventriloquy) { h.t *= 2; h.max *= 2; }
+    }
+    if (e.hollowHost) PZ.Bosses.hollowHostDied(s, e);
+    if (e.body !== 'shade' && !e.summoned) {
+      const gain = (e.elite ? s.bal.essenceElite + (m.robber ? 1 : 0) : s.bal.essenceNormal) + (byEnemy && m.ventriloquy ? 1 : 0);
+      s.stats.essence += gain;
+      ev(s, 'essence', { x: e.x, y: e.y, amount: gain });
+    }
+    // Reaper's Rhythm: kills ready your next attack
+    const pl = s.player;
+    if (byPlayer && m.reaper && pl && pl.alive && pl.body !== 'spirit') {
+      if (pl.state === 'move') pl.cd = 0; else pl.reaperReady = true;
+      ev(s, 'reaper', { id: pl.id, x: pl.x, y: pl.y });
+    }
+    if (e.body !== 'shade') s.stats.kills++;
+    if (src && src.alive && src.def.healOnKill) { src.hp = Math.min(src.maxHp, src.hp + src.def.healOnKill); ev(s, 'heal', { id: src.id, x: src.x, y: src.y }); }
+    if (src && src.isPlayer && m.gorge) {
+      s.gorgeCount++;
+      if (s.gorgeCount % 3 === 0 && src.hp < src.maxHp) { src.hp++; ev(s, 'heal', { id: src.id, x: src.x, y: src.y }); }
+    }
+    // death effects
+    if (e.def.deathBlast && !e.noDeathBlast) {
+      const d = e.def.deathBlast;
+      blast(s, e.x, e.y, d.R, d.dmg, d.knock, e, 'enemy', e.id);
+    }
+    if (e.elite === 'volatile') blast(s, e.x, e.y, 100, 2, 240, e, 'enemy', e.id);
+    // chain reactions: corpses that burst (credited to you, so they chain)
+    const burstSrc = s.player;
+    if (burstSrc && ((byPlayer && m.corpseBloom) || (byEnemy && m.marionette))) {
+      blast(s, e.x, e.y, 82, 1, 170, burstSrc, 'player', e.id, { small: true });
+    }
+    if (e.elite === 'vengeful') {
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * V.TAU + e.facing;
+        spawnProj(s, e.x, e.y, a, 360, 6, 1, 'enemy', e.id, 80);
+      }
+    }
+    if (e.def.boss) PZ.Bosses.onBossDeath(s, e);
+    if (e.keyholder) openPortal(s);
+  }
+
+  function makeHusk(s, e, src) {
+    const m = s.mods;
+    const fromPlayer = !!(src && (src.isPlayer || src.team === 'ally'));
+    let t = Math.max(1, s.bal.huskTime + m.huskTimeAdd);
+    const h = {
+      id: s.nextId++, body: e.body, elite: e.elite, x: e.x, y: e.y, facing: e.facing, r: e.r,
+      t, max: t, infinite: !!(m.mirror && fromPlayer), marked: false, born: s.t,
+    };
+    if (e.fellInPit) { h.overPit = true; }
+    s.husks.push(h);
+    ev(s, 'husk', { id: h.id, x: h.x, y: h.y, body: h.body });
+    return h;
+  }
+
+  // ------------------------------------------------------------------ player
+  function makeSpirit(s, x, y) {
+    const e = makeEntity(s, 'spirit', x, y, 'player');
+    e.isPlayer = true;
+    e.speed = s.bal.spiritSpeed * s.mods.spiritSpeedMul;
+    s.player = e;
+    return e;
+  }
+
+  function makePlayerHost(s, body, x, y, elite, carry) {
+    const e = makeEntity(s, body, x, y, 'player');
+    e.isPlayer = true;
+    const m = s.mods;
+    e.maxHp = B[body].hp + m.maxHpAdd + m.hunger;
+    e.hp = e.maxHp;
+    e.speed = B[body].speed * m.hostSpeedMul * s.bal.hostSpeedMul;
+    if (elite) applyElite(e, elite);
+    if (carry) { e.maxHp = carry.maxHp; e.hp = carry.hp; e.rot = carry.rot || 0; e.warded = !!carry.warded; }
+    computeAtk(s, e);
+    s.player = e;
+    return e;
+  }
+
+  function eject(s, host, cause) {
+    const m = s.mods;
+    if (m.haunt) blast(s, host.x, host.y, 110, 2, 260, host, 'player', host.id);
+    const sp = makeSpirit(s, host.x, host.y);
+    sp.px = host.px; sp.py = host.py;
+    sp.vx = host.vx * 0.5; sp.vy = host.vy * 0.5;
+    sp.invuln = m.ejectInvuln > 0 ? m.ejectInvuln : s.bal.ejectInvuln;
+    sp.invulnMax = sp.invuln;
+    s.slowmoT = s.bal.ejectSlowmo;
+    s.hitStop = Math.max(s.hitStop, 0.1);
+    s.stats.ejections++;
+    s.hostFloors = 0;
+    s.prevBody = host.body;
+    ev(s, 'eject', { x: host.x, y: host.y, id: sp.id, hostId: host.id, body: host.body });
+    if (s.startPhase === false && s.run) s.run.chain.push('✕');
+  }
+
+  function huskVitality(h) {
+    if (h.marked || h.infinite) return 1;
+    return V.clamp(h.t / h.max, 0, 1);
+  }
+
+  function possess(s, husk) {
+    const m = s.mods;
+    const old = s.player;
+    const fromX = old.x, fromY = old.y;
+    if (old.body !== 'spirit') {
+      const cd = s.bal.swapCooldown * m.swapCdMul;
+      s.swapCd = m.swapCdFlat ? Math.min(cd, m.swapCdFlat) : cd;
+      s.prevBody = old.body;
+      if (m.haunt) blast(s, old.x, old.y, 110, 2, 260, old, 'player', old.id);
+      ev(s, 'crumble', { x: old.x, y: old.y, id: old.id, body: old.body, facing: old.facing, r: old.r });
+    }
+    old.alive = false;
+    const e = makePlayerHost(s, husk.body, husk.x, husk.y, husk.elite, null);
+    // a fading husk yields a weaker body
+    e.hp = Math.max(1, Math.ceil(e.maxHp * huskVitality(husk)));
+    e.facing = husk.facing;
+    e.px = husk.x; e.py = husk.y;
+    if (m.swiftPossess) {
+      e.invuln = 1.0;
+    } else {
+      e.invuln = s.bal.possessInvuln + 0.25;
+      s.possessT = s.bal.possessTime;
+    }
+    if (m.freshStart) e.rotPause = 6;
+    s.possessAt = s.t;
+    s.husks.splice(s.husks.indexOf(husk), 1);
+    s.hostFloors = 0;
+    s.stats.possessions++;
+    if (s.run) {
+      s.run.chain.push(husk.body);
+      s.run.seen[husk.body] = true;
+    }
+    if (s.startPhase) {
+      s.startPhase = false;
+      // the other starting husks crumble
+      for (const h of s.husks) if (h.start) { h.marked = false; h.infinite = false; h.t = 0.6; h.max = 0.6; }
+      for (const en of s.entities) if (en.team === 'enemy') en.asleep = false;
+    }
+    ev(s, 'possess', { x: husk.x, y: husk.y, fromX, fromY, id: e.id, body: husk.body, elite: husk.elite, swift: m.swiftPossess });
+    if (m.entrance) blast(s, husk.x, husk.y, 125, 1, 340, e, 'player', e.id, { shock: true });
+    if (m.chainHusk) {
+      let best = null, bd = 240;
+      for (const o of s.entities) if (o.alive && o.team === 'enemy' && o.hp <= 1 && !o.def.boss && !o.def.unkillable) {
+        const d = V.dist(o.x, o.y, e.x, e.y);
+        if (d < bd) { bd = d; best = o; }
+      }
+      if (best) {
+        const a = Math.atan2(best.y - e.y, best.x - e.x);
+        ev(s, 'chain', { x0: e.x, y0: e.y, x1: best.x, y1: best.y });
+        damage(s, best, 9, e, Math.cos(a), Math.sin(a), 150, { pierceInvuln: true });
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ attacks
+  function beginAttack(s, e, dir, wmul) {
+    if (!e.atk) return;
+    e.state = 'windup'; e.st = 0; e.adir = dir; e.locked = false;
+    e.wmul = wmul || 1;
+    e.facing = dir;
+    e.momentumHit = false;
+    e.strikeBonus = 0;
+    if (e.retaliateReady) { e.strikeBonus = 2; e.retaliateReady = false; }
+    if (e.isPlayer && s.mods.momentum) {
+      const sp = Math.sqrt(e.vx * e.vx + e.vy * e.vy);
+      e.momentumHit = sp >= e.speed * 0.8;
+    }
+    ev(s, 'windup', { id: e.id, x: e.x, y: e.y, ang: dir, kind: e.atk.kind, frenzy: e.wmul < 1 });
+  }
+
+  function spawnProj(s, x, y, ang, speed, r, dmg, team, ownerId, knock) {
+    const p = {
+      id: s.nextId++, x, y, px: x, py: y, vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed,
+      r, dmg, team, ownerId, life: 2.2, knock: knock || 60, alive: true, owner: null,
+    };
+    s.projs.push(p);
+    return p;
+  }
+
+  function strikeStart(s, e) {
+    const a = e.atk;
+    const ca = Math.cos(e.adir), sa = Math.sin(e.adir);
+    ev(s, 'strike', { id: e.id, x: e.x, y: e.y, ang: e.adir, kind: a.kind, R: a.R, half: a.half, dist: a.dist, player: e.isPlayer });
+    switch (a.kind) {
+      case 'arc': {
+        const ox = e.x + ca * (a.lunge || 0) * 0.5, oy = e.y + sa * (a.lunge || 0) * 0.5;
+        e.lungeV = (a.lunge || 0) / Math.max(0.01, a.strike);
+        const list = s.entities.slice();
+        for (const t of list) {
+          if (!canHit(e.team, e.id, t)) continue;
+          if (V.circleInArc(t.x, t.y, t.r, ox, oy, a.R, e.adir, a.half)) {
+            const ang = Math.atan2(t.y - e.y, t.x - e.x);
+            damage(s, t, a.dmg, e, Math.cos(ang), Math.sin(ang), a.knock, { atk: true });
+          }
+        }
+        if (e.isPlayer) {
+          trampleHusks(s, ox, oy, (h) => V.circleInArc(h.x, h.y, h.r, ox, oy, a.R, e.adir, a.half));
+          if (s.mods.riposte) riposte(s, e, ox, oy, a);
+          if (s.mods.echo) s.echoes.push({ t: s.t + 0.3, kind: 'arc', x: ox, y: oy, ang: e.adir, R: a.R, half: a.half, knock: a.knock });
+        }
+        break;
+      }
+      case 'dash':
+        e.hitSet.length = 0;
+        e.dashV = a.dist / a.strike;
+        e.dashX0 = e.x; e.dashY0 = e.y;
+        break;
+      case 'shot': {
+        const n = e.isPlayer && s.mods.volley ? 3 : 1;
+        for (let i = 0; i < n; i++) {
+          const ang = e.adir + (i - (n - 1) / 2) * 0.17;
+          const p = spawnProj(s, e.x + Math.cos(ang) * (e.r + 4), e.y + Math.sin(ang) * (e.r + 4), ang, a.projSpeed, a.projR, a.dmg, e.team, e.id, a.knock);
+          p.range = a.range;
+          if (e.isPlayer) { p.atk = true; if (s.mods.ricochet) p.bounces = 2; }
+        }
+        if (e.isPlayer && s.mods.echo) s.echoes.push({ t: s.t + 0.3, kind: 'shot', x: e.x + ca * (e.r + 4), y: e.y + sa * (e.r + 4), ang: e.adir, speed: a.projSpeed, r: a.projR });
+        break;
+      }
+      case 'blast':
+        blast(s, e.x, e.y, a.R * (e.scale || 1), a.dmg, a.knock, e, e.team, e.id);
+        if (e.isPlayer) {
+          trampleHusks(s, e.x, e.y, (h) => V.dist(h.x, h.y, e.x, e.y) < a.R);
+          if (s.mods.echo) s.echoes.push({ t: s.t + 0.3, kind: 'blast', x: e.x, y: e.y, R: a.R });
+        }
+        break;
+      case 'ring': {
+        ev(s, 'ring', { x: e.x, y: e.y, r0: a.r0, r1: a.r1 });
+        for (const t of s.entities.slice()) {
+          if (!canHit(e.team, e.id, t)) continue;
+          if (V.circleInRing(t.x, t.y, t.r, e.x, e.y, a.r0, a.r1)) {
+            const ang = Math.atan2(t.y - e.y, t.x - e.x);
+            damage(s, t, a.dmg, e, Math.cos(ang), Math.sin(ang), a.knock);
+          }
+        }
+        break;
+      }
+      case 'detonate':
+        e.noDeathBlast = true;
+        blast(s, e.x, e.y, a.R, a.dmg, a.knock, e, e.team, e.id);
+        kill(s, e, e, 'its own blast');
+        break;
+      case 'summon': {
+        const n = a.count || 1;
+        for (let i = 0; i < n; i++) {
+          const ang = e.adir + (i - (n - 1) / 2) * 0.8;
+          const x = e.x + Math.cos(ang) * (a.spawnDist + e.r), y = e.y + Math.sin(ang) * (a.spawnDist + e.r);
+          summonRat(s, x, y, e.team === 'enemy' ? 'enemy' : 'ally', e);
+        }
+        break;
+      }
+    }
+  }
+
+  function summonRat(s, x, y, team, owner) {
+    if (team === 'enemy') {
+      let n = 0;
+      for (const o of s.entities) if (o.alive && o.summoned && o.team === 'enemy') n++;
+      if (n >= 6) return null;
+    } else {
+      let n = 0;
+      for (const o of s.entities) if (o.alive && o.team === 'ally') n++;
+      if (n >= 3) return null;
+    }
+    const r = makeEntity(s, 'rat', x, y, team);
+    PZ.Physics.move(s, r, 0, 0);
+    r.summoned = true;
+    r.cd = 0.4;
+    if (team === 'ally') { r.maxHp = 1; r.hp = 1; }
+    computeAtk(s, r);
+    ev(s, 'summon', { x: r.x, y: r.y, id: r.id, ally: team === 'ally' });
+    return r;
+  }
+
+  // Riposte: an arc swing catches enemy bolts and fires them back along the swing
+  function riposte(s, e, ox, oy, a) {
+    for (const pr of s.projs) {
+      if (!pr.alive || pr.team !== 'enemy') continue;
+      if (!V.circleInArc(pr.x, pr.y, pr.r + 6, ox, oy, a.R + 14, e.adir, a.half + 0.2)) continue;
+      const sp = Math.max(520, Math.sqrt(pr.vx * pr.vx + pr.vy * pr.vy) * 1.25);
+      pr.vx = Math.cos(e.adir) * sp; pr.vy = Math.sin(e.adir) * sp;
+      pr.team = 'player'; pr.ownerId = e.id; pr.atk = true; pr.life = 2; pr.dmg = Math.max(pr.dmg, 1) + 1;
+      ev(s, 'reflect', { x: pr.x, y: pr.y, ang: e.adir });
+    }
+  }
+
+  // Reflect a projectile off an obstacle (step back to its previous position first)
+  function bounce(pr, ob) {
+    let nx, ny;
+    if (ob.kind === 'circle') { nx = pr.px - ob.x; ny = pr.py - ob.y; }
+    else {
+      const cx = V.clamp(pr.px, ob.x, ob.x + ob.w), cy = V.clamp(pr.py, ob.y, ob.y + ob.h);
+      nx = pr.px - cx; ny = pr.py - cy;
+      if (nx === 0 && ny === 0) { nx = -pr.vx; ny = -pr.vy; }
+    }
+    const l = Math.sqrt(nx * nx + ny * ny) || 1; nx /= l; ny /= l;
+    const d = pr.vx * nx + pr.vy * ny;
+    if (d < 0) { pr.vx -= 2 * d * nx; pr.vy -= 2 * d * ny; }
+    pr.x = pr.px; pr.y = pr.py;
+  }
+
+  // Echo relic: replay an attack as a ghost that deals 1
+  function fireEcho(s, ec) {
+    const p = s.player;
+    ev(s, 'echo', { kind: ec.kind, x: ec.x, y: ec.y, x1: ec.x1, y1: ec.y1, ang: ec.ang, R: ec.R, half: ec.half, w: ec.w });
+    const hitIf = (test) => {
+      for (const t of s.entities.slice()) {
+        if (!canHit('player', -1, t) || !test(t)) continue;
+        const a = Math.atan2(t.y - ec.y, t.x - ec.x);
+        damage(s, t, 1, p, Math.cos(a), Math.sin(a), 120, { team: 'player', cause: 'an echo' });
+      }
+    };
+    switch (ec.kind) {
+      case 'arc': hitIf((t) => V.circleInArc(t.x, t.y, t.r, ec.x, ec.y, ec.R, ec.ang, ec.half)); break;
+      case 'dash': hitIf((t) => V.circleInCapsule(t.x, t.y, t.r, ec.x, ec.y, ec.x1, ec.y1, ec.w)); break;
+      case 'blast': blast(s, ec.x, ec.y, ec.R * 0.85, 1, 180, p, 'player', -1, { small: true }); break;
+      case 'shot': { const pr = spawnProj(s, ec.x, ec.y, ec.ang, ec.speed, ec.r, 1, 'player', p.id, 60); pr.ghost = true; break; }
+    }
+  }
+  function updateEchoes(s) {
+    for (let i = s.echoes.length - 1; i >= 0; i--) {
+      if (s.t >= s.echoes[i].t) { const ec = s.echoes[i]; s.echoes.splice(i, 1); fireEcho(s, ec); }
+    }
+  }
+
+  // Player strikes shatter husks on the Hollow's floor (denial)
+  function trampleHusks(s, x, y, test) {
+    if (!s.hollowFloor) return;
+    for (let i = s.husks.length - 1; i >= 0; i--) {
+      const h = s.husks[i];
+      if (test(h)) {
+        s.husks.splice(i, 1);
+        ev(s, 'trample', { x: h.x, y: h.y, body: h.body, facing: h.facing, r: h.r });
+      }
+    }
+  }
+
+  // Advance an entity's attack state machine by dt (its own time frame)
+  function updateAttack(s, e, dt) {
+    const a = e.atk;
+    if (!a) { e.state = 'move'; return; }
+    e.st += dt;
+    if (e.state === 'windup') {
+      if (e.st >= a.windup * (e.wmul || 1)) {
+        e.state = 'strike'; e.st = 0;
+        strikeStart(s, e);
+      }
+    } else if (e.state === 'strike') {
+      if (!e.alive) return;
+      const ca = Math.cos(e.adir), sa = Math.sin(e.adir);
+      if (a.kind === 'dash') {
+        const step = e.dashV * dt;
+        e.vx = ca * e.dashV; e.vy = sa * e.dashV;
+        PZ.Physics.move(s, e, ca * step, sa * step);
+        e.dist += step;
+        let stop = e.colHit;
+        const list = s.entities;
+        for (let i = 0; i < list.length; i++) {
+          const t = list[i];
+          if (!canHit(e.team, e.id, t) || e.hitSet.indexOf(t.id) >= 0) continue;
+          if (V.dist2(t.x, t.y, e.x, e.y) <= (t.r + e.r + (a.width || 0) * 0.3) ** 2) {
+            e.hitSet.push(t.id);
+            const side = Math.sign((t.x - e.x) * -sa + (t.y - e.y) * ca) || 1;
+            const kx = ca * 0.6 + -sa * side * 0.8, ky = sa * 0.6 + ca * side * 0.8;
+            const kl = Math.sqrt(kx * kx + ky * ky);
+            const gore = e.isPlayer && s.mods.gore;
+            damage(s, t, a.dmg + (gore ? 1 : 0), e, kx / kl, ky / kl, a.knock * (gore ? 1.6 : 1), { atk: true, base: a.dmg });
+            if (!a.pierce) stop = true;
+          }
+        }
+        if (e.isPlayer) trampleHusks(s, e.x, e.y, (h) => V.dist(h.x, h.y, e.x, e.y) < h.r + e.r);
+        if (stop || e.st >= a.strike) {
+          e.state = 'recover'; e.st = 0;
+          e.vx *= 0.15; e.vy *= 0.15;
+          ev(s, 'land', { id: e.id, x: e.x, y: e.y, ang: e.adir });
+          if (e.isPlayer && s.mods.echo && e.dashX0 !== undefined) s.echoes.push({ t: s.t + 0.3, kind: 'dash', x: e.dashX0, y: e.dashY0, x1: e.x, y1: e.y, w: e.r + (a.width || 0) * 0.3, ang: e.adir });
+        }
+        return;
+      }
+      if (a.kind === 'arc' && e.lungeV) {
+        PZ.Physics.move(s, e, ca * e.lungeV * dt, sa * e.lungeV * dt);
+      }
+      if (e.st >= a.strike) { e.state = 'recover'; e.st = 0; }
+    } else if (e.state === 'recover') {
+      if (e.st >= a.recover * (e.reaperReady ? 0.3 : 1)) {
+        e.state = 'move'; e.st = 0;
+        e.cd = e.reaperReady ? 0 : a.cd;
+        e.reaperReady = false;
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ portal
+  function openPortal(s) {
+    if (s.portalOpen) return;
+    if (s.boss && !PZ.Bosses.allDead(s)) return;
+    s.portalOpen = true;
+    ev(s, 'portal', { x: s.arena.portal.x, y: s.arena.portal.y });
+  }
+
+  // ------------------------------------------------------------------ floor creation
+  // run: run state (see run.js). type: combat|elite|ossuary|boss
+  function createFloor(run, type, carry) {
+    const bal = run.bal;
+    const floor = run.floor;
+    const act = Math.min(3, Math.ceil(floor / 4));
+    const rng = new PZ.RNG(PZ.hashString(run.seed + '|floor|' + floor));
+    const boss = type === 'boss';
+    const arena = PZ.Arena.generate(rng.fork('arena'), bal, { act, boss, type });
+    const s = {
+      run, bal, mods: run.mods, rng, arena, type, floor, act, boss,
+      t: 0, realT: 0, floorTime: 0, timeScale: 0, tsTarget: 0,
+      entities: [], husks: [], projs: [], events: [],
+      player: null, nextId: 1, hitStop: 0, slowmoT: 0, possessT: 0,
+      portalOpen: false, dreadTolled: false, nextShadeT: 0,
+      outcome: null, deathCause: null, startPhase: false,
+      stats: { kills: 0, essence: 0, possessions: 0, ejections: 0, damageTaken: 0 },
+      hostFloors: carry && carry.hostFloors ? carry.hostFloors : 0,
+      prevBody: carry ? carry.prevBody : null,
+      gorgeCount: 0, wardUsed: false, secondSkinUsed: false,
+      flowT: 0, attackers: 0, bellT: 0, hollowFloor: false,
+      consumed: { attack: false, alt: false, possess: false },
+      legionCd: 0, swapCd: 0,
+      combo: { n: 0, last: -99 }, echoes: [], possessAt: -99,
+    };
+
+    // Player
+    const st = arena.start;
+    if (carry && carry.body && carry.body !== 'spirit') {
+      const e = makePlayerHost(s, carry.body, st.x, st.y, carry.elite, carry);
+      e.facing = -Math.PI / 2;
+    } else {
+      makeSpirit(s, st.x, st.y);
+    }
+
+    // Enemies
+    if (boss) {
+      PZ.Bosses.setup(s, rng.fork('boss'));
+    } else {
+      populate(s, rng.fork('pop'), type);
+    }
+
+    // Starting husks (first floor) / lone husk if arriving as a spirit
+    if (floor === 1 && !(carry && carry.body)) {
+      s.startPhase = true;
+      const choices = run.startBodies;
+      const n = choices.length;
+      for (let i = 0; i < n; i++) {
+        const a = -Math.PI / 2 + (i - (n - 1) / 2) * 0.9;
+        const h = {
+          id: s.nextId++, body: choices[i], elite: null,
+          x: st.x + Math.cos(a) * 120, y: st.y + Math.sin(a) * 120 + 20,
+          facing: -Math.PI / 2, r: B[choices[i]].r, t: 99, max: 99, infinite: true, marked: true, start: true, born: 0,
+        };
+        s.husks.push(h);
+      }
+      for (const e of s.entities) if (e.team === 'enemy') e.asleep = true;
+    } else if (s.player.body === 'spirit') {
+      const body = rng.pick(['rat', 'hound', 'archer']);
+      s.husks.push({ id: s.nextId++, body, elite: null, x: st.x, y: st.y - 90, facing: -Math.PI / 2, r: B[body].r, t: 99, max: 99, infinite: true, marked: true, born: 0, start: true });
+      s.startPhase = true;
+      for (const e of s.entities) if (e.team === 'enemy') e.asleep = true;
+    } else {
+      // brief grace: enemies wake after a moment
+      for (const e of s.entities) if (e.team === 'enemy' && !e.def.boss) { e.asleep = true; e.wakeT = 0.8 + rng.range(0, 0.6); }
+    }
+    if (type === 'ossuary') {
+      const unseen = PZ.ROSTER.filter((b) => !run.seen[b] && B[b].act <= act + 1);
+      const pool = unseen.length >= 3 ? unseen : PZ.ROSTER.filter((b) => B[b].act <= act + 1);
+      rng.shuffle(pool);
+      for (let i = 0; i < 3 && i < pool.length; i++) {
+        const c = rng.pick(arena.spawnCells);
+        s.husks.push({ id: s.nextId++, body: pool[i], elite: null, x: c.x, y: c.y, facing: rng.range(0, 6.28), r: B[pool[i]].r, t: 99, max: 99, infinite: true, marked: true, born: 0 });
+      }
+    }
+    for (const e of s.entities) computeAtk(s, e);
+    PZ.AI.recomputeFlow(s);
+    return s;
+  }
+
+  function populate(s, rng, type) {
+    const bal = s.bal, act = s.act;
+    let budget = bal.budgetBase + bal.budgetPerFloor * s.floor;
+    if (type === 'elite') budget = Math.round(budget * bal.eliteBudgetMul);
+    if (type === 'ossuary') budget = Math.round(budget * bal.ossuaryBudgetMul);
+    const avail = PZ.ROSTER.filter((b) => B[b].act <= act);
+    const chance = bal.eliteChanceByAct[act];
+    let forced = bal.extraElites + s.mods.extraElites + (type === 'elite' ? 1 : 0);
+    const picks = []; // {body, elite}
+    let guard = 0;
+    while (budget > 0 && guard++ < 200) {
+      const options = avail.filter((b) => B[b].cost <= budget);
+      if (!options.length) break;
+      const b = rng.weighted(options, (k) => (B[k].act === act ? 1.7 : 1) * (k === 'caller' ? 0.6 : 1));
+      let elite = null;
+      if (b !== 'rat' && (forced > 0 || rng.chance(chance))) {
+        elite = rng.pick(PZ.ELITE_KEYS);
+        if (forced > 0) forced--;
+      }
+      picks.push({ body: b, elite });
+      budget -= B[b].cost + (elite ? bal.eliteCost : 0);
+    }
+    // keyholder: weighted toward sturdier enemies; elite from act 2
+    const kIdx = picks.indexOf(rng.weighted(picks, (p) => B[p.body].cost));
+    if (act >= 2 && kIdx >= 0 && !picks[kIdx].elite) picks[kIdx].elite = rng.pick(PZ.ELITE_KEYS);
+
+    // clusters far from the start; the keyholder's cluster is the farthest
+    const st = s.arena.start;
+    const far = s.arena.spawnCells.filter((c) => V.dist(c.x, c.y, st.x, st.y) > 420);
+    const clusters = [];
+    const nc = Math.min(4, Math.max(2, Math.ceil(picks.length / 3)));
+    for (let i = 0; i < nc; i++) clusters.push(rng.pick(far));
+    clusters.sort((a, b) => V.dist(b.x, b.y, st.x, st.y) - V.dist(a.x, a.y, st.x, st.y));
+    // order so the keyholder + guards land in cluster 0
+    const order = picks.map((p, i) => i);
+    if (kIdx > 0) { order.splice(order.indexOf(kIdx), 1); order.unshift(kIdx); }
+    const placed = [];
+    const guards = Math.max(2, Math.round(picks.length * 0.35)); // keyholder's cluster is crowded
+    order.forEach((pi, n) => {
+      const pk = picks[pi];
+      const c = n < guards ? clusters[0] : clusters[1 + ((n - guards) % Math.max(1, nc - 1))];
+      let best = null;
+      for (let k = 0; k < 30; k++) {
+        const cand = rng.pick(far);
+        if (V.dist(cand.x, cand.y, c.x, c.y) > 140 && k < 25) continue;
+        let ok = true;
+        for (const p of placed) if (V.dist(p.x, p.y, cand.x, cand.y) < 46) { ok = false; break; }
+        if (ok) { best = cand; break; }
+      }
+      if (!best) best = rng.pick(far);
+      placed.push(best);
+      const e = makeEntity(s, pk.body, best.x + rng.range(-6, 6), best.y + rng.range(-6, 6), 'enemy', { facing: Math.atan2(st.y - best.y, st.x - best.x) });
+      e.cd = rng.range(0.3, 1.2);
+      if (pk.elite) applyElite(e, pk.elite);
+      if (pi === kIdx) { const bonus = act >= 2 ? 2 : 1; e.keyholder = true; e.maxHp += bonus; e.hp += bonus; }
+    });
+  }
+
+  // ------------------------------------------------------------------ step
+  const dirTmp = { x: 0, y: 0 };
+
+  function step(s, input, dt) {
+    s.consumed.attack = s.consumed.alt = s.consumed.possess = false;
+    // remember previous positions for interpolation
+    for (let i = 0; i < s.entities.length; i++) { const e = s.entities[i]; e.px = e.x; e.py = e.y; }
+    for (let i = 0; i < s.projs.length; i++) { const p = s.projs[i]; p.px = p.x; p.py = p.y; }
+    s.realT += dt;
+    if (s.outcome) { s.timeScale += (0.0 - s.timeScale) * 0.1; return; }
+
+    if (s.hitStop > 0) { s.hitStop -= dt; return; }
+
+    const p = s.player;
+    // -------- time scale
+    let target;
+    const pspeed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
+    const frac = V.clamp(pspeed / Math.max(1, p.speed), 0, 1);
+    target = Math.pow(frac, s.bal.timeCurve);
+    if (p.state !== 'move') target = 1;
+    if (p.knockT > 0) target = Math.max(target, 0.8);
+    if (input.wait) target = 1;
+    if (s.startPhase && p.body === 'spirit') target = Math.max(target, 0); // world asleep anyway
+    if (s.possessT > 0) { s.possessT -= dt; target = 0.04; }
+    if (s.slowmoT > 0) { s.slowmoT -= dt; target = Math.min(target, 0.18); }
+    const resp = target > s.timeScale ? 22 : s.bal.timeResponse;
+    s.timeScale += (target - s.timeScale) * (1 - Math.exp(-resp * dt));
+    if (s.timeScale < 0.002 && target === 0) s.timeScale = 0;
+    s.tsTarget = target;
+    const wdt = dt * s.timeScale;
+    s.t += wdt;
+    s.floorTime += wdt;
+
+    // -------- player
+    updatePlayer(s, input, dt, wdt);
+
+    // -------- world
+    if (wdt > 0) {
+      s.flowT -= wdt;
+      if (s.flowT <= 0) { PZ.AI.recomputeFlow(s); s.flowT = 0.2; }
+      s.attackers = 0;
+      for (const e of s.entities) if (e.alive && e.team === 'enemy' && (e.state === 'windup' || e.state === 'strike') && !e.def.boss && e.body !== 'shade') s.attackers++;
+      const list = s.entities;
+      for (let i = 0; i < list.length; i++) {
+        const e = list[i];
+        if (!e.alive || e.isPlayer) continue;
+        updateTimers(e, wdt);
+        PZ.AI.update(s, e, wdt);
+        knockMove(s, e, wdt);
+      }
+      if (s.boss) PZ.Bosses.update(s, wdt);
+      if (s.echoes.length) updateEchoes(s);
+      updateProjectiles(s, wdt);
+      updateHusks(s, wdt);
+      updateDread(s, wdt);
+      updateBells(s, wdt);
+      updateRot(s, wdt);
+    }
+    PZ.Physics.separate(s);
+    for (const e of s.entities) if (e.alive) {
+      PZ.Physics.move(s, e, 0, 0);
+      if (PZ.Physics.overPit(s, e)) {
+        e.fellInPit = true;
+        ev(s, 'fall', { x: e.x, y: e.y, id: e.id });
+        if (e.isPlayer) { s.stats.damageTaken += e.hp; kill(s, e, e.lastHitBy, 'the pit'); }
+        else kill(s, e, e.lastHitBy, 'the pit');
+      }
+    }
+    // cleanup
+    if (s.entities.length > 64 || (s.realT * 120 | 0) % 60 === 0) s.entities = s.entities.filter((e) => e.alive);
+    // portal
+    const pl = s.player;
+    if (s.portalOpen && pl.alive && V.dist(pl.x, pl.y, s.arena.portal.x, s.arena.portal.y) < 34 + pl.r) {
+      s.outcome = 'exit';
+      let left = 0;
+      for (const e of s.entities) if (e.alive && e.team === 'enemy' && e.body !== 'shade') left++;
+      s.clean = left === 0;
+      if (s.clean) s.stats.essence += s.bal.cleanBonus + (s.mods.robber ? 1 : 0);
+      ev(s, 'exit', { x: pl.x, y: pl.y });
+    }
+  }
+
+  function updateTimers(e, wdt) {
+    if (e.invuln > 0) e.invuln -= wdt;
+    if (e.flash > 0) e.flash -= wdt * 8;
+    if (e.cd > 0 && e.state === 'move') e.cd -= wdt;
+    if (e.provokeT > 0) e.provokeT -= wdt;
+    if (e.polterT > 0) e.polterT -= wdt;
+    if (e.wakeT !== undefined && e.asleep) { e.wakeT -= wdt; if (e.wakeT <= 0) { e.asleep = false; e.wakeT = undefined; } }
+  }
+
+  function knockMove(s, e, dt) {
+    if (e.knockT > 0 || e.kx !== 0 || e.ky !== 0) {
+      e.knockT -= dt;
+      e.wallImpact = 0;
+      PZ.Physics.move(s, e, e.kx * dt, e.ky * dt);
+      const f = Math.exp(-dt * 9);
+      e.kx *= f; e.ky *= f;
+      if (Math.abs(e.kx) + Math.abs(e.ky) < 8) { e.kx = 0; e.ky = 0; }
+      if (e.wallImpact > 140 && e.slamSrc && e.alive) {
+        const src = e.slamSrc; e.slamSrc = null;
+        ev(s, 'slam', { x: e.x, y: e.y, id: e.id, nx: e.colNx || 0, ny: e.colNy || 0, r: e.r });
+        damage(s, e, 1 + (src.isPlayer && s.mods.juggernaut ? 1 : 0), src, e.colNx || 0, e.colNy || 0, 0);
+      }
+    }
+  }
+
+  function updatePlayer(s, input, dt, wdt) {
+    const p = s.player;
+    if (!p.alive) return;
+    if (p.invuln > 0) p.invuln -= wdt;
+    if (p.flash > 0) p.flash -= dt * 8;
+    if (p.cd > 0 && p.state === 'move') p.cd -= dt;
+    if (s.legionCd > 0) s.legionCd -= dt;
+    if (s.swapCd > 0) s.swapCd -= wdt;
+    const locked = s.possessT > 0;
+
+    // aim
+    const aimAng = Math.atan2(input.ay - p.y, input.ax - p.x);
+
+    // movement
+    let mx = input.mx, my = input.my;
+    const ml = Math.sqrt(mx * mx + my * my);
+    if (ml > 1) { mx /= ml; my /= ml; }
+    if (locked) { mx = 0; my = 0; }
+    let maxSp = p.speed;
+    if (p.state === 'windup') maxSp *= p.def.aimSlow || 0.35;
+    if (p.state === 'recover') maxSp *= 0.6;
+    const tx = mx * maxSp, ty = my * maxSp;
+    if (!(p.state === 'strike' && p.atk && p.atk.kind === 'dash')) {
+      const accelling = tx * tx + ty * ty >= p.vx * p.vx + p.vy * p.vy;
+      const accelT = accelling ? (p.def.accel || s.bal.accelTime) : s.bal.decelTime;
+      const maxDv = (p.speed / accelT) * dt;
+      let dvx = tx - p.vx, dvy = ty - p.vy;
+      const dl = Math.sqrt(dvx * dvx + dvy * dvy);
+      if (dl > maxDv) { dvx *= maxDv / dl; dvy *= maxDv / dl; }
+      p.vx += dvx; p.vy += dvy;
+      PZ.Physics.move(s, p, p.vx * dt, p.vy * dt);
+      p.dist += Math.sqrt(p.vx * p.vx + p.vy * p.vy) * dt;
+    }
+    // knockback on player runs in real time
+    knockMove(s, p, dt);
+
+    // facing
+    if (p.body === 'spirit') {
+      if (ml > 0.1) p.facing = V.lerpAngle(p.facing, Math.atan2(my, mx), 1 - Math.exp(-dt * 14));
+    } else if (p.state === 'move') {
+      p.facing = aimAng;
+    }
+
+    // attacks
+    if (p.body !== 'spirit' && p.atk) {
+      if (p.state === 'move' && p.cd <= 0 && input.attack && !locked) {
+        s.consumed.attack = true;
+        beginAttack(s, p, aimAng);
+      }
+      if (p.state !== 'move') updateAttack(s, p, dt);
+      // Legion alt-fire: previous host's attack
+      if (s.mods.legion && input.alt && s.prevBody && s.legionCd <= 0 && p.state === 'move' && !locked && B[s.prevBody].attack) {
+        s.consumed.alt = true;
+        const saved = p.atk;
+        const tmpE = { atk: null, def: B[s.prevBody], team: 'player', isPlayer: true };
+        computeAtk(s, tmpE);
+        p.atk = tmpE.atk;
+        beginAttack(s, p, aimAng);
+        p.legionRestore = saved;
+        s.legionCd = tmpE.atk.cd * 2;
+      }
+      if (p.legionRestore && p.state === 'move') { p.atk = p.legionRestore; p.legionRestore = null; }
+    }
+
+    if (!p.alive) return; // detonated
+    // possession
+    if (!locked) {
+      for (let i = 0; i < s.husks.length; i++) {
+        const h = s.husks[i];
+        const d = V.dist(h.x, h.y, p.x, p.y);
+        const reach = h.r + p.r + 6;
+        if (d > reach) continue;
+        if (p.body === 'spirit' || (input.possess && p.state === 'move' && s.swapCd <= 0)) {
+          if (input.possess) s.consumed.possess = true;
+          possess(s, h);
+          return;
+        }
+      }
+    }
+    // spirit touch: Wraith Touch, Phantom Pain, Poltergeist
+    const m = s.mods;
+    if (p.body === 'spirit' && (m.wraithTouch || m.phantomPain || m.poltergeist)) {
+      for (const e of s.entities) {
+        if (!e.alive || e.team !== 'enemy' || e.def.unkillable || e.body === 'hollow') continue;
+        if (V.dist(e.x, e.y, p.x, p.y) >= e.r + p.r + 2) continue;
+        const a = Math.atan2(e.y - p.y, e.x - p.x);
+        if (m.phantomPain && !e.painMark && !e.def.boss) { e.painMark = true; ev(s, 'mark', { id: e.id, x: e.x, y: e.y }); }
+        if (m.wraithTouch && e.hp <= 1 && !e.def.boss) damage(s, e, 1, p, Math.cos(a), Math.sin(a), 120);
+        else if (m.poltergeist && e.polterT <= 0) { e.polterT = 1.5; damage(s, e, 1, p, Math.cos(a), Math.sin(a), 150, { cause: 'a poltergeist' }); }
+      }
+    }
+  }
+
+  function updateProjectiles(s, wdt) {
+    const obs = s.arena.obstacles;
+    for (let i = 0; i < s.projs.length; i++) {
+      const pr = s.projs[i];
+      if (!pr.alive) continue;
+      pr.x += pr.vx * wdt; pr.y += pr.vy * wdt;
+      pr.life -= wdt;
+      let dead = pr.life <= 0;
+      for (let k = 0; k < obs.length && !dead; k++) if (V.pointInObstacle(obs[k], pr.x, pr.y, pr.r * 0.5)) {
+        ev(s, 'spark', { x: pr.x, y: pr.y, ang: Math.atan2(pr.vy, pr.vx) });
+        if (pr.bounces > 0) { bounce(pr, obs[k]); pr.bounces--; pr.life = Math.max(pr.life, 0.8); break; }
+        dead = true;
+      }
+      if (!dead) {
+        for (const t of s.entities) {
+          if (!canHit(pr.team, pr.ownerId, t)) continue;
+          if (V.dist2(t.x, t.y, pr.x, pr.y) <= (t.r + pr.r) ** 2) {
+            const sp = Math.sqrt(pr.vx * pr.vx + pr.vy * pr.vy) || 1;
+            const src = s.entities.find((e) => e.id === pr.ownerId) || { team: pr.team, def: {}, x: pr.x - pr.vx, y: pr.y - pr.vy, body: 'archer', isPlayer: pr.team === 'player', hp: 0, maxHp: 1 };
+            damage(s, t, pr.dmg, src, pr.vx / sp, pr.vy / sp, pr.knock, { atk: !!pr.atk });
+            dead = true;
+            break;
+          }
+        }
+      }
+      if (dead) pr.alive = false;
+    }
+    if (s.projs.length > 40) s.projs = s.projs.filter((p) => p.alive);
+    else for (let i = s.projs.length - 1; i >= 0; i--) if (!s.projs[i].alive) s.projs.splice(i, 1);
+  }
+
+  function updateHusks(s, wdt) {
+    for (let i = s.husks.length - 1; i >= 0; i--) {
+      const h = s.husks[i];
+      if (h.infinite || h.marked) continue;
+      h.t -= wdt;
+      if (h.t <= 0) { s.husks.splice(i, 1); ev(s, 'huskfade', { x: h.x, y: h.y, body: h.body, facing: h.facing, r: h.r }); }
+    }
+  }
+
+  function updateDread(s, wdt) {
+    if (s.boss || s.startPhase) return;
+    const delay = s.bal.dreadDelay + s.mods.dreadDelayAdd;
+    if (!s.dreadTolled && s.floorTime >= delay) {
+      s.dreadTolled = true;
+      s.nextShadeT = s.floorTime;
+      ev(s, 'toll', {});
+    }
+    if (s.dreadTolled && s.floorTime >= s.nextShadeT) {
+      s.nextShadeT += s.bal.shadeInterval;
+      let n = 0;
+      for (const e of s.entities) if (e.alive && e.body === 'shade') n++;
+      if (n < 4) {
+        const W = s.arena.W, H = s.arena.H;
+        const p = s.player;
+        // spawn on the edge farthest from the player
+        const cands = [[W / 2, 20], [W / 2, H - 20], [20, H / 2], [W - 20, H / 2], [20, 20], [W - 20, 20], [20, H - 20], [W - 20, H - 20]];
+        let best = cands[0], bd = -1;
+        for (const c of cands) { const d = V.dist(c[0], c[1], p.x, p.y); if (d > bd) { bd = d; best = c; } }
+        const e = makeEntity(s, 'shade', best[0], best[1], 'enemy');
+        e.speed = s.bal.shadeSpeed;
+        if (s.mods.blackBell) { e.maxHp = 2; e.hp = 2; }
+        computeAtk(s, e);
+        ev(s, 'shade', { x: e.x, y: e.y, id: e.id });
+      }
+    }
+  }
+
+  function updateBells(s, wdt) {
+    const bells = s.arena.bells;
+    if (!bells.length) return;
+    const I = s.bal.bellInterval, W = s.bal.bellWindup;
+    for (const b of bells) {
+      const prev = ((s.t - wdt + b.offset) % I + I) % I;
+      const cur = ((s.t + b.offset) % I + I) % I;
+      b.charge = cur > I - W ? (cur - (I - W)) / W : 0;
+      if (cur < prev) {
+        // ring fires
+        ev(s, 'bell', { x: b.x, y: b.y });
+        for (const t of s.entities.slice()) {
+          if (!t.alive) continue;
+          if (V.circleInRing(t.x, t.y, t.r, b.x, b.y, 34, 170)) {
+            const a = Math.atan2(t.y - b.y, t.x - b.x);
+            damage(s, t, 1, null, Math.cos(a), Math.sin(a), 220, { team: 'world', cause: 'the bell' });
+          }
+        }
+      }
+    }
+  }
+
+  function updateRot(s, wdt) {
+    const p = s.player;
+    if (!p.alive || p.body === 'spirit') return;
+    if (s.startPhase) return;
+    if (p.rotPause > 0) { p.rotPause -= wdt; return; }
+    const interval = s.bal.rotInterval / (s.bal.rotMul * s.mods.rotMul);
+    p.rot += wdt;
+    if (p.rot >= interval) {
+      p.rot -= interval;
+      p.hp -= 1; p.flash = 1;
+      s.stats.damageTaken++;
+      ev(s, 'rot', { x: p.x, y: p.y, id: p.id });
+      if (p.hp <= 0) kill(s, p, null, 'rot');
+    }
+  }
+
+  PZ.Game = {
+    createFloor, step, makeEntity, computeAtk, applyElite, damage, kill, blast, beginAttack,
+    updateAttack, spawnProj, summonRat, makeHusk, canHit, ev, openPortal, possess, huskVitality,
+  };
+})();

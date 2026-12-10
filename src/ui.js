@@ -1,0 +1,521 @@
+// DOM UI: HUD, banners, screens (title, tiers, draft, doors, shrine, pact, summary, settings, codex, pause).
+(function () {
+  const PZ = (globalThis.PZ = globalThis.PZ || {});
+  const B = PZ.BODIES;
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  // ------------------------------------------------------------------ storage
+  const KEY = 'possession.v1';
+  function defaults() {
+    return {
+      settings: { palette: 'ink', shake: 1, reduceMotion: false, dither: 2, fps: false, volume: 0.7 },
+      unlocked: 0, records: {}, codex: { bodies: {}, perks: {} }, runs: 0,
+    };
+  }
+  function load() {
+    try {
+      const d = JSON.parse(localStorage.getItem(KEY) || 'null');
+      if (!d) return defaults();
+      const base = defaults();
+      return Object.assign(base, d, { settings: Object.assign(base.settings, d.settings || {}), codex: Object.assign(base.codex, d.codex || {}) });
+    } catch (e) { return defaults(); }
+  }
+  function save(store) { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) { /* private mode */ } }
+
+  // ------------------------------------------------------------------ body icons (rendered from the rigs)
+  const iconCache = {};
+  function bodyIcon(body) {
+    if (iconCache[body]) return iconCache[body];
+    const c = document.createElement('canvas');
+    c.width = c.height = 96;
+    const ctx = c.getContext('2d');
+    const def = B[body] || B.rat;
+    const r = Math.min(26, 30 * 14 / Math.max(14, def.r * (body === 'lancer' || body === 'twin' ? 1.7 : 1.15)));
+    const e = { id: -1, body, def, r, x: 48, y: 48, facing: 0, vx: 0, vy: 0, state: 'move', atk: null, dist: 0, speed: 1, st: 0 };
+    const a = PZ.Rigs.createAnim(e);
+    a.t = 1.3; a.facing.reset(body === 'lancer' || body === 'twin' ? -0.6 : -0.35); a.axis = 0;
+    const x = body === 'lancer' || body === 'twin' ? 36 : 50;
+    PZ.Rigs.updateAnim(a, e, x, 50, 0);
+    a.facing.y = body === 'lancer' || body === 'twin' ? -0.6 : -0.35;
+    if (a.chain) { for (let i = 0; i < 60; i++) PZ.Rigs.updateAnim(a, e, x, 50, 1 / 60); a.facing.y = body === 'lancer' || body === 'twin' ? -0.6 : -0.35; }
+    a.stretch.y = 1; a.off.y = 0; a.lean.y = 0; a.pop.y = 1; a.bob = 0;
+    PZ.Rigs.draw(ctx, a, e, { fill: '#fff', detail: 'rgba(0,0,0,0)', outline: null, lw: 2 }, 1);
+    // punch details out as transparent
+    ctx.globalCompositeOperation = 'destination-out';
+    PZ.Rigs.draw(ctx, a, e, { fill: 'rgba(0,0,0,0)', detail: '#000', outline: null, lw: 2 }, 1);
+    ctx.globalCompositeOperation = 'source-over';
+    iconCache[body] = c.toDataURL();
+    return iconCache[body];
+  }
+  function glyphHTML(body, cls) {
+    const u = bodyIcon(body);
+    return `<span class="${cls || 'glyph'}" style="-webkit-mask-image:url(${u});mask-image:url(${u})"></span>`;
+  }
+
+  // ------------------------------------------------------------------ helpers
+  const screen = () => $('screen');
+  // 'deep' screens are text-heavy: the backdrop dims further so text never sits on bright pillar outlines
+  function setScreen(html) { screen().innerHTML = html; PZ.UI.deep = html.indexOf('scr deep') >= 0; }
+  function clear() { screen().innerHTML = ''; PZ.UI.deep = false; }
+  const ROMAN = ['', 'I', 'II', 'III'];
+  const ROOM = {
+    combat: { g: '✕', name: 'Combat', desc: 'A fight. Then a perk.' },
+    elite: { g: '✸', name: 'Elite', desc: 'A harder fight with a marked elite. A rare perk.' },
+    shrine: { g: '△', name: 'Shrine', desc: 'No fight. Spend essence.' },
+    pact: { g: '☍', name: 'Pact', desc: 'No fight. Take a curse for a rare perk.' },
+    ossuary: { g: '☠', name: 'Ossuary', desc: 'Light resistance. Unknown bodies wait.' },
+    boss: { g: '♛', name: 'Boss', desc: '' },
+  };
+
+  function bindKeys(handler) {
+    const fn = (ev) => { if (handler(ev) === true) ev.preventDefault(); };
+    window.addEventListener('keydown', fn);
+    return () => window.removeEventListener('keydown', fn);
+  }
+  let unbind = null;
+  function keys(handler) { if (unbind) unbind(); unbind = handler ? bindKeys(handler) : null; }
+
+  function tilt(el) {
+    el.addEventListener('mousemove', (ev) => {
+      const r = el.getBoundingClientRect();
+      const x = (ev.clientX - r.left) / r.width - 0.5, y = (ev.clientY - r.top) / r.height - 0.5;
+      el.style.transform = `perspective(700px) rotateY(${x * 14}deg) rotateX(${-y * 14}deg) translateY(-6px)`;
+    });
+    el.addEventListener('mouseleave', () => { el.style.transform = ''; });
+  }
+
+  // ------------------------------------------------------------------ HUD
+  const hud = { hp: -1, max: -1, body: '', elite: '', ess: -1, status: '', floor: '', room: '', perks: '', dread: '', hint: '' };
+  function showHUD(on) { $('hud').classList.toggle('hidden', !on); $('hint').classList.toggle('hidden', !on); if (!on) $('bossbar').classList.add('hidden'); }
+  function resetHUD() { for (const k in hud) hud[k] = typeof hud[k] === 'number' ? -1 : ''; }
+
+  function updateHUD(s, run) {
+    const p = s.player;
+    // body
+    const body = p.body;
+    if (hud.body !== body) {
+      hud.body = body;
+      $('hud-body').textContent = B[body].name.toUpperCase();
+      const g = $('hud-glyph'); const u = bodyIcon(body);
+      g.style.webkitMaskImage = g.style.maskImage = `url(${u})`;
+    }
+    const el = p.elite ? PZ.ELITES[p.elite].name : '';
+    if (hud.elite !== el) { hud.elite = el; $('hud-elite').textContent = el; }
+    // hp pips
+    const hp = p.body === 'spirit' ? 1 : Math.max(0, p.hp), max = p.body === 'spirit' ? 1 : p.maxHp;
+    if (hud.max !== max) {
+      hud.max = max; hud.hp = -1;
+      let h = '';
+      for (let i = 0; i < max; i++) h += '<span class="pip"></span>';
+      $('hud-hp').innerHTML = h;
+    }
+    if (hud.hp !== hp) {
+      const pips = $('hud-hp').children;
+      for (let i = 0; i < pips.length; i++) {
+        const on = i < hp;
+        const was = pips[i].classList.contains('on');
+        pips[i].classList.toggle('on', on);
+        if (on && !was && hud.hp >= 0) { pips[i].classList.remove('pop'); void pips[i].offsetWidth; pips[i].classList.add('pop'); }
+        if (!on && was) { pips[i].classList.remove('lost'); void pips[i].offsetWidth; pips[i].classList.add('lost'); }
+      }
+      hud.hp = hp;
+    }
+    // status
+    let st;
+    if (p.body === 'spirit') st = s.startPhase ? 'choose a body' : 'exposed — reach a husk';
+    else st = s.swapCd > 0 ? `swap in ${Math.ceil(s.swapCd)}s` : 'swap ready';
+    if (hud.status !== st) { hud.status = st; $('hud-status').textContent = st; }
+    // floor
+    const fl = `FLOOR ${run.floor} / ${run.bal.floors} · ACT ${ROMAN[s.act]}`;
+    if (hud.floor !== fl) { hud.floor = fl; $('hud-floor').textContent = fl; }
+    const room = (s.boss ? (s.bossName || 'boss') : ROOM[s.type].name) + (run.tier ? ` · GRAVE ${run.tier}` : '');
+    if (hud.room !== room) { hud.room = room; $('hud-room').textContent = room; }
+    // essence
+    const ess = run.essence + s.stats.essence;
+    if (hud.ess !== ess) { hud.ess = ess; $('hud-essence').textContent = '◆ ' + ess; }
+    // dread
+    let dr = '';
+    if (!s.boss && !s.startPhase) {
+      const delay = s.bal.dreadDelay + s.mods.dreadDelayAdd;
+      if (s.dreadTolled) dr = '♪ TOLLING';
+      else { const left = Math.ceil(delay - s.floorTime); dr = left <= 20 ? `♪ ${left}` : ''; }
+    }
+    if (hud.dread !== dr) { hud.dread = dr; const d = $('hud-dread'); d.textContent = dr; d.classList.toggle('tolling', s.dreadTolled); }
+    // perks
+    const pk = run.perks.join(',') + '|' + run.relics.join(',') + '|' + run.curses.join(',');
+    if (hud.perks !== pk) {
+      hud.perks = pk;
+      let h = '';
+      for (const t in PZ.RESONANCE) {
+        const n = run.mods.tags[t] || 0;
+        if (!n) continue;
+        const R = PZ.RESONANCE[t], awake = n >= PZ.RES_AT;
+        h += `<span class="res-chip${awake ? ' awake' : ''}" title="${PZ.TAG_NAME[t]} ${Math.min(n, PZ.RES_AT)}/${PZ.RES_AT} — ${esc(R.name)}: ${esc(R.desc)}">${PZ.TAG_GLYPH[t]}<b>${awake ? esc(R.name) : n + '/' + PZ.RES_AT}</b></span>`;
+      }
+      for (const id of run.relics) h += perkIco(id, 'relic');
+      for (const id of run.perks) h += perkIco(id, '');
+      for (const id of run.curses) h += perkIco(id, 'curse');
+      $('hud-perks').innerHTML = h;
+    }
+    // boss bar
+    const bb = $('bossbar');
+    if (s.boss) {
+      bb.classList.remove('hidden');
+      bb.querySelector('.boss-name').textContent = s.bossName || '';
+      if (s.hollowFloor) {
+        const h = s.hollow;
+        bb.querySelector('.boss-track').style.display = 'none';
+        let c = '';
+        for (let i = 0; i < h.maxCores; i++) c += `<span class="${i < h.cores ? 'on' : ''}"></span>`;
+        const cs = bb.querySelector('.boss-cores');
+        if (cs.dataset.k !== c) { cs.innerHTML = c; cs.dataset.k = c; }
+      } else {
+        let hp = 0, mx = 0;
+        for (const u of s.bossUnits) { hp += Math.max(0, u.alive ? u.hp : 0); mx += u.maxHp; }
+        bb.querySelector('.boss-track').style.display = '';
+        bb.querySelector('.boss-fill').style.width = (100 * hp / Math.max(1, mx)).toFixed(1) + '%';
+        bb.querySelector('.boss-cores').innerHTML = '';
+      }
+    } else bb.classList.add('hidden');
+    // hint
+    let hint;
+    if (s.startPhase) hint = 'Touch a husk to possess it';
+    else if (p.body === 'spirit') hint = 'One hit ends you · reach a husk';
+    else if (s.portalOpen) hint = 'The way is open';
+    else hint = '<kbd>WASD</kbd> move · <kbd>Click</kbd> strike · <kbd>E</kbd> swap · <kbd>Space</kbd> let time pass';
+    if (hud.hint !== hint) { hud.hint = hint; $('hint').innerHTML = hint; }
+  }
+  function resTxt(run, id) {
+    const ri = PZ.Run.resonanceInfo(run, id);
+    if (!ri) return '';
+    return ` · ${PZ.TAG_NAME[ri.tag].toLowerCase()} ${Math.min(ri.need, ri.have + 1)}/${ri.need}${ri.completes ? ' — awakens ' + esc(PZ.RESONANCE[ri.tag].name) : ''}`;
+  }
+  function perkIco(id, cls) {
+    const p = PZ.PERK_BY_ID[id];
+    return `<span class="perk-ico ${cls}" title="${esc(p.name)} — ${esc(p.desc)}">${PZ.TAG_GLYPH[p.tag] || '·'}</span>`;
+  }
+  function bumpEssence() {
+    const e = $('hud-essence');
+    e.classList.add('bump');
+    requestAnimationFrame(() => requestAnimationFrame(() => e.classList.remove('bump')));
+  }
+  function essenceTarget() {
+    const r = $('hud-essence').getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  }
+
+  // ------------------------------------------------------------------ banners
+  let bannerT = null;
+  function banner(title, sub) {
+    if (!title) return;
+    const b = $('banner');
+    b.querySelector('.b-title').textContent = title;
+    b.querySelector('.b-sub').textContent = sub || '';
+    b.classList.remove('show'); void b.offsetWidth; b.classList.add('show');
+    clearTimeout(bannerT);
+    bannerT = setTimeout(() => b.classList.remove('show'), 2500);
+  }
+  function letterbox(on) { $('letterbox').classList.toggle('on', !!on); }
+
+  // ------------------------------------------------------------------ screens
+  function title(app) {
+    const st = app.store;
+    const hasDaily = true;
+    setScreen(`
+      <div class="scr title-wrap">
+        <div class="logo">POSSESSION<span class="echo" aria-hidden="true">POSSESSION</span></div>
+        <div class="tagline dim">every body is borrowed</div>
+        <div class="menu">
+          <button class="btn" data-a="begin">Descend</button>
+          ${hasDaily ? '<button class="btn ghost" data-a="daily">Daily descent</button>' : ''}
+          <div class="seed-row"><input id="seed-in" maxlength="24" placeholder="seed (optional)" spellcheck="false" /><button class="btn ghost" data-a="seed">Go</button></div>
+          <button class="btn ghost" data-a="codex">Codex</button>
+          <button class="btn ghost" data-a="settings">Settings</button>
+        </div>
+      </div>
+      <div class="foot dim">${st.runs} descents · ${Object.values(st.records).reduce((a, r) => a + (r.wins || 0), 0)} ascensions${st.unlocked ? ' · grave ' + st.unlocked + ' unlocked' : ''}</div>`);
+    const go = (seed) => {
+      if (st.unlocked > 0) tiers(app, (tier) => app.startRun(seed, tier));
+      else app.startRun(seed, 0);
+    };
+    screen().onclick = (ev) => {
+      const a = ev.target.closest('[data-a]'); if (!a) return;
+      const act = a.dataset.a;
+      if (act === 'begin') go(null);
+      if (act === 'daily') app.startRun(PZ.dailySeed(), 0);
+      if (act === 'seed') go(($('seed-in').value || '').trim() || null);
+      if (act === 'codex') codex(app);
+      if (act === 'settings') settings(app, () => title(app));
+    };
+    $('seed-in').addEventListener('keydown', (ev) => { ev.stopPropagation(); if (ev.key === 'Enter') go(($('seed-in').value || '').trim() || null); });
+    keys((ev) => { if (ev.key === 'Enter' && document.activeElement.tagName !== 'INPUT') { go(null); return true; } });
+  }
+
+  function tiers(app, onPick) {
+    const st = app.store;
+    let h = '';
+    for (let i = 0; i < PZ.TIERS.length; i++) {
+      const t = PZ.TIERS[i];
+      const locked = i > st.unlocked;
+      const rec = st.records[i];
+      h += `<button class="tier ${locked ? 'locked' : ''}" data-t="${i}" ${locked ? 'disabled' : ''}><b>${t.name.toUpperCase()}</b><span>${locked ? '— sealed —' : esc(t.desc)}${rec ? `<br>best floor ${rec.best || 0}${rec.wins ? ' · ' + rec.wins + ' wins' : ''}` : ''}</span></button>`;
+    }
+    setScreen(`<div class="scr deep"><h2>Choose your grave</h2><div class="sub dim">tiers stack: each includes all before it</div><div class="tiers">${h}</div><button class="btn ghost" data-a="back">Back</button></div>`);
+    screen().onclick = (ev) => {
+      const t = ev.target.closest('[data-t]');
+      if (t && !t.disabled) onPick(parseInt(t.dataset.t, 10));
+      if (ev.target.closest('[data-a="back"]')) title(app);
+    };
+    keys((ev) => { if (ev.key === 'Escape') { title(app); return true; } });
+  }
+
+  // Build info for a perk: progress toward its archetype's resonance, and which bodies a form fits
+  function synergyHTML(run, id) {
+    const p = PZ.PERK_BY_ID[id];
+    let h = '';
+    const ri = run ? PZ.Run.resonanceInfo(run, id) : null;
+    if (ri) {
+      const R = PZ.RESONANCE[ri.tag];
+      let pips = '';
+      for (let k = 0; k < ri.need; k++) pips += `<i class="${k < ri.have ? 'on' : k === ri.have && !ri.awake ? 'next' : ''}"></i>`;
+      h += `<div class="c-res${ri.completes ? ' completes' : ''}"><div class="c-res-row"><span>${PZ.TAG_NAME[ri.tag]}</span><span class="res-pips">${pips}</span></div>`;
+      if (ri.completes) h += `<div class="c-res-name">awakens ${esc(R.name)}</div><div class="c-res-desc">${esc(R.desc)}</div>`;
+      else if (ri.awake) h += `<div class="c-res-desc">${esc(R.name)} is awake</div>`;
+      else h += `<div class="c-res-desc">at ${ri.need}: ${esc(R.name)}</div>`;
+      h += '</div>';
+    }
+    if (p.kind) {
+      const bodies = PZ.formBodies(p.kind);
+      h += `<div class="c-bodies"><span>${p.kind === 'small' ? 'small bodies' : p.kind + ' bodies'}</span><div>${bodies.map((b) => `<span title="${esc(B[b].name)}">${glyphHTML(b)}</span>`).join('')}</div><em>${bodies.map((b) => esc(B[b].name)).join(' · ')}</em></div>`;
+    }
+    return h;
+  }
+
+  function cardHTML(id, i, extra, run) {
+    const p = PZ.PERK_BY_ID[id];
+    const ri = run ? PZ.Run.resonanceInfo(run, id) : null;
+    return `<button class="card ${p.rarity}${ri && ri.completes ? ' resonant' : ''}" data-i="${i}" style="animation-delay:${i * 90}ms">
+      <div class="c-glyph ${p.rarity === 'common' ? 'd' : ''}">${PZ.TAG_GLYPH[p.tag] || '·'}</div>
+      <div class="c-name">${esc(p.name)}</div>
+      <div class="c-meta"><span>${p.rarity}</span><span>${PZ.TAG_NAME[p.tag] || p.tag}</span></div>
+      <div class="c-desc">${esc(p.desc)}</div>
+      ${synergyHTML(run, id)}
+      ${extra || ''}
+    </button>`;
+  }
+
+  function draft(app, ids, kind, onPick, onSkip) {
+    const relic = kind === 'relic';
+    const titleTxt = relic ? 'Claim a relic' : kind === 'draft-rare' ? 'A rare gift' : 'Choose a gift';
+    setScreen(`<div class="scr"><h2>${titleTxt}</h2><div class="sub dim">${relic ? 'the boss leaves something behind' : 'perks stay with your spirit across every body'}</div>
+      <div class="row">${ids.map((id, i) => cardHTML(id, i, `<div class="c-key dim">[${i + 1}]</div>`, app.run)).join('')}</div>
+      ${relic ? '' : `<button class="btn ghost" data-a="skip">Skip · +${app.run.bal.skipDraftEssence} ◆</button>`}</div>`);
+    screen().querySelectorAll('.card').forEach(tilt);
+    const pick = (i) => {
+      const c = screen().querySelector(`.card[data-i="${i}"]`);
+      if (!c || c.classList.contains('taken')) return;
+      c.classList.add('taken');
+      setTimeout(() => onPick(ids[i]), 260);
+    };
+    screen().onclick = (ev) => {
+      const c = ev.target.closest('.card'); if (c) pick(parseInt(c.dataset.i, 10));
+      if (ev.target.closest('[data-a="skip"]') && onSkip) onSkip();
+    };
+    keys((ev) => { const n = parseInt(ev.key, 10); if (n >= 1 && n <= ids.length) { pick(n - 1); return true; } });
+  }
+
+  function doors(app, types, onPick) {
+    const run = app.run;
+    const next = run.floor + 1;
+    const act = PZ.Run.actOf(next);
+    let h = '';
+    types.forEach((t, i) => {
+      const R = ROOM[t];
+      const name = t === 'boss' ? PZ.Bosses.NAMES[act] : R.name;
+      const desc = t === 'boss' ? PZ.Bosses.SUBTITLES[act] : R.desc;
+      h += `<button class="door ${t === 'boss' ? 'boss' : ''}" data-i="${i}" style="animation-delay:${i * 110}ms"><div class="d-glyph">${R.g}</div><div class="d-name">${esc(name)}</div><div class="d-desc">${esc(desc)}</div></button>`;
+    });
+    setScreen(`<div class="scr"><h2>Floor ${next}${PZ.Run.isBossFloor(next) ? '' : ' · choose a door'}</h2><div class="sub dim">act ${ROMAN[act]} · ◆ ${run.essence}</div><div class="row">${h}</div></div>`);
+    screen().querySelectorAll('.door').forEach(tilt);
+    screen().onclick = (ev) => { const d = ev.target.closest('.door'); if (d) onPick(types[parseInt(d.dataset.i, 10)]); };
+    keys((ev) => { const n = parseInt(ev.key, 10); if (n >= 1 && n <= types.length) { onPick(types[n - 1]); return true; } if (ev.key === 'Enter' && types.length === 1) { onPick(types[0]); return true; } });
+  }
+
+  function shrine(app, sh, onLeave) {
+    const run = app.run, bal = run.bal;
+    const render = () => {
+      let h = '';
+      sh.stock.forEach((id, i) => {
+        const p = PZ.PERK_BY_ID[id];
+        const bought = sh.bought[id];
+        h += `<button class="offer" data-buy="${id}" ${bought || run.essence < bal.shrinePerk ? 'disabled' : ''} style="animation-delay:${i * 70}ms"><span class="o-glyph">${PZ.TAG_GLYPH[p.tag]}</span><span class="o-body"><div class="o-name">${esc(p.name)} <span class="dim">· ${p.rarity}${resTxt(run, id)}</span></div><div class="o-desc">${esc(p.desc)}</div></span><span class="o-cost">${bought ? 'TAKEN' : bal.shrinePerk + ' ◆'}</span></button>`;
+      });
+      const c = run.carry;
+      const canMend = c && c.body !== 'spirit' && c.hp < c.maxHp;
+      h += `<button class="offer" data-a="mend" ${canMend && run.essence >= bal.shrineMend ? '' : 'disabled'}><span class="o-glyph">✚</span><span class="o-body"><div class="o-name">Mend host</div><div class="o-desc">${c && c.body !== 'spirit' ? `${B[c.body].name}: ${c.hp} / ${c.maxHp} HP → +2` : 'You have no host to mend.'}</div></span><span class="o-cost">${bal.shrineMend} ◆</span></button>`;
+      for (const id of run.curses) {
+        const p = PZ.PERK_BY_ID[id];
+        h += `<button class="offer" data-purge="${id}" ${run.essence >= bal.shrinePurge ? '' : 'disabled'}><span class="o-glyph">☍</span><span class="o-body"><div class="o-name">Purge ${esc(p.name)}</div><div class="o-desc">${esc(p.desc)}</div></span><span class="o-cost">${bal.shrinePurge} ◆</span></button>`;
+      }
+      h += `<button class="offer" data-a="reroll" ${run.essence >= bal.shrineReroll ? '' : 'disabled'}><span class="o-glyph">⟳</span><span class="o-body"><div class="o-name">Reroll offerings</div><div class="o-desc">Replace both perks.</div></span><span class="o-cost">${bal.shrineReroll} ◆</span></button>`;
+      setScreen(`<div class="scr deep"><h2>Shrine</h2><div class="sub">◆ ${run.essence} essence</div><div class="pact">${h}</div><button class="btn" data-a="leave">Leave</button></div>`);
+    };
+    render();
+    screen().onclick = (ev) => {
+      const t = ev.target.closest('button'); if (!t || t.disabled) return;
+      if (t.dataset.buy) { PZ.Run.shrineBuy(run, sh, t.dataset.buy); app.codexPerk(t.dataset.buy); render(); }
+      else if (t.dataset.purge) { PZ.Run.shrinePurge(run, t.dataset.purge); render(); }
+      else if (t.dataset.a === 'mend') { PZ.Run.shrineMend(run); render(); }
+      else if (t.dataset.a === 'reroll') { PZ.Run.shrineReroll(run, sh); render(); }
+      else if (t.dataset.a === 'leave') onLeave();
+    };
+    keys((ev) => { if (ev.key === 'Escape' || ev.key === 'Enter') { onLeave(); return true; } });
+  }
+
+  function pact(app, offers, onPick, onLeave) {
+    let h = '';
+    offers.forEach((o, i) => {
+      const c = PZ.PERK_BY_ID[o.curse], p = PZ.PERK_BY_ID[o.perk];
+      h += `<div class="pact" style="animation-delay:${i * 100}ms">
+        <button class="offer" data-i="${i}"><span class="o-glyph">${PZ.TAG_GLYPH[p.tag]}</span><span class="o-body"><div class="o-name">${esc(p.name)} <span class="dim">· rare${resTxt(app.run, p.id)}</span></div><div class="o-desc">${esc(p.desc)}</div></span><span class="o-cost">[${i + 1}]</span></button>
+        <button class="offer" data-i="${i}" style="border-style:dashed"><span class="o-glyph">☍</span><span class="o-body"><div class="o-name">and ${esc(c.name)}</div><div class="o-desc">${esc(c.desc)}</div></span><span class="o-cost">curse</span></button>
+      </div>`;
+    });
+    setScreen(`<div class="scr deep"><h2>A pact is offered</h2><div class="sub dim">power, at a price</div>${h}<button class="btn ghost" data-a="leave">Refuse</button></div>`);
+    screen().onclick = (ev) => {
+      const t = ev.target.closest('[data-i]'); if (t) onPick(offers[parseInt(t.dataset.i, 10)]);
+      if (ev.target.closest('[data-a="leave"]')) onLeave();
+    };
+    keys((ev) => { const n = parseInt(ev.key, 10); if (n >= 1 && n <= offers.length) { onPick(offers[n - 1]); return true; } if (ev.key === 'Escape') { onLeave(); return true; } });
+  }
+
+  // The build at a glance: resonance progress + every perk, relic, curse with its text
+  function buildHTML(run, compact) {
+    const m = run.mods;
+    let res = '';
+    for (const t in PZ.RESONANCE) {
+      const n = m.tags[t] || 0;
+      if (!n) continue;
+      const R = PZ.RESONANCE[t], awake = n >= PZ.RES_AT;
+      let pips = '';
+      for (let k = 0; k < PZ.RES_AT; k++) pips += `<i class="${k < n ? 'on' : ''}"></i>`;
+      res += `<div class="b-res${awake ? ' awake' : ''}"><span>${PZ.TAG_GLYPH[t]} ${PZ.TAG_NAME[t]}</span><span class="res-pips">${pips}</span><b>${esc(R.name)}</b>${compact ? '' : `<em>${esc(R.desc)}</em>`}</div>`;
+    }
+    const ids = run.relics.concat(run.perks, run.curses);
+    if (!ids.length && !res) return '';
+    let list = '';
+    for (const id of ids) {
+      const p = PZ.PERK_BY_ID[id];
+      list += `<div class="b-perk ${p.rarity}"><span class="perk-ico ${p.rarity === 'relic' ? 'relic' : p.rarity === 'curse' ? 'curse' : ''}">${PZ.TAG_GLYPH[p.tag]}</span><b>${esc(p.name)}</b>${compact ? '' : `<em>${esc(p.desc)}</em>`}</div>`;
+    }
+    return `<div class="build${compact ? ' compact' : ''}">${res ? `<div class="b-resos">${res}</div>` : ''}<div class="b-list">${list}</div></div>`;
+  }
+
+  function summary(app, run, newRecord, unlockedTier) {
+    const win = run.outcome === 'victory';
+    let chain = `<span class="lnk">${glyphHTML('spirit')}</span>`;
+    let i = 0;
+    for (const b of run.chain) {
+      if (b === '✕') chain += `<span class="lnk x" style="animation-delay:${(i++) * 40}ms">✕</span>`;
+      else chain += `<span class="lnk" style="animation-delay:${(i++) * 40}ms"><span class="arrow dim">→</span>${glyphHTML(b)}</span>`;
+    }
+    if (!win) chain += `<span class="lnk x">☠</span>`;
+    const mins = Math.floor(run.stats.time / 60), secs = Math.floor(run.stats.time % 60);
+    setScreen(`<div class="scr deep">
+      <div class="sum-title">${win ? 'Ascended' : 'Unmade'}</div>
+      <div class="sub">${win ? 'you walked out of the dark' : `floor ${run.deathFloor} · undone by ${esc(run.deathCause || 'the dark')}`}${run.tier ? ' · grave ' + run.tier : ''}</div>
+      <div class="chain">${chain}</div>
+      <div class="stats">
+        <div><b>${win ? 12 : run.deathFloor}</b><span>floor</span></div>
+        <div><b>${run.stats.kills}</b><span>slain</span></div>
+        <div><b>${run.stats.possessions}</b><span>bodies</span></div>
+        <div><b>${PZ.Run.score(run)}</b><span>score${newRecord ? ' · best' : ''}</span></div>
+      </div>
+      ${buildHTML(run, true)}
+      <div class="sub dim">seed ${esc(run.seed)} · ${mins}:${String(secs).padStart(2, '0')} of world time${unlockedTier ? ` · grave ${unlockedTier} unsealed` : ''}</div>
+      <div class="row"><button class="btn" data-a="again">Descend again</button><button class="btn ghost" data-a="seed">Same seed</button><button class="btn ghost" data-a="title">Title</button></div>
+    </div>`);
+    screen().onclick = (ev) => {
+      const a = ev.target.closest('[data-a]'); if (!a) return;
+      if (a.dataset.a === 'again') app.startRun(null, run.tier);
+      if (a.dataset.a === 'seed') app.startRun(run.seed, run.tier);
+      if (a.dataset.a === 'title') app.toTitle();
+    };
+    keys((ev) => { if (ev.key === 'Enter') { app.startRun(null, run.tier); return true; } if (ev.key === 'Escape') { app.toTitle(); return true; } });
+  }
+
+  function settings(app, onBack) {
+    const st = app.store.settings;
+    const render = () => {
+      const sw = Object.keys(PZ.PALETTES).map((k) => {
+        const p = PZ.PALETTES[k];
+        return `<button class="sw ${st.palette === k ? 'on' : ''}" data-pal="${k}" title="${p.name}" style="background:${p.bg};border-color:${p.fg}"><i style="background:${p.fg};clip-path:polygon(0 0,100% 0,0 100%)"></i></button>`;
+      }).join('');
+      const seg = (key, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-set="${key}" data-v="${v}" class="${String(st[key]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+      setScreen(`<div class="scr deep"><h2>Settings</h2><div class="set">
+        <div class="line"><span>Palette</span><div class="swatches">${sw}</div></div>
+        <div class="line"><span>${esc(PZ.PALETTES[st.palette].name)}</span><span class="dim">two colors, always</span></div>
+        <div class="line"><span>Sound</span>${seg('volume', [[0, 'off'], [0.35, 'low'], [0.7, 'med'], [1, 'full']])}</div>
+        <div class="line"><span>Screen shake</span>${seg('shake', [[0, 'off'], [0.5, 'low'], [1, 'full']])}</div>
+        <div class="line"><span>Reduce motion</span>${seg('reduceMotion', [[false, 'off'], [true, 'on']])}</div>
+        <div class="line"><span>Dither grain</span>${seg('dither', [[1, 'fine'], [2, 'medium'], [3, 'coarse']])}</div>
+        <div class="line"><span>FPS counter</span>${seg('fps', [[false, 'off'], [true, 'on']])}</div>
+      </div><button class="btn" data-a="back">Back</button></div>`);
+    };
+    render();
+    screen().onclick = (ev) => {
+      const t = ev.target.closest('button'); if (!t) return;
+      if (t.dataset.pal) { st.palette = t.dataset.pal; app.applySettings(); render(); }
+      else if (t.dataset.set) {
+        const v = t.dataset.v; st[t.dataset.set] = v === 'true' ? true : v === 'false' ? false : parseFloat(v);
+        app.applySettings(); render();
+      } else if (t.dataset.a === 'back') onBack();
+    };
+    keys((ev) => { if (ev.key === 'Escape') { onBack(); return true; } });
+  }
+
+  function codex(app) {
+    const cx = app.store.codex;
+    let h = '';
+    for (const b of PZ.ROSTER) {
+      if (cx.bodies[b]) h += `<div class="cx">${glyphHTML(b)}<b>${esc(B[b].name)}</b><span>${B[b].hp} HP · ${esc(B[b].desc)}</span></div>`;
+      else h += `<div class="cx unk">?</div>`;
+    }
+    for (const t in PZ.RESONANCE) {
+      const R = PZ.RESONANCE[t];
+      h += `<div class="cx res"><span style="font-size:20px">${PZ.TAG_GLYPH[t]}</span><b>${esc(R.name)}</b><span>resonance · ${PZ.RES_AT} ${PZ.TAG_NAME[t].toLowerCase()} perks · ${esc(R.desc)}</span></div>`;
+    }
+    for (const p of PZ.PERKS.concat(PZ.RELICS, PZ.CURSES)) {
+      if (cx.perks[p.id]) h += `<div class="cx"><span style="font-size:20px">${PZ.TAG_GLYPH[p.tag]}</span><b>${esc(p.name)}</b><span>${p.rarity} · ${esc(p.desc)}</span></div>`;
+      else h += `<div class="cx unk">?</div>`;
+    }
+    setScreen(`<div class="scr deep"><h2>Codex</h2><div class="codex">${h}</div><button class="btn" data-a="back">Back</button></div>`);
+    screen().onclick = (ev) => { if (ev.target.closest('[data-a="back"]')) title(app); };
+    keys((ev) => { if (ev.key === 'Escape') { title(app); return true; } });
+  }
+
+  function pause(app) {
+    setScreen(`<div class="scr deep"><h2>Paused</h2>
+      <div class="pause-help">
+        <kbd>WASD</kbd> move — time flows only while you move<br>
+        <kbd>Mouse</kbd> aim · <kbd>Click</kbd> / <kbd>J</kbd> strike · <kbd>Right-click</kbd> legion<br>
+        <kbd>E</kbd> swap into a husk (cooldown) · <kbd>Space</kbd> let time pass<br>
+        Kill the crowned Keyholder to open the way. Husks fade — and weaken as they fade.
+      </div>
+      ${app.run ? buildHTML(app.run, false) : ''}
+      <div class="menu"><button class="btn" data-a="resume">Resume</button><button class="btn ghost" data-a="settings">Settings</button><button class="btn ghost" data-a="abandon">Abandon run</button></div></div>`);
+    screen().onclick = (ev) => {
+      const a = ev.target.closest('[data-a]'); if (!a) return;
+      if (a.dataset.a === 'resume') app.resume();
+      if (a.dataset.a === 'settings') settings(app, () => pause(app));
+      if (a.dataset.a === 'abandon') app.abandon();
+    };
+    keys((ev) => { if (ev.key === 'Escape') { app.resume(); return true; } });
+  }
+
+  PZ.UI = {
+    load, save, clear, keys, showHUD, resetHUD, updateHUD, bumpEssence, essenceTarget, banner, letterbox,
+    title, tiers, draft, doors, shrine, pact, summary, settings, codex, pause, bodyIcon, glyphHTML, ROOM,
+  };
+})();
