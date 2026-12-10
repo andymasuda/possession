@@ -181,7 +181,7 @@
     const bb = $('bossbar');
     if (s.boss) {
       bb.classList.remove('hidden');
-      bb.querySelector('.boss-name').textContent = s.bossName || '';
+      bb.querySelector('.boss-name').textContent = (s.bossName || '') + (s.hollowFloor && !s.hollow.defeated ? ' · ' + ['borrowed', 'mirror', 'hollow'][s.hollow.phase - 1] : '');
       if (s.hollowFloor) {
         const h = s.hollow;
         bb.querySelector('.boss-track').style.display = 'none';
@@ -200,6 +200,7 @@
     // hint
     let hint;
     if (s.startPhase) hint = 'Touch a husk to possess it';
+    else if (s.hollowFloor && s.hollow.phase === 3 && !s.hollow.defeated) hint = p.body === 'spirit' ? 'Touch the Hollow · <kbd>Right-click</kbd> parry its lash and it reels' : '<kbd>E</kbd> leave your body · only a spirit can end it';
     else if (p.body === 'spirit') hint = 'One hit ends you · <kbd>Right-click</kbd> parry as it lands, on the move · reach a husk';
     else if (s.portalOpen) hint = 'The way is open';
     else hint = `<kbd>WASD</kbd> move · <kbd>Click</kbd> strike${s.bal.parryHost ? ' · <kbd>Right-click</kbd> parry' : ''}${s.mods.noSwap ? '' : ' · <kbd>E</kbd> swap'} · <kbd>Space</kbd> let time pass`;
@@ -244,7 +245,7 @@
     setScreen(`
       <div class="scr title-wrap">
         <div class="logo">POSSESSION<span class="echo" aria-hidden="true">POSSESSION</span></div>
-        <div class="tagline dim">every body is borrowed</div>
+        <div class="tagline dim">${Object.values(st.records).some((r) => r.wins) ? 'every body is borrowed. you gave them back.' : 'every body is borrowed'}</div>
         <div class="menu">
           <button class="btn" data-a="begin">Descend</button>
           ${hasDaily ? '<button class="btn ghost" data-a="daily">Daily descent</button>' : ''}
@@ -541,6 +542,7 @@
     setScreen(`<div class="scr deep sum">
       <div class="sum-title">${win ? 'Ascended' : 'Unmade'}</div>
       <div class="epitaph">${esc(A.epitaph(run, snap))}</div>
+      ${win ? `<div class="sub dim">${esc(A.epilogue(run))}</div>` : ''}
       <div class="chain">${chainHTML(run, win)}</div>
       ${hookHTML(app, run, snap, prev, unlockedTier)}
       <div class="stats three">${cells.map(([v, l, b]) => `<div><b>${v}</b><span>${l}${b ? ' · ' + b : ''}</span></div>`).join('')}</div>

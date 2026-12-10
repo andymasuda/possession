@@ -63,7 +63,12 @@ function makeBot(s) {
       const d = V.dist(e.x, e.y, p.x, p.y);
       if (d < nd && e.body !== 'shade') { nd = d; nearestEnemy = e; }
     }
-    if (p.body === 'spirit') {
+    const finale = s.hollowFloor && s.hollow.phase === 3 && !s.hollow.defeated;
+    const hollowSp = finale ? s.entities.find((e) => e.alive && e.body === 'hollow') : null;
+    if (p.body === 'spirit' && hollowSp) {
+      // the Hollow's last phase: go and touch it
+      gx = hollowSp.x; gy = hollowSp.y;
+    } else if (p.body === 'spirit') {
       let best = null, bd = 1e9;
       for (const h of s.husks) { const d = V.dist(h.x, h.y, p.x, p.y); if (d < bd) { bd = d; best = h; } }
       if (best) { gx = best.x; gy = best.y; }
@@ -98,6 +103,8 @@ function makeBot(s) {
       }
       // swap to a fresh husk if hurt
       if (p.hp <= 1 && s.swapCd <= 0) for (const h of s.husks) if (V.dist(h.x, h.y, p.x, p.y) < 160) { gx = h.x; gy = h.y; inp.possess = true; }
+      // the Hollow's last phase: leave the body
+      if (finale) inp.possess = true;
     }
     // pathing
     flowT -= STEP;
@@ -123,6 +130,16 @@ function makeBot(s) {
       mx = rx / l * 3; my = ry / l * 3; moving = true;
       inp.attack = false;
     }
+    // the Hollow's lash: step out of the lane
+    if (s.hollowFloor && s.hollow.lash) {
+      const L = s.hollow.lash;
+      const x1 = L.x + Math.cos(L.ang) * L.len, y1 = L.y + Math.sin(L.ang) * L.len;
+      if (L.t >= Math.min(REACT, L.windup * 0.8) && V.circleInCapsule(p.x, p.y, p.r + 18, L.x, L.y, x1, y1, L.w)) {
+        let ax = -Math.sin(L.ang), ay = Math.cos(L.ang);
+        if ((p.x - L.x) * ax + (p.y - L.y) * ay < 0) { ax = -ax; ay = -ay; }
+        mx = ax * 3; my = ay * 3; moving = true;
+      }
+    }
     for (const b of s.arena.bells) {
       if (b.charge > 0.3 && V.circleInRing(p.x, p.y, p.r + 16, b.x, b.y, 34, 170)) {
         const d = V.dist(p.x, p.y, b.x, b.y), sgn = d < 100 ? -1 : 1;
@@ -147,6 +164,8 @@ function makeBot(s) {
         const sp = Math.hypot(pr.vx, pr.vy) || 1, d = V.dist(pr.x, pr.y, p.x, p.y);
         if (d / sp <= W && ((p.x - pr.x) * pr.vx + (p.y - pr.y) * pr.vy) > 0) inp.parry = true;
       }
+      const L = s.hollowFloor && s.hollow.lash;
+      if (L && L.windup - L.t <= W && V.circleInCapsule(p.x, p.y, p.r, L.x, L.y, L.x + Math.cos(L.ang) * L.len, L.y + Math.sin(L.ang) * L.len, L.w)) inp.parry = true;
     }
     const l = Math.hypot(mx, my) || 1;
     if (moving) { inp.mx = mx / l; inp.my = my / l; }
@@ -184,6 +203,7 @@ const EVC = {}; // event counters (do chain effects actually fire?)
 const DEEDC = {}; // runs in which each deed was completed (catches unreachable deeds)
 const DEEDH = {}; // DEEDHIST=1: best progress reached per run, per deed
 const REV = { met: 0, slain: 0, gift: 0 };
+const HST = {};
 let maxCombo = 0;
 function playRun(seed, tier, opts) {
   opts = opts || {};
@@ -192,6 +212,19 @@ function playRun(seed, tier, opts) {
   const run = PZ.Run.newRun(seed, tier, { nature: opts.nature || process.env.NATURE, revenant });
   for (const id of (opts.grant || GRANT)) if (PZ.PERK_BY_ID[id] && run.perks.indexOf(id) < 0 && run.relics.indexOf(id) < 0) PZ.Run.takePerk(run, id);
   const rng = new PZ.RNG(PZ.hashString(seed + '|bot'));
+  // STARTFLOOR=N: draft a build for floors 1..N-1 (relics on boss floors), then begin at floor N in a fresh host
+  if (process.env.STARTFLOOR) {
+    const N = parseInt(process.env.STARTFLOOR, 10);
+    for (let fl = 1; fl < N; fl++) {
+      run.floor = fl;
+      const d = PZ.Run.makeDraft(run, PZ.Run.isBossFloor(fl) ? 'relic' : 'draft');
+      if (d.length) PZ.Run.takePerk(run, rng.pick(d));
+      run.chain.push(rng.pick(PZ.ROSTER));
+    }
+    run.floor = N;
+    const body = rng.pick(['brute', 'hound', 'archer', 'leech', 'lancer', 'warden']);
+    run.carry = { body, hp: PZ.BODIES[body].hp, maxHp: PZ.BODIES[body].hp, elite: null, rot: 0 };
+  }
   const errors = [];
   const log = { floors: [], hash: 0 };
   let guard = 0;
@@ -224,6 +257,9 @@ function playRun(seed, tier, opts) {
           else if (ev.type === 'hit' && ev.player) EJ.hitsTaken++;
           else if (ev.type === 'rot') EJ.rot++;
           if (ev.type === 'deflect' || ev.type === 'parry') EVC[ev.type] = (EVC[ev.type] || 0) + 1;
+          // HOLLOWSTAT=1: when each phase of the Hollow begins, and how its fights end
+          if (ev.type === 'hollowphase') HST['p' + ev.phase] = (HST['p' + ev.phase] || []).concat(s.t);
+          if (ev.type === 'hollowparried' || ev.type === 'hollowdazed' || ev.type === 'lash' || ev.type === 'onlyspirit') HST[ev.type] = (HST[ev.type] || 0) + 1;
           if (ev.type === 'multikill' || ev.type === 'leap' || ev.type === 'reflect' || ev.type === 'echo' || ev.type === 'mark' || ev.type === 'reaper' || (ev.type === 'blast' && ev.player)) EVC[ev.type] = (EVC[ev.type] || 0) + 1;
           if (ev.type === 'multikill' && ev.n > maxCombo) maxCombo = ev.n;
         }
@@ -342,6 +378,10 @@ console.log('per floor: n  time  ejections  dmg  kills  tolled%');
 for (let f = 1; f <= 12; f++) { const x = FS[f]; if (!x) continue; console.log(`  ${String(f).padStart(2)}: ${String(x.n).padStart(3)}  ${(x.t / x.n).toFixed(1).padStart(5)}s  ${(x.ej / x.n).toFixed(2)}  ${(x.dmg / x.n).toFixed(1)}  ${(x.kills / x.n).toFixed(1)}  ${(100 * x.toll / x.n).toFixed(0)}%`); }
 console.log('chain events:', JSON.stringify(EVC), ' best multi-kill:', maxCombo);
 console.log('deeds (runs completing):', PZ.DEEDS.map((d) => `${d.id}:${DEEDC[d.id] || 0}`).join('  '));
+if (process.env.HOLLOWSTAT) {
+  const avg = (a) => (a && a.length ? (a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) + 's (' + a.length + ')' : '-');
+  console.log('hollow: phase 2 begins', avg(HST.p2), ' phase 3 begins', avg(HST.p3), ' lashes', HST.lash || 0, ' dazed', HST.hollowdazed || 0, ' it parried you', HST.hollowparried || 0, ' hands passed through', HST.onlyspirit || 0);
+}
 if (process.env.REVENANT) console.log('revenant: met', REV.met, ' slain', REV.slain, ' gift taken', REV.gift);
 if (process.env.DEEDHIST) for (const id in DEEDH) console.log('  ' + id.padEnd(10), JSON.stringify(DEEDH[id]));
 console.log('autopsy samples:');

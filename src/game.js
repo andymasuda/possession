@@ -79,8 +79,13 @@
     // Hollow spirit: loses a core
     if (t.body === 'hollow') {
       if (srcTeam === 'enemy' || srcTeam === 'world') return false;
-      PZ.Bosses.hitHollow(s, t, dirx, diry);
+      PZ.Bosses.hitHollow(s, t, dirx, diry, src);
       return true;
+    }
+    // the Hollow's host, guarding: your blow is turned back on you
+    if (t.hollowHost && t.guardT > 0 && srcTeam === 'player') {
+      PZ.Bosses.hollowGuards(s, t);
+      return false;
     }
     if (t.def.unkillable && !(m.blackBell && t.body === 'shade')) {
       ev(s, 'clang', { x: t.x, y: t.y, id: t.id });
@@ -406,6 +411,12 @@
     ev(s, 'deflect', { x: p.x - dirx * p.r, y: p.y - diry * p.r, ang: Math.atan2(-diry, -dirx), id: p.id, n: s.parryChain, lead, host, blast: blastKnock > 0 });
     if (blastKnock > 0) { p.kx += dirx * blastKnock * 0.8; p.ky += diry * blastKnock * 0.8; p.knockT = 0.2; return; }
     if (!src || !src.alive || src.isPlayer || !B[src.body]) return;
+    if (src.body === 'hollow') {
+      // a parried lash: the Hollow reels, open to your touch
+      src.dazeT = b.parryStagger + 0.4;
+      ev(s, 'hollowdazed', { x: src.x, y: src.y, id: src.id });
+      return;
+    }
     const a = Math.atan2(src.y - p.y, src.x - p.x);
     const stun = b.parryStagger;
     if (!src.def.boss) {
@@ -1130,6 +1141,14 @@
           return;
         }
       }
+      // the Hollow's last phase: E leaves your body, so your spirit can end it
+      if (input.possess && p.body !== 'spirit' && s.hollowFloor && s.hollow.phase === 3 && !s.hollow.defeated) {
+        s.consumed.possess = true;
+        ev(s, 'crumble', { x: p.x, y: p.y, id: p.id, body: p.body, facing: p.facing, r: p.r });
+        p.alive = false;
+        eject(s, p, 'released');
+        return;
+      }
     }
     // spirit touch: Wraith Touch, Phantom Pain, Poltergeist
     const m = s.mods;
@@ -1176,6 +1195,15 @@
               ev(s, 'reflect', { x: pr.x, y: pr.y, ang });
               break;
             }
+            // the Hollow's guarding host sends your bolt back at you
+            if (t.hollowHost && t.guardT > 0 && pr.team === 'player') {
+              const p = s.player, ang = Math.atan2(p.y - pr.y, p.x - pr.x), v = Math.max(480, sp);
+              pr.vx = Math.cos(ang) * v; pr.vy = Math.sin(ang) * v;
+              pr.team = 'enemy'; pr.ownerId = t.id; pr.atk = false; pr.bounces = 0; pr.pierce = false; pr.life = 2;
+              PZ.Bosses.hollowGuards(s, t);
+              ev(s, 'reflect', { x: pr.x, y: pr.y, ang });
+              break;
+            }
             if (pr.pierce) { if ((pr.hits || (pr.hits = [])).indexOf(t.id) >= 0) continue; pr.hits.push(t.id); }
             const src = s.entities.find((e) => e.id === pr.ownerId) || { team: pr.team, def: {}, x: pr.x - pr.vx, y: pr.y - pr.vy, body: pr.srcBody || 'archer', isPlayer: pr.team === 'player', hp: 0, maxHp: 1 };
             damage(s, t, pr.dmg, src, pr.vx / sp, pr.vy / sp, pr.knock, { atk: !!pr.atk });
@@ -1203,7 +1231,7 @@
   }
 
   function updateDread(s, wdt) {
-    if (s.boss || s.startPhase) return;
+    if ((s.boss && !(s.hollowFloor && s.hollow.phase === 3)) || s.startPhase) return;
     const delay = s.bal.dreadDelay + s.mods.dreadDelayAdd;
     if (!s.dreadTolled && s.floorTime >= delay) {
       s.dreadTolled = true;
@@ -1214,7 +1242,7 @@
       s.nextShadeT += s.bal.shadeInterval;
       let n = 0;
       for (const e of s.entities) if (e.alive && e.body === 'shade') n++;
-      if (n < 4) {
+      if (n < (s.boss ? 2 : 4)) {
         const W = s.arena.W, H = s.arena.H;
         const p = s.player;
         // spawn on the edge farthest from the player
@@ -1270,6 +1298,6 @@
 
   PZ.Game = {
     createFloor, step, makeEntity, computeAtk, applyElite, damage, kill, blast, beginAttack,
-    updateAttack, spawnProj, summonRat, makeHusk, canHit, ev, openPortal, possess, huskVitality,
+    updateAttack, spawnProj, summonRat, makeHusk, canHit, ev, openPortal, possess, huskVitality, spawnRevenant,
   };
 })();

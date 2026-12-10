@@ -214,6 +214,21 @@
       this.tone(78, 30, 0.38, 'sine', 0.45 * v, this.master, 0.01);
       this.noise(0.45, 'bandpass', 6000, 1500, 3, 0.06 * v, this.master, 0.02, 0.01);
     },
+    // The Hollow: a heartbeat that quickens with each phase, its lash, and the toll of a phase turning
+    heartbeat(phase) {
+      if (!this.gate('heart', 0.3)) return;
+      const k = 1 + (phase - 1) * 0.12;
+      this.tone(62 * k, 38, 0.16, 'sine', 0.42, this.master);
+      this.tone(58 * k, 34, 0.14, 'sine', 0.3, this.master, 0.17);
+    },
+    lashWindup() { if (this.gate('lashw', 0.2)) { this.tone(220, 660, 0.7, 'sawtooth', 0.025, null, 0, 0.6); this.noise(0.7, 'bandpass', 800, 3200, 4, 0.05, null, 0, 0.6); } },
+    lash() { if (this.gate('lash', 0.1)) { this.noise(0.18, 'highpass', 2500, 900, 1, 0.3, null); this.tone(900, 120, 0.25, 'square', 0.06, null); } },
+    phaseTurn(phase) {
+      if (!this.gate('phaseturn', 1)) return;
+      this.bell(phase === 3 ? 73.4 : 98, 0.3, 5, this.master);
+      this.tone(55, 28, 1.4, 'sine', 0.55, this.master);
+      this.noise(1.2, 'lowpass', 1800, 120, 0.7, 0.25, this.master);
+    },
     // the glint before a blow you could parry: tiny and high, readable through a busy fight
     tink() { if (this.gate('tink', 0.06)) this.tone(3300, 3250, 0.07, 'sine', 0.04, this.master, 0, 0.001); },
     reflect() { if (this.gate('reflect', 0.05)) { this.tone(1760, 2200, 0.12, 'triangle', 0.12, null); this.noise(0.04, 'highpass', 3500, 3500, 0.7, 0.2, null); } },

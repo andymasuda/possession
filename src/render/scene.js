@@ -626,7 +626,52 @@
             fx.invert(ev.x, ev.y, 3000, 1.2, 0);
             fx.wave(ev.x, ev.y, 1400, 24, 1.4);
             fx.burst(ev.x, ev.y, 90, 900, 1.6, 3, 1, { kind: 1, drag: 1.5 });
-            if (this.onBanner) this.onBanner('THE HOLLOW FALLS', 'the way out is open');
+            fx.shatter(ev.x, ev.y, 24, 0, 0, false, 24);
+            A.phaseTurn(3); A.toll();
+            cam.addTrauma(1); cam.punch(0.08);
+            if (this.onBanner) this.onBanner('THE HOLLOW FALLS', 'nothing wears you now');
+            break;
+          case 'hollowphase':
+            fx.invert(ev.x, ev.y, 2400, 0.9, 0);
+            fx.wave(ev.x, ev.y, 1600, 20, 1.1);
+            fx.ring(ev.x, ev.y, 30, 420, 1.0, 4, 1);
+            A.phaseTurn(ev.phase);
+            cam.addTrauma(0.9); cam.punch(0.07);
+            if (this.onBanner) this.onBanner(ev.title, ev.sub);
+            break;
+          case 'hollowflee': case 'hollowflicker':
+            fx.invert(ev.x0, ev.y0, ev.type === 'hollowflee' ? 160 : 70, 0.2, 1);
+            fx.ring(ev.x1, ev.y1, 40, 6, 0.3, 2, 1);
+            A.eject();
+            if (ev.type === 'hollowflee') this.flashText = { text: 'IT FLEES INTO THE DARK', t: 1.2 };
+            break;
+          case 'hollowguard':
+            A.tink();
+            fx.star(ev.x, ev.y - ev.r * 0.6, 22, Math.PI / 4, 0.18, 1);
+            break;
+          case 'hollowparried':
+            A.clang(); A.parry(1);
+            fx.star(ev.x, ev.y, 40, ev.ang, 0.2, 1);
+            fx.ring(ev.x, ev.y, 8, 90, 0.35, 3, 1);
+            cam.addTrauma(0.4);
+            this.flashText = { text: 'IT PARRIES YOU', t: 0.9 };
+            break;
+          case 'hollowdazed':
+            fx.ring(ev.x, ev.y, 10, 120, 0.5, 3, 1);
+            fx.invert(ev.x, ev.y, 90, 0.2, 1);
+            this.flashText = { text: 'IT REELS · TOUCH IT', t: 1.1 };
+            break;
+          case 'onlyspirit':
+            this.flashText = { text: 'YOUR BORROWED HANDS PASS THROUGH IT', t: 1.3 };
+            break;
+          case 'lashwindup':
+            A.lashWindup();
+            break;
+          case 'lash':
+            A.lash();
+            fx.burst(ev.x1, ev.y1, 10, 300, 0.3, 2, 1, { kind: 1, ang: ev.ang, spread: 1.2 });
+            fx.ring(ev.x, ev.y, 6, 50, 0.2, 2, 1);
+            cam.addTrauma(0.25);
             break;
           case 'trample':
             fx.shatter(ev.x, ev.y, ev.r, 0, 0, false, 6);
@@ -734,8 +779,23 @@
       // ---- fx
       this.updateMotes(dtReal);
       this.fx.drawOver(ctx, U);
+      // ---- the Hollow's last phase: the light closes in around you
+      if (s && s.hollowFloor && s.hollow.phase === 3 && !s.hollow.defeated) {
+        const p = s.player, px = V.lerp(p.px, p.x, alpha), py = V.lerp(p.py, p.y, alpha);
+        const k = Math.min(1, (this.darkT = (this.darkT || 0) + dtReal * 0.8));
+        const gr = ctx.createRadialGradient(px, py, 140, px, py, 560);
+        gr.addColorStop(0, 'rgba(0,0,0,0)');
+        gr.addColorStop(1, 'rgba(0,0,0,' + (0.82 * k).toFixed(3) + ')');
+        ctx.fillStyle = gr;
+        ctx.fillRect(px - 3000, py - 3000, 6000, 6000);
+      } else this.darkT = 0;
       // ---- overlays
       this.drawOverlays(ctx, s, alpha, U);
+      // the Hollow's heartbeat quickens with each phase
+      if (s && mode === 'play' && s.hollowFloor && !s.hollow.defeated && !s.outcome) {
+        this.beatT = (this.beatT || 0) - dtReal;
+        if (this.beatT <= 0) { A.heartbeat(s.hollow.phase); this.beatT = [1.15, 0.9, 0.66][s.hollow.phase - 1]; }
+      }
 
       if (this.tollFlash) this.tollFlash = Math.max(0, this.tollFlash - dtReal * 1.5);
       if (this.flashText) {
@@ -1100,6 +1160,16 @@
           ctx.beginPath(); ctx.arc(h.x, h.y, h.r + 30 * (1 - pr) + 6, 0, TAU); ctx.stroke();
         }
       }
+      // the Hollow's lash: a hatched lane that fills as it winds up
+      if (s.hollowFloor && s.hollow.lash) {
+        const L = s.hollow.lash, k = V.clamp(L.t / L.windup, 0, 1);
+        ctx.save(); ctx.translate(L.x, L.y); ctx.rotate(L.ang);
+        ctx.fillStyle = this.hatchPattern(k > 0.8);
+        ctx.fillRect(0, -L.w, L.len * k, L.w * 2);
+        ctx.strokeStyle = G(1); ctx.lineWidth = (k > 0.8 ? 2.8 : 1.5) * U;
+        ctx.strokeRect(0, -L.w, L.len, L.w * 2);
+        ctx.restore();
+      }
     }
 
     drawAimPreview(ctx, s, px, py, U) {
@@ -1271,6 +1341,14 @@
           }
           continue;
         }
+        // the Hollow, reeling from a parried lash
+        if (e.body === 'hollow' && e.dazeT > 0) {
+          ctx.fillStyle = G(1);
+          for (let i = 0; i < 4; i++) {
+            const a = t * 7 + (i / 4) * TAU;
+            ctx.beginPath(); ctx.arc(x + Math.cos(a) * (e.r + 8), y + Math.sin(a) * (e.r + 8), 2 * U, 0, TAU); ctx.fill();
+          }
+        }
         if (e.team !== 'enemy' || e.body === 'shade' || e.body === 'hollow') continue;
         if (e.keyholder) {
           const cy = y - e.r * 1.6 - 14 + Math.sin(t * 3) * 2;
@@ -1300,6 +1378,11 @@
           for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; ctx.moveTo(Math.cos(a) * R0, Math.sin(a) * R0); ctx.lineTo(Math.cos(a) * R1, Math.sin(a) * R1); }
           ctx.stroke();
           ctx.restore();
+        }
+        // the Hollow's host, guarding: a hard ring
+        if (e.hollowHost && e.guardT > 0) {
+          ctx.strokeStyle = G(1); ctx.lineWidth = 3 * U;
+          ctx.beginPath(); ctx.arc(x, y, e.r + 9, 0, TAU); ctx.stroke();
         }
         // Reeling from a parry: three ticks circling the head
         if (e.stunT > 0) {

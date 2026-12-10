@@ -107,6 +107,15 @@
     return out.slice(0, 3).map((x) => x[1][0].toUpperCase() + x[1].slice(1));
   }
 
+  // After the Hollow: one line of what follows
+  function epilogue(run) {
+    return pickV(run, 'epilogue', [
+      'The Hollow is still. Nothing wears you now.',
+      'It was only ever another like you. It is quiet now.',
+      'The bodies are returned. The spirit walks out alone.',
+    ]);
+  }
+
   function chainText(run) {
     const parts = run.chain.map((b) => (b === '✕' ? '✕' : bodyName(b).toLowerCase()));
     let txt = '';
@@ -119,5 +128,5 @@
     return ['POSSESSION', 'G' + run.tier, end, PZ.Run.score(run) + ' pts', chainText(run), 'seed ' + run.seed].join(' · ');
   }
 
-  PZ.Autopsy = { snapshot, epitaph, nearMisses, morgue, chainText };
+  PZ.Autopsy = { snapshot, epitaph, nearMisses, morgue, chainText, epilogue };
 })();
