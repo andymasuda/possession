@@ -293,6 +293,12 @@
     }
     if (e.def.boss) PZ.Bosses.onBossDeath(s, e);
     if (e.keyholder) openPortal(s);
+    if (e.revenant && s.run && s.run.revenant) {
+      s.run.revenant.slain = true;
+      s.stats.essence += s.bal.revenantEssence;
+      ev(s, 'essence', { x: e.x, y: e.y, amount: s.bal.revenantEssence });
+      ev(s, 'revenant', { x: e.x, y: e.y, name: e.revenant });
+    }
   }
 
   function makeHusk(s, e, src) {
@@ -695,6 +701,8 @@
       PZ.Bosses.setup(s, rng.fork('boss'));
     } else {
       populate(s, rng.fork('pop'), type);
+      const rv = run.revenant, at = rv && PZ.Meta.revenantFloor(rv);
+      if (rv && rv.pending && (type === 'combat' || type === 'elite') && floor >= at && floor <= at + 2) spawnRevenant(s, rv, rng.fork('revenant'));
     }
 
     // Starting husks (first floor) / lone husk if arriving as a spirit
@@ -791,6 +799,21 @@
       if (pk.elite) applyElite(e, pk.elite);
       if (pi === kIdx) { const bonus = act >= 2 ? 2 : 1; e.keyholder = true; e.maxHp += bonus; e.hp += bonus; }
     });
+  }
+
+  // Your past death, walking again: its last host and elite, sturdier for every perk it carried
+  function spawnRevenant(s, rv, rng) {
+    rv.pending = false;
+    const st = s.arena.start;
+    const far = s.arena.spawnCells.filter((c) => V.dist(c.x, c.y, st.x, st.y) > 420);
+    const c = rng.pick(far.length ? far : s.arena.spawnCells);
+    const e = makeEntity(s, rv.body, c.x, c.y, 'enemy', { facing: Math.atan2(st.y - c.y, st.x - c.x) });
+    if (rv.elite && PZ.ELITES[rv.elite]) applyElite(e, rv.elite);
+    const bonus = Math.min(s.bal.revenantHpMax, rv.perks.length);
+    e.maxHp += bonus; e.hp += bonus;
+    e.cd = 1;
+    e.revenant = rv.name;
+    s.revenant = e;
   }
 
   // ------------------------------------------------------------------ step

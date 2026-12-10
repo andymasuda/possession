@@ -252,7 +252,7 @@
           <button class="btn ghost" data-a="settings">Settings</button>
         </div>
       </div>
-      <div class="foot dim">${st.runs} descents · ${Object.values(st.records).reduce((a, r) => a + (r.wins || 0), 0)} ascensions${st.unlocked ? ' · grave ' + st.unlocked + ' unlocked' : ''}</div>`);
+      <div class="foot dim">${st.runs} descents · ${Object.values(st.records).reduce((a, r) => a + (r.wins || 0), 0)} ascensions${st.unlocked ? ' · grave ' + st.unlocked + ' unlocked' : ''}${st.meta.revenant ? ` · ${esc(st.meta.revenant.name)} waits near floor ${PZ.Meta.revenantFloor(st.meta.revenant)}` : ''}</div>`);
     // first-time players go straight in; once there's a choice to make, the prepare screen asks it
     const go = (seed) => {
       const choice = st.unlocked > 0 || PZ.NATURES.some((n) => n.id !== 'drifter' && PZ.Meta.metaOpen(st.meta, n.id));
@@ -349,7 +349,7 @@
     const titleTxt = relic ? 'Claim a relic' : kind === 'draft-rare' ? 'A rare gift' : 'Choose a gift';
     setScreen(`<div class="scr"><h2>${titleTxt}</h2><div class="sub dim">${relic ? 'the boss leaves something behind' : 'perks stay with your spirit across every body'}</div>
       ${app.run.lastClean ? `<div class="sub">cleared clean · +${app.run.lastClean} ◆</div>` : ''}
-      <div class="row">${ids.map((id, i) => cardHTML(id, i, `<div class="c-key dim">[${i + 1}]</div>`, app.run)).join('')}</div>
+      <div class="row">${ids.map((id, i) => cardHTML(id, i, `<div class="c-key dim">[${i + 1}]${app.run.revenant && app.run.revenant.gift === id ? ' · ' + esc(app.run.revenant.name) + '\'s gift' : ''}</div>`, app.run)).join('')}</div>
       ${relic ? '' : `<button class="btn ghost" data-a="skip">Skip · +${app.run.bal.skipDraftEssence} ◆</button>`}</div>`);
     screen().querySelectorAll('.card').forEach(tilt);
     const pick = (i) => {
@@ -494,6 +494,7 @@
       <div class="sum-title">${win ? 'Ascended' : 'Unmade'}</div>
       <div class="epitaph">${esc(A.epitaph(run, snap))}${run.tier ? ` <span class="dim">· grave ${run.tier}</span>` : ''}</div>
       <div class="chain">${chain}</div>
+      ${run.revenant && run.revenant.slain ? `<div class="sub">${esc(run.revenant.name)} was laid to rest</div>` : ''}
       ${misses.length ? `<div class="misses">${misses.map((m) => `<div>${esc(m)}</div>`).join('')}</div>` : ''}
       ${(run.deedsNew || []).length ? `<div class="deeds-new">${run.deedsNew.map((id) => { const d = PZ.DEED_BY_ID[id]; return `<div><b>DEED · ${esc(d.name)}</b><span>${esc(PZ.Meta.rewardText(d))}</span></div>`; }).join('')}</div>` : ''}
       <div class="stats six">

@@ -162,10 +162,13 @@ const GRANT = (process.env.PERKS ? process.env.PERKS.split(',') : []).concat(
 const EVC = {}; // event counters (do chain effects actually fire?)
 const DEEDC = {}; // runs in which each deed was completed (catches unreachable deeds)
 const DEEDH = {}; // DEEDHIST=1: best progress reached per run, per deed
+const REV = { met: 0, slain: 0, gift: 0 };
 let maxCombo = 0;
 function playRun(seed, tier, opts) {
   opts = opts || {};
-  const run = PZ.Run.newRun(seed, tier, { nature: opts.nature || process.env.NATURE });
+  // REVENANT=1: every run meets a fixed revenant (spawn, kill reward and draft gift coverage)
+  const revenant = process.env.REVENANT ? { name: 'Testa', body: 'brute', elite: 'armored', floor: 3, perks: ['bloom', 'swift', 'quick'], runNo: 1, tier } : null;
+  const run = PZ.Run.newRun(seed, tier, { nature: opts.nature || process.env.NATURE, revenant });
   for (const id of (opts.grant || GRANT)) if (PZ.PERK_BY_ID[id] && run.perks.indexOf(id) < 0 && run.relics.indexOf(id) < 0) PZ.Run.takePerk(run, id);
   const rng = new PZ.RNG(PZ.hashString(seed + '|bot'));
   const errors = [];
@@ -237,6 +240,7 @@ function playRun(seed, tier, opts) {
     PZ.Run.chooseDoor(run, rng.pick(doors));
   }
   for (const id in run.deeds.done) DEEDC[id] = (DEEDC[id] || 0) + 1;
+  if (run.revenant) { REV.met += run.revenant.pending ? 0 : 1; REV.slain += run.revenant.slain ? 1 : 0; REV.gift += run.revenant.gift && run.revenant.gift !== 'none' && run.perks.indexOf(run.revenant.gift) >= 0 ? 1 : 0; }
   if (process.env.DEEDHIST) for (const id in run.deeds.prog) { const h = DEEDH[id] || (DEEDH[id] = {}); const v = run.deeds.prog[id]; h[v] = (h[v] || 0) + 1; }
   // the death screen's text must build for every outcome
   const misses = PZ.Autopsy.nearMisses(run, run.autopsy, { best: 6, score: 1 }, []);
@@ -314,6 +318,7 @@ console.log('per floor: n  time  ejections  dmg  kills  tolled%');
 for (let f = 1; f <= 12; f++) { const x = FS[f]; if (!x) continue; console.log(`  ${String(f).padStart(2)}: ${String(x.n).padStart(3)}  ${(x.t / x.n).toFixed(1).padStart(5)}s  ${(x.ej / x.n).toFixed(2)}  ${(x.dmg / x.n).toFixed(1)}  ${(x.kills / x.n).toFixed(1)}  ${(100 * x.toll / x.n).toFixed(0)}%`); }
 console.log('chain events:', JSON.stringify(EVC), ' best multi-kill:', maxCombo);
 console.log('deeds (runs completing):', PZ.DEEDS.map((d) => `${d.id}:${DEEDC[d.id] || 0}`).join('  '));
+if (process.env.REVENANT) console.log('revenant: met', REV.met, ' slain', REV.slain, ' gift taken', REV.gift);
 if (process.env.DEEDHIST) for (const id in DEEDH) console.log('  ' + id.padEnd(10), JSON.stringify(DEEDH[id]));
 console.log('autopsy samples:');
 for (const a of autopsySamples) console.log('  ', a);

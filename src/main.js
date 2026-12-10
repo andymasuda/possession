@@ -183,6 +183,7 @@
           nature,
           unlocks: custom ? null : Object.assign({}, meta.open),
           deedsDone: PZ.Meta.knownDone(meta),
+          revenant: custom ? null : meta.revenant,
         });
         this.store.runs++;
         UI.save(this.store);
@@ -207,7 +208,11 @@
       setTimeout(() => { this.renderer.essenceTarget = UI.essenceTarget(); }, 50);
       const s = this.s;
       for (const b of PZ.ROSTER) if (run.seen[b]) this.store.codex.bodies[b] = true;
-      if (s.boss) {
+      if (s.revenant) {
+        const rv = run.revenant;
+        UI.banner(rv.name + ' walks again', `${PZ.BODIES[rv.body].name} · fell on floor ${rv.floor} · run ${rv.runNo}`);
+        PZ.Audio.uiSound('resonance');
+      } else if (s.boss) {
         UI.letterbox(true);
         setTimeout(() => UI.banner(s.bossName, s.bossSub), 350);
         setTimeout(() => UI.letterbox(false), 2600);
@@ -224,6 +229,12 @@
       if (s.outcome === 'dead') run.autopsy = PZ.Autopsy.snapshot(s);
       const r = PZ.Run.endFloor(run, s);
       run.deedsNew = (run.deedsNew || []).concat(PZ.Meta.settle(this.store.meta, run));
+      const rv = run.revenant, mr = this.store.meta.revenant;
+      if (rv && rv.slain && !rv.rested) {
+        rv.rested = true;
+        this.store.meta.laidToRest++;
+        if (mr && mr.runNo === rv.runNo && mr.name === rv.name) this.store.meta.revenant = null;
+      }
       for (const b of PZ.ROSTER) if (run.seen[b]) this.store.codex.bodies[b] = true;
       if (r === 'dead' || r === 'victory') { this.endRun(); return; }
       UI.save(this.store);
@@ -274,6 +285,8 @@
       const prev = Object.assign({}, rec);
       const floor = run.outcome === 'victory' ? 12 : run.deathFloor;
       rec.best = Math.max(rec.best || 0, floor);
+      const ghost = PZ.Meta.makeRevenant(run, st.runs);
+      if (ghost) st.meta.revenant = ghost;
       const score = PZ.Run.score(run);
       const newRecord = score > (rec.score || 0);
       rec.score = Math.max(rec.score || 0, score);

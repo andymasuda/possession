@@ -77,6 +77,8 @@
     skipDraftEssence: 3,
     ossuaryMend: 2, // ossuary reward: heal your host...
     ossuaryEssence: 3, // ...or take essence
+    revenantHpMax: 3, // revenant: +1 HP per perk it carried, up to this
+    revenantEssence: 4,
     roomWeights: { combat: 45, elite: 20, shrine: 15, pact: 10, ossuary: 10 },
 
     // bosses

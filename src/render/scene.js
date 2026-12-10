@@ -514,6 +514,10 @@
             A.slam();
             break;
           }
+          case 'revenant':
+            fx.ring(ev.x, ev.y, 10, 160, 0.7, 3, 1);
+            if (this.onBanner) this.onBanner('LAID TO REST', ev.name + ' sleeps · its gift waits in your next draft');
+            break;
           case 'heal':
             A.heal();
             fx.burst(ev.x, ev.y, 8, 60, 0.6, 3, 1, { grav: -160, drag: 1 });
@@ -1220,6 +1224,17 @@
           ctx.closePath(); ctx.fill();
         }
         if (!e.def.boss && (e.hp < e.maxHp || e.maxHp >= 3 || e.keyholder)) this.pips(ctx, x, y + e.r + 12, e.hp, e.maxHp, U, 0.9);
+        // Revenant: a slow ring of dots and the name it wore
+        if (e.revenant) {
+          ctx.fillStyle = G(1);
+          const R0 = e.r + 10;
+          for (let i = 0; i < 12; i++) {
+            const a = t * 0.8 + (i / 12) * TAU;
+            ctx.beginPath(); ctx.arc(x + Math.cos(a) * R0, y + Math.sin(a) * R0, 1.6 * U, 0, TAU); ctx.fill();
+          }
+          ctx.font = `bold ${10 * U}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(e.revenant.toUpperCase(), x, y - e.r - (e.keyholder ? 40 : 24));
+        }
         // Phantom Pain mark: a slowly turning reticle
         if (e.painMark) {
           ctx.save(); ctx.translate(x, y); ctx.rotate(t * 1.5);

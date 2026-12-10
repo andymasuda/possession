@@ -27,6 +27,8 @@
     const nat = PZ.NATURE_BY_ID[run.nature];
     if (nat.start) nat.start(run);
     PZ.Meta.init(run, opts.deedsDone);
+    // revenant: a copy of the save's record; spawned/slain/gifted track it through this run
+    run.revenant = opts.revenant ? Object.assign({}, opts.revenant, { pending: true, slain: false, gift: null }) : null;
     return run;
   }
 
@@ -136,6 +138,13 @@
       out.push(p.id);
       tagN[p.tag] = (tagN[p.tag] || 0) + 1;
       avail.splice(avail.indexOf(p), 1);
+    }
+    // a slain revenant leaves one of its perks in your next draft
+    const rv = run.revenant;
+    if (rv && rv.slain && !rv.gift && kind !== 'relic' && out.length) {
+      const gift = rv.perks.find((id) => PZ.PERK_BY_ID[id] && PZ.PERK_BY_ID[id].rarity !== 'relic' && PZ.PERK_BY_ID[id].rarity !== 'curse' && !owned[id] && out.indexOf(id) < 0);
+      rv.gift = gift || 'none';
+      if (gift) out[out.length - 1] = gift;
     }
     return out;
   }

@@ -109,7 +109,28 @@
     return best ? [best] : [];
   }
 
+  // ------------------------------------------------------------------ revenants
+  // Your last death returns as a crowned enemy on a later run. Recorded only for normal seeds.
+  const SYL_A = ['Mo', 'Ve', 'I', 'Sa', 'Ka', 'Thu', 'O', 'Ne', 'Ri', 'Ash', 'Ul', 'Ce'];
+  const SYL_B = ['ra', 'sk', 'lith', 'mne', 'dra', 'vel', 'ren', 'th', 'sa', 'gor', 'wen', 'mar'];
+  function revenantName(seed) {
+    const h = PZ.hashString(seed + '|revenant');
+    return SYL_A[h % SYL_A.length] + SYL_B[(h >>> 8) % SYL_B.length];
+  }
+  function makeRevenant(run, runNo) {
+    const a = run.autopsy;
+    if (run.outcome !== 'dead' || !run.unlocks || run.deathFloor < 2 || !a || !a.host || a.cause === 'surrender') return null;
+    const perks = run.perks.slice().sort((x, y) => (PZ.PERK_BY_ID[y].rarity === 'rare') - (PZ.PERK_BY_ID[x].rarity === 'rare')).slice(0, 3);
+    return { name: revenantName(run.seed), body: a.host, elite: a.hostElite || null, floor: run.deathFloor, perks, runNo, tier: run.tier };
+  }
+  // The floor it walks: where you fell (never a boss floor, never floor 1), lingering 2 floors after
+  function revenantFloor(rec) {
+    let f = Math.max(2, rec.floor);
+    if (PZ.Run.isBossFloor(f)) f -= 1;
+    return f;
+  }
+
   PZ.DEEDS = DEEDS;
   PZ.DEED_BY_ID = DEED_BY_ID;
-  PZ.Meta = { init, observe, settle, isOpen, metaOpen, knownDone, rewardText, nearest, LOCKED };
+  PZ.Meta = { init, observe, settle, isOpen, metaOpen, knownDone, rewardText, nearest, LOCKED, makeRevenant, revenantFloor, revenantName };
 })();
