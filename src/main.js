@@ -301,7 +301,7 @@
       UI.showHUD(false);
       const leave = () => { PZ.Run.finishRestRoom(run); this.transition(() => this.showDoors(), 0.25, 0.35); };
       if (!offers.length) { leave(); return; }
-      UI.pact(this, offers, (o) => { PZ.Run.takePact(run, o); this.codexPerk(o.curse); this.codexPerk(o.perk); leave(); }, leave);
+      UI.pact(this, offers, (o) => { PZ.Run.takePact(run, o); this.codexPerk(o.curse); this.codexPerk(o.perk); leave(); }, () => { PZ.Run.refusePact(run); leave(); });
     },
     codexPerk(id) { this.store.codex.perks[id] = true; },
 

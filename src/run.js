@@ -126,7 +126,7 @@
     else if (kind === 'draft-rare') pool = PZ.PERKS.filter((p) => !owned[p.id] && p.rarity === 'rare');
     else pool = PZ.PERKS.filter((p) => !owned[p.id]);
     if (pool.length < 3 && kind === 'draft-rare') pool = PZ.PERKS.filter((p) => !owned[p.id]);
-    const n = kind === 'relic' ? 3 : run.bal.draftSize;
+    const n = kind === 'relic' ? 3 : kind === 'draft-rare' ? Math.min(run.bal.draftSize, run.bal.eliteDraftSize) : run.bal.draftSize;
     const out = [];
     const avail = pool.slice();
     const tagN = {};
@@ -135,7 +135,7 @@
       const p = rng.weighted(avail, (q) => {
         if (kind === 'relic') return 1;
         if ((tagN[q.tag] || 0) >= 2) return 0.0001; // keep drafts varied
-        return (q.rarity === 'rare' && kind === 'draft' ? 30 : 70) * synergyWeight(run, q);
+        return (q.rarity === 'rare' && kind === 'draft' ? run.bal.draftRareWeight : 70) * synergyWeight(run, q);
       });
       out.push(p.id);
       tagN[p.tag] = (tagN[p.tag] || 0) + 1;
@@ -199,14 +199,17 @@
     const stock = [];
     const rng = stream(run, 'shrine|' + (rolls || 0));
     while (stock.length < 2 && pool.length) {
-      const p = rng.weighted(pool, (q) => synergyWeight(run, q));
+      const p = rng.weighted(pool, (q) => synergyWeight(run, q) * (q.rarity === 'rare' ? run.bal.shrineRareWeight : 1));
       stock.push(p.id); pool.splice(pool.indexOf(p), 1);
     }
     return { stock, bought: {}, rolls: rolls || 0 };
   }
   // Shrine prices rise by act; each reroll at the same shrine costs one more step than the last
-  function shrinePrice(run, key, shrine) {
-    const base = Math.round(run.bal[key] * run.bal.shrineActMul[actOf(run.floor)]);
+  // id: for a perk, rares cost more than commons
+  function shrinePrice(run, key, shrine, id) {
+    let v = run.bal[key] * run.bal.shrineActMul[actOf(run.floor)];
+    if (key === 'shrinePerk' && id && PZ.PERK_BY_ID[id].rarity === 'rare') v *= run.bal.shrineRareMul;
+    const base = Math.round(v);
     return key === 'shrineReroll' && shrine ? base * (1 + (shrine.rolls || 0)) : base;
   }
   function shrineReroll(run, shrine) {
@@ -218,7 +221,7 @@
     return true;
   }
   function shrineBuy(run, shrine, id) {
-    const cost = shrinePrice(run, 'shrinePerk');
+    const cost = shrinePrice(run, 'shrinePerk', shrine, id);
     if (run.essence < cost || shrine.bought[id]) return false;
     run.essence -= cost;
     shrine.bought[id] = true;
@@ -251,16 +254,26 @@
     if (choice === 'essence') { run.essence += run.bal.ossuaryEssence; return true; }
     return false;
   }
+  // A pact: a few bargains, each a curse for a gift. The rares are drawn to fit your build, and one
+  // bargain offers a relic instead (when one is left to offer). Refusing pays a little essence.
   function makePact(run) {
     const owned = ownedSet(run);
     const curses = PZ.CURSES.filter((c) => !owned[c.id]);
     const perks = PZ.PERKS.filter((p) => !owned[p.id] && p.rarity === 'rare');
+    const relics = PZ.RELICS.filter((p) => !owned[p.id] && PZ.Meta.isOpen(run, p.id));
     const rng = stream(run, 'pact');
-    rng.shuffle(curses); rng.shuffle(perks);
+    rng.shuffle(curses);
+    const gifts = [];
+    if (relics.length) gifts.push(rng.pick(relics).id);
+    while (gifts.length < run.bal.pactOffers && perks.length) {
+      const p = rng.weighted(perks, (q) => synergyWeight(run, q));
+      gifts.push(p.id); perks.splice(perks.indexOf(p), 1);
+    }
     const out = [];
-    for (let i = 0; i < 2 && i < curses.length && i < perks.length; i++) out.push({ curse: curses[i].id, perk: perks[i].id });
+    for (let i = 0; i < gifts.length && i < curses.length; i++) out.push({ curse: curses[i].id, perk: gifts[gifts.length - 1 - i] });
     return out;
   }
+  function refusePact(run) { run.essence += run.bal.pactRefuseEssence; }
   function takePact(run, offer) {
     takePerk(run, offer.curse);
     takePerk(run, offer.perk);
@@ -276,7 +289,7 @@
 
   PZ.Run = {
     newRun, recomputeMods, beginFloor, endFloor, makeDraft, takePerk, makeDoors, chooseDoor,
-    makeShrine, shrineReroll, shrineBuy, shrineMend, shrinePurge, shrinePrice, makePact, takePact, finishRestRoom,
+    makeShrine, shrineReroll, shrineBuy, shrineMend, shrinePurge, shrinePrice, makePact, takePact, refusePact, finishRestRoom,
     canOssuaryMend, ossuaryClaim,
     score, actOf, isBossFloor, resonanceInfo, synergyWeight,
   };

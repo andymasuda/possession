@@ -233,7 +233,10 @@
   function resTxt(run, id) {
     const ri = PZ.Run.resonanceInfo(run, id);
     if (!ri) return '';
-    return ` · ${PZ.TAG_NAME[ri.tag].toLowerCase()} ${Math.min(ri.need, ri.have + 1)}/${ri.need}${ri.completes ? ' — awakens ' + esc(PZ.RESONANCE[ri.tag].name) : ''}`;
+    // what you have now, and what you would have: matches the HUD's count and the draft card's pips
+    const tag = PZ.TAG_NAME[ri.tag].toLowerCase();
+    if (ri.awake) return ` · ${tag} ${esc(PZ.RESONANCE[ri.tag].name)} awake`;
+    return ` · ${tag} ${ri.have}/${ri.need} → ${ri.have + 1}/${ri.need}${ri.completes ? ' — awakens ' + esc(PZ.RESONANCE[ri.tag].name) : ''}`;
   }
   function perkIco(id, cls) {
     const p = PZ.PERK_BY_ID[id];
@@ -344,7 +347,7 @@
       const R = PZ.RESONANCE[ri.tag];
       let pips = '';
       for (let k = 0; k < ri.need; k++) pips += `<i class="${k < ri.have ? 'on' : k === ri.have && !ri.awake ? 'next' : ''}"></i>`;
-      h += `<div class="c-res${ri.completes ? ' completes' : ''}"><div class="c-res-row"><span>${PZ.TAG_NAME[ri.tag]}</span><span class="res-pips">${pips}</span></div>`;
+      h += `<div class="c-res${ri.completes ? ' completes' : ''}"><div class="c-res-row"><span>${PZ.TAG_NAME[ri.tag]} ${ri.awake ? '' : ri.have + '/' + ri.need}</span><span class="res-pips">${pips}</span></div>`;
       if (ri.completes) h += `<div class="c-res-name">awakens ${esc(R.name)}</div><div class="c-res-desc">${esc(R.desc)}</div>`;
       else if (ri.awake) h += `<div class="c-res-desc">${esc(R.name)} is awake</div>`;
       else h += `<div class="c-res-desc">at ${ri.need}: ${esc(R.name)}</div>`;
@@ -411,12 +414,12 @@
   function shrine(app, sh, onLeave) {
     const run = app.run, bal = run.bal;
     const render = () => {
-      const price = (k) => PZ.Run.shrinePrice(run, k, sh);
+      const price = (k, id) => PZ.Run.shrinePrice(run, k, sh, id);
       let h = '';
       sh.stock.forEach((id, i) => {
         const p = PZ.PERK_BY_ID[id];
         const bought = sh.bought[id];
-        h += `<button class="offer" data-buy="${id}" ${bought || run.essence < price('shrinePerk') ? 'disabled' : ''} style="animation-delay:${i * 70}ms"><span class="o-glyph">${PZ.TAG_GLYPH[p.tag]}</span><span class="o-body"><div class="o-name">${esc(p.name)} <span class="dim">· ${p.rarity}${resTxt(run, id)}</span></div><div class="o-desc">${esc(p.desc)}</div></span><span class="o-cost">${bought ? 'TAKEN' : price('shrinePerk') + ' ◆'}</span></button>`;
+        h += `<button class="offer" data-buy="${id}" ${bought || run.essence < price('shrinePerk', id) ? 'disabled' : ''} style="animation-delay:${i * 70}ms"><span class="o-glyph">${PZ.TAG_GLYPH[p.tag]}</span><span class="o-body"><div class="o-name">${esc(p.name)} <span class="dim">· ${p.rarity}${resTxt(run, id)}</span></div><div class="o-desc">${esc(p.desc)}</div></span><span class="o-cost">${bought ? 'TAKEN' : price('shrinePerk', id) + ' ◆'}</span></button>`;
       });
       const c = run.carry;
       const canMend = c && c.body !== 'spirit' && c.hp < c.maxHp;
@@ -445,11 +448,11 @@
     offers.forEach((o, i) => {
       const c = PZ.PERK_BY_ID[o.curse], p = PZ.PERK_BY_ID[o.perk];
       h += `<div class="pact" style="animation-delay:${i * 100}ms">
-        <button class="offer" data-i="${i}"><span class="o-glyph">${PZ.TAG_GLYPH[p.tag]}</span><span class="o-body"><div class="o-name">${esc(p.name)} <span class="dim">· rare${resTxt(app.run, p.id)}</span></div><div class="o-desc">${esc(p.desc)}</div></span><span class="o-cost">[${i + 1}]</span></button>
+        <button class="offer" data-i="${i}"><span class="o-glyph">${PZ.TAG_GLYPH[p.tag]}</span><span class="o-body"><div class="o-name">${esc(p.name)} <span class="dim">· ${p.rarity}${resTxt(app.run, p.id)}</span></div><div class="o-desc">${esc(p.desc)}</div></span><span class="o-cost">[${i + 1}]</span></button>
         <button class="offer" data-i="${i}" style="border-style:dashed"><span class="o-glyph">☍</span><span class="o-body"><div class="o-name">and ${esc(c.name)}</div><div class="o-desc">${esc(c.desc)}</div></span><span class="o-cost">curse</span></button>
       </div>`;
     });
-    setScreen(`<div class="scr deep"><h2>A pact is offered</h2><div class="sub dim">power, at a price</div>${h}<button class="btn ghost" data-a="leave">Refuse</button></div>`);
+    setScreen(`<div class="scr deep"><h2>A pact is offered</h2><div class="sub dim">power, at a price</div>${h}<button class="btn ghost" data-a="leave">Refuse · +${app.run.bal.pactRefuseEssence} ◆</button></div>`);
     screen().onclick = (ev) => {
       const t = ev.target.closest('[data-i]'); if (t) onPick(offers[parseInt(t.dataset.i, 10)]);
       if (ev.target.closest('[data-a="leave"]')) onLeave();

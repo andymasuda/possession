@@ -13,6 +13,7 @@ const FILES = [
 for (const f of FILES) vm.runInThisContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), { filename: f });
 const PZ = globalThis.PZ;
 const V = PZ.V;
+const POLICY = require('./policy');
 // same overrides as the ?parry...= URL params, from the environment (parryHost=false node test/sim.js)
 for (const k in process.env) if (/^parry[A-Za-z]+$/.test(k) && k in PZ.BALANCE_BASE) { const v = process.env[k]; PZ.BALANCE_BASE[k] = v === 'true' ? true : v === 'false' ? false : parseFloat(v); }
 
@@ -192,6 +193,7 @@ const EVC = {}; // event counters (do chain effects actually fire?)
 const DEEDC = {}; // runs in which each deed was completed (catches unreachable deeds)
 const DEEDH = {}; // DEEDHIST=1: best progress reached per run, per deed
 const REV = { met: 0, slain: 0, gift: 0 };
+const DOORC = {}; // doors taken
 const HST = {};
 let maxCombo = 0;
 function playRun(seed, tier, opts) {
@@ -201,13 +203,20 @@ function playRun(seed, tier, opts) {
   const run = PZ.Run.newRun(seed, tier, { nature: opts.nature || process.env.NATURE, revenant });
   for (const id of (opts.grant || GRANT)) if (PZ.PERK_BY_ID[id] && run.perks.indexOf(id) < 0 && run.relics.indexOf(id) < 0) PZ.Run.takePerk(run, id);
   const rng = new PZ.RNG(PZ.hashString(seed + '|bot'));
+  // between-floor decisions: smart by default, BOTPICK=random for coin flips. DOORPREF=<type>: always take it.
+  const pol = process.env.BOTPICK === 'random' ? POLICY.randomPolicy(rng) : POLICY.smart;
+  const takeDraft = (kind) => {
+    const d = PZ.Run.makeDraft(run, kind);
+    if (!d.length) return;
+    const id = pol.draft(run, d, kind);
+    if (id) PZ.Run.takePerk(run, id); else run.essence += run.bal.skipDraftEssence;
+  };
   // STARTFLOOR=N: draft a build for floors 1..N-1 (relics on boss floors), then begin at floor N in a fresh host
   if (process.env.STARTFLOOR) {
     const N = parseInt(process.env.STARTFLOOR, 10);
     for (let fl = 1; fl < N; fl++) {
       run.floor = fl;
-      const d = PZ.Run.makeDraft(run, PZ.Run.isBossFloor(fl) ? 'relic' : 'draft');
-      if (d.length) PZ.Run.takePerk(run, rng.pick(d));
+      takeDraft(PZ.Run.isBossFloor(fl) ? 'relic' : 'draft');
       run.chain.push(rng.pick(PZ.ROSTER));
     }
     run.floor = N;
@@ -220,14 +229,11 @@ function playRun(seed, tier, opts) {
   while (!run.outcome && guard++ < 40) {
     const type = PZ.Run.isBossFloor(run.floor) ? 'boss' : run.nextType;
     if (type === 'shrine') {
-      const sh = PZ.Run.makeShrine(run);
-      if (run.carry && run.carry.body !== 'spirit' && run.carry.hp < run.carry.maxHp) PZ.Run.shrineMend(run);
-      PZ.Run.shrineBuy(run, sh, sh.stock[0]);
-      if (run.curses.length) PZ.Run.shrinePurge(run, run.curses[0]);
+      pol.shrine(run, PZ.Run.makeShrine(run));
       PZ.Run.finishRestRoom(run);
     } else if (type === 'pact') {
-      const offers = PZ.Run.makePact(run);
-      if (offers.length && rng.chance(0.5)) PZ.Run.takePact(run, offers[0]);
+      const o = pol.pact(run, PZ.Run.makePact(run));
+      if (o) PZ.Run.takePact(run, o); else PZ.Run.refusePact(run);
       PZ.Run.finishRestRoom(run);
     } else {
       const s = PZ.Run.beginFloor(run);
@@ -271,21 +277,14 @@ function playRun(seed, tier, opts) {
       if (s.outcome === 'dead') run.autopsy = PZ.Autopsy.snapshot(s);
       const r = PZ.Run.endFloor(run, s);
       if (r === 'dead' || r === 'victory') break;
-      if (r === 'ossuary') PZ.Run.ossuaryClaim(run, PZ.Run.canOssuaryMend(run) ? 'mend' : 'essence');
-      if (r === 'draft' || r === 'draft-rare' || r === 'relic') {
-        const d = PZ.Run.makeDraft(run, r);
-        if (d.length) {
-          // BOTPICK=smart: build like a person would (finish resonances, favour fitting forms)
-          if (process.env.BOTPICK === 'smart') {
-            let best = d[0], bw = -1;
-            for (const id of d) { const p = PZ.PERK_BY_ID[id]; const ri = PZ.Run.resonanceInfo(run, id); const w = PZ.Run.synergyWeight(run, p) + (ri && ri.completes ? 5 : 0) + (p.rarity === 'rare' ? 0.5 : 0); if (w > bw) { bw = w; best = id; } }
-            PZ.Run.takePerk(run, best);
-          } else PZ.Run.takePerk(run, rng.pick(d));
-        }
-      }
+      if (r === 'ossuary') PZ.Run.ossuaryClaim(run, pol.ossuary(run));
+      if (r === 'draft' || r === 'draft-rare' || r === 'relic') takeDraft(r);
     }
     const doors = PZ.Run.makeDoors(run);
-    PZ.Run.chooseDoor(run, rng.pick(doors));
+    const pref = process.env.DOORPREF;
+    const door = pref && doors.indexOf(pref) >= 0 ? pref : pol.door(run, doors);
+    DOORC[door] = (DOORC[door] || 0) + 1;
+    PZ.Run.chooseDoor(run, door);
   }
   for (const id in run.deeds.done) DEEDC[id] = (DEEDC[id] || 0) + 1;
   if (run.revenant) { REV.met += run.revenant.pending ? 0 : 1; REV.slain += run.revenant.slain ? 1 : 0; REV.gift += run.revenant.gift && run.revenant.gift !== 'none' && run.perks.indexOf(run.revenant.gift) >= 0 ? 1 : 0; }
@@ -367,6 +366,7 @@ console.log(`ejections: ${EJ.n}  avg nearest husk ${(EJ.nearSum / Math.max(1, EJ
 console.log('per floor: n  time  ejections  dmg  kills  tolled%');
 for (let f = 1; f <= 12; f++) { const x = FS[f]; if (!x) continue; console.log(`  ${String(f).padStart(2)}: ${String(x.n).padStart(3)}  ${(x.t / x.n).toFixed(1).padStart(5)}s  ${(x.ej / x.n).toFixed(2)}  ${(x.dmg / x.n).toFixed(1)}  ${(x.kills / x.n).toFixed(1)}  ${(100 * x.toll / x.n).toFixed(0)}%`); }
 console.log('chain events:', JSON.stringify(EVC), ' best multi-kill:', maxCombo);
+console.log('doors taken:', Object.entries(DOORC).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + v).join('  '), ' policy:', process.env.BOTPICK === 'random' ? 'random' : 'smart');
 console.log('deeds (runs completing):', PZ.DEEDS.map((d) => `${d.id}:${DEEDC[d.id] || 0}`).join('  '));
 if (process.env.HOLLOWSTAT) {
   const avg = (a) => (a && a.length ? (a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) + 's (' + a.length + ')' : '-');

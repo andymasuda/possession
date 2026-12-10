@@ -55,7 +55,7 @@
 
   function ringAtk(s) {
     // longer than her close blast: escaping the band takes more travel than escaping the blast
-    return { kind: 'ring', r0: 105, r1: 280, windup: 1.45 * s.bal.windupMulByAct[1], strike: 0.12, recover: 0.6, cd: 1.6, dmg: 2, knock: 320 };
+    return { kind: 'ring', r0: 105, r1: 280, windup: 1.35 * s.bal.windupMulByAct[1], strike: 0.12, recover: 0.6, cd: 1.6, dmg: 2, knock: 320 };
   }
 
   // ------------------------------------------------------------------ act 2: the Waking & the Still
@@ -191,7 +191,7 @@
       const e = G.makeEntity(s, body, h.x + Math.cos(a) * (h.r + 34), h.y + Math.sin(a) * (h.r + 34), 'enemy');
       PZ.Physics.move(s, e, 0, 0);
       G.computeAtk(s, e);
-      e.cd = 1; e.shed = true;
+      e.cd = 1; e.shed = true; e.summoned = true; // husks for you, no essence (no farm)
       G.ev(s, 'shed', { x: e.x, y: e.y, id: e.id, fromX: h.x, fromY: h.y });
     }
   }
@@ -292,8 +292,7 @@
         m.summonT = m.phase === 2 ? 3.2 : 4.0;
         for (const sx of [-1, 1]) {
           const a = m.facing + sx * 1.1;
-          const r = G.summonRat(s, m.x + Math.cos(a) * 75, m.y + Math.sin(a) * 75, 'enemy', m);
-          if (r) r.summoned = false; // her rats leave husks: food for you
+          G.summonRat(s, m.x + Math.cos(a) * 75, m.y + Math.sin(a) * 75, 'enemy', m); // husks for you, no essence (no farm)
         }
       }
     } else if (s.act === 2) {
@@ -313,7 +312,7 @@
             const c = corners[i];
             const e = G.makeEntity(s, s.rng.pick(['rat', 'hound', 'leech']), c[0], c[1], 'enemy');
             G.computeAtk(s, e);
-            e.cd = 1; e.squire = true;
+            e.cd = 1; e.squire = true; e.summoned = true; // bodies for you, but no essence: they never stop coming
             G.ev(s, 'summon', { x: e.x, y: e.y, id: e.id });
           }
         }

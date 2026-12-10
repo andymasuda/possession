@@ -94,7 +94,13 @@
     shrineMend: 3,
     shrinePurge: 6,
     shrineActMul: [0, 1, 1.5, 2], // shrine prices by act: income per floor roughly doubles by act 2, triples by act 3
+    shrineRareMul: 1.5, // rare perks cost this much more than commons
     skipDraftEssence: 3,
+    draftRareWeight: 12, // vs 70 for commons: about one card in ten is rare
+    eliteDraftSize: 2, // an elite floor's rare draft offers this many
+    shrineRareWeight: 0.5, // rares are stocked half as often as commons
+    pactOffers: 3, // bargains on the table (one is a relic, when one is left)
+    pactRefuseEssence: 3, // walking away isn't wasted
     ossuaryMend: 2, // ossuary reward: heal your host...
     ossuaryEssence: 3, // ...or take essence
     revenantHpMax: 3, // revenant: +1 HP per perk it carried, up to this

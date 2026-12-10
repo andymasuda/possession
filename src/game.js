@@ -253,7 +253,7 @@
     if (byPlayer) s.hitStop = Math.max(s.hitStop, s.bal.hitStopKill + Math.min(0.05, 0.012 * (combo - 1)));
     if (combo >= 2) {
       ev(s, 'multikill', { x: e.x, y: e.y, n: combo });
-      if (m.tithe) { s.stats.essence += 1; ev(s, 'essence', { x: e.x, y: e.y, amount: 1 }); }
+      if (m.tithe && !e.summoned) { s.stats.essence += 1; ev(s, 'essence', { x: e.x, y: e.y, amount: 1 }); } // summons pay nothing: no farms
     }
     if ((e.body !== 'shade' || m.blackBell) && !e.def.boss) {
       const h = makeHusk(s, e, src);

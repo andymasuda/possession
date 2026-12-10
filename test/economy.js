@@ -1,6 +1,6 @@
 // Economy scenarios (headless): shrine prices by act, escalating rerolls, no boss-floor essence farms.
 // Usage: node test/economy.js
-const { PZ, G, run, check, summary } = require('./harness');
+const { PZ, G, setup, enemy, run, check, summary } = require('./harness');
 
 // ---------------------------------------------------------------- shrine prices
 {
@@ -47,6 +47,54 @@ const { PZ, G, run, check, summary } = require('./harness');
   check('twins: squires arrive during the fight', arrivals(during) > 0, 'arrived=' + arrivals(during));
   check('  once both fall, no more squires come', arrivals(after) === 0 && alive === 0 && s.portalOpen, 'arrived after=' + arrivals(after) + ' alive=' + alive);
   check('  and the stragglers scatter without paying essence', s.stats.essence === essAtDeath, 'essence ' + essAtDeath + ' -> ' + s.stats.essence);
+}
+
+// ---------------------------------------------------------------- rares are rare, and cost more
+{
+  const r = PZ.Run.newRun('econ-rare', 0);
+  r.floor = 2;
+  check('in a shrine, a rare costs half again a common (act 1: 9 vs 6)', PZ.Run.shrinePrice(r, 'shrinePerk', null, 'swift') === 9 && PZ.Run.shrinePrice(r, 'shrinePerk', null, 'hunger') === 6);
+  let rare = 0, n = 0;
+  for (let i = 0; i < 1500; i++) {
+    const x = PZ.Run.newRun('rr' + i, 0);
+    for (let fl = 1; fl <= 11; fl++) { x.floor = fl; for (const id of PZ.Run.makeDraft(x, 'draft')) { n++; if (PZ.PERK_BY_ID[id].rarity === 'rare') rare++; } }
+  }
+  check('about one draft card in ten is rare', rare / n > 0.06 && rare / n < 0.14, (100 * rare / n).toFixed(1) + '%');
+  r.floor = 3;
+  check('an elite floor offers two rares to choose from', PZ.Run.makeDraft(r, 'draft-rare').length === 2);
+}
+// ---------------------------------------------------------------- pacts
+{
+  const r = PZ.Run.newRun('econ-pact', 0);
+  r.floor = 5;
+  const offers = PZ.Run.makePact(r);
+  check('a pact offers three bargains, one of them a relic', offers.length === 3 && offers.filter((o) => PZ.PERK_BY_ID[o.perk].rarity === 'relic').length === 1, offers.map((o) => o.perk + '+' + o.curse).join(' '));
+  check('  each bargain carries a different curse', new Set(offers.map((o) => o.curse)).size === offers.length);
+  const e0 = r.essence; PZ.Run.refusePact(r);
+  check('  refusing pays a little essence', r.essence === e0 + r.bal.pactRefuseEssence);
+}
+// ---------------------------------------------------------------- no essence from anything that keeps coming
+{
+  // Tithe used to pay for multi-kills of summoned rats (a caller farm)
+  const s = setup('brute');
+  PZ.Run.takePerk(s.run, 'tithe'); s.mods = s.run.mods;
+  const caller = enemy(s, 'caller', 300, 0);
+  const rats = [];
+  for (let i = 0; i < 3; i++) rats.push(G.summonRat(s, 700 + i * 10, 400, 'enemy', caller));
+  const e0 = s.stats.essence;
+  for (const r of rats) G.kill(s, r, s.player);
+  check('killing a caller\'s rats pays no essence, even with Tithe', s.stats.essence === e0, 'essence +' + (s.stats.essence - e0));
+}
+{
+  const r = PZ.Run.newRun('mother', 0);
+  r.floor = 4; r.carry = { body: 'brute', hp: 99, maxHp: 99, elite: null, rot: 0 };
+  const s = PZ.Run.beginFloor(r);
+  s.player.invuln = 1e9;
+  run(s, () => ({ wait: true }), () => s.t > 10, 4000);
+  const rats = s.entities.filter((e) => e.alive && e.body === 'rat');
+  const e0 = s.stats.essence;
+  for (const x of rats) G.kill(s, x, s.player);
+  check('the Ossuary Mother\'s rats leave husks but pay no essence', rats.length > 0 && s.stats.essence === e0 && s.husks.length >= rats.length, 'rats=' + rats.length + ' essence +' + (s.stats.essence - e0));
 }
 
 summary('economy scenarios');
