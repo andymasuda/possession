@@ -112,7 +112,7 @@
       spring: { f: 1.1, z: 0.45, r: 0.25 }, accel: 0.3,
     },
     mother: {
-      name: 'Ossuary Mother', hp: 26, r: 46, speed: 70, act: 0, cost: 0, boss: true,
+      name: 'Ossuary Mother', hp: 21, r: 46, speed: 70, act: 0, cost: 0, boss: true,
       desc: 'She births the dead.',
       attack: { kind: 'blast', R: 150, windup: 1.1, pWindup: 0.3, strike: 0.1, recover: 0.6, cd: 2.4, dmg: 2, knock: 360 },
       ai: { engage: 170, style: 'boss' },
