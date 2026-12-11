@@ -214,12 +214,26 @@
       this.tone(78, 30, 0.38, 'sine', 0.45 * v, this.master, 0.01);
       this.noise(0.45, 'bandpass', 6000, 1500, 3, 0.06 * v, this.master, 0.02, 0.01);
     },
-    // The Hollow: a heartbeat that quickens with each phase, and the toll of a phase turning
-    heartbeat(phase) {
-      if (!this.gate('heart', 0.3)) return;
-      const k = 1 + (phase - 1) * 0.12;
-      this.tone(62 * k, 38, 0.16, 'sine', 0.42, this.master);
-      this.tone(58 * k, 34, 0.14, 'sine', 0.3, this.master, 0.17);
+    // The Bone King
+    // a decree: a low organ chord under a dry rattle of bone
+    decree() {
+      if (!this.gate('decree', 0.5)) return;
+      for (const f of [55, 82.4, 110, 130.8]) this.tone(f, f, 1.1, 'sawtooth', 0.035, this.master, 0, 0.12);
+      this.noise(0.5, 'bandpass', 900, 600, 3, 0.1, this.master, 0.05, 0.1);
+    },
+    // the spikes coming up through the flagstones
+    spikes() { if (this.gate('spikes', 0.08)) { this.noise(0.14, 'bandpass', 1400, 500, 2, 0.35, null); this.tone(140, 60, 0.18, 'square', 0.1, null); } },
+    // KNEEL: a great bell, struck flat
+    kneelToll() { if (this.gate('kneel', 0.8)) { this.bell(65.4, 0.32, 5, this.master); this.bell(69.3, 0.18, 4, this.master, 0.02); this.tone(40, 26, 1.6, 'sine', 0.5, this.master); } },
+    // the greatsword: steel on the air
+    sword() { if (this.gate('sword', 0.1)) { this.noise(0.22, 'bandpass', 2600, 700, 2.5, 0.22, null); this.tone(620, 380, 0.25, 'triangle', 0.05, null); } },
+    // the beast's shriek
+    shriek() { if (this.gate('shriek', 0.5)) { this.tone(900, 1500, 0.55, 'sawtooth', 0.06, this.master); this.tone(1340, 2100, 0.5, 'sawtooth', 0.04, this.master, 0.03); this.noise(0.6, 'bandpass', 2200, 3800, 4, 0.12, this.master); } },
+    // the crown: a clear chime, falling or found
+    crown(up) {
+      if (!this.gate('crown', 0.4)) return;
+      const fs = up ? [784, 988, 1175, 1568] : [1568, 1175, 988, 784];
+      fs.forEach((f, i) => this.bell(f, 0.08, 2.2, this.master, i * 0.09));
     },
 
     phaseTurn(phase) {

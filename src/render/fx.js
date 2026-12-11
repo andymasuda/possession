@@ -30,6 +30,7 @@
       // floating text: damage numbers, multi-kill callouts (real time)
       this.nums = pool(48, () => ({ x: 0, y: 0, vx: 0, text: '', size: 12, life: 0, max: 1, g: 1, boxed: false, rise: 24 }));
       this.cur = { p: { i: 0 }, s: { i: 0 }, r: { i: 0 }, g: { i: 0 }, v: { i: 0 }, w: { i: 0 }, n: { i: 0 } };
+      this.fonts = [];
       this.reduceMotion = false;
     }
 
@@ -240,22 +241,9 @@
         ctx.beginPath(); ctx.moveTo(s.p[0], s.p[1]); ctx.lineTo(s.p[2], s.p[3]); ctx.lineTo(s.p[4], s.p[5]); ctx.closePath(); ctx.fill();
         ctx.restore();
       }
-      // particles
-      ctx.lineCap = 'round';
-      for (const p of this.parts) {
-        if (!p.on) continue;
-        const t = p.life / p.max;
-        const lum = p.g * (p.kind === 2 ? Math.sin(t * Math.PI) : t);
-        if (p.kind === 1) {
-          ctx.strokeStyle = G(lum);
-          ctx.lineWidth = p.size;
-          ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035); ctx.stroke();
-        } else {
-          ctx.fillStyle = G(lum);
-          const s = p.size * (p.kind === 2 ? 1 : 0.5 + 0.5 * t);
-          ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s);
-        }
-      }
+      // particles: batched into one path per brightness (and, for streaks, per width), not one draw call
+      // each. The output is 1-bit dither, so 32 brightness levels are indistinguishable from more.
+      this.drawParts(ctx);
       this.drawNums(ctx, U);
       // rings
       for (const r of this.rings) {
@@ -269,20 +257,66 @@
     }
   }
 
+  // keys: squares 0..31 (brightness); streaks 32 + level * 16 + width (half-px steps). A counting sort by key,
+  // then one path per key.
+  const NKEY = 32 + 32 * 16;
+  FX.prototype.drawParts = function (ctx) {
+    const G = PZ.Rigs.G, P = this.parts, N = P.length;
+    if (!this.pkey) { this.pkey = new Int16Array(N); this.porder = new Int16Array(N); this.pcount = new Int32Array(NKEY + 1); }
+    const key = this.pkey, order = this.porder, cnt = this.pcount;
+    cnt.fill(0);
+    let any = 0;
+    for (let i = 0; i < N; i++) {
+      const p = P[i];
+      if (!p.on) { key[i] = -1; continue; }
+      const t = p.life / p.max;
+      const lum = p.g * (p.kind === 2 ? Math.sin(t * Math.PI) : t);
+      const lv = Math.max(0, Math.min(31, Math.round(lum * 31)));
+      if (lv === 0) { key[i] = -1; continue; } // too dim to show
+      const k = p.kind === 1 ? 32 + lv * 16 + Math.max(1, Math.min(15, Math.round(p.size * 2))) : lv;
+      key[i] = k; cnt[k + 1]++; any++;
+    }
+    if (!any) return;
+    for (let k = 1; k <= NKEY; k++) cnt[k] += cnt[k - 1]; // cnt[k] = start of key k
+    const end = this.pend || (this.pend = new Int32Array(NKEY));
+    for (let k = 0; k < NKEY; k++) end[k] = cnt[k];
+    for (let i = 0; i < N; i++) if (key[i] >= 0) order[end[key[i]]++] = i;
+    ctx.lineCap = 'round';
+    for (let k = 0; k < NKEY; k++) {
+      const a = cnt[k], b = end[k];
+      if (a === b) continue;
+      ctx.beginPath();
+      if (k < 32) {
+        for (let j = a; j < b; j++) {
+          const p = P[order[j]], t = p.life / p.max;
+          const s = p.size * (p.kind === 2 ? 1 : 0.5 + 0.5 * t);
+          ctx.rect(p.x - s / 2, p.y - s / 2, s, s);
+        }
+        ctx.fillStyle = G(k / 31); ctx.fill();
+      } else {
+        for (let j = a; j < b; j++) { const p = P[order[j]]; ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035); }
+        ctx.strokeStyle = G(((k - 32) >> 4) / 31); ctx.lineWidth = ((k - 32) & 15) / 2; ctx.stroke();
+      }
+    }
+  };
+
   // Damage numbers / callouts: pop in with overshoot, rise, dissolve
   FX.prototype.drawNums = function (ctx, U) {
     const G = PZ.Rigs.G;
     const FONT = PZ.FONT;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
+    let lastFont = null;
     for (const n of this.nums) {
       if (!n.on) continue;
       const t = 1 - n.life / n.max;
       const pop = t < 0.14 ? 0.4 + 0.9 * V.ease.outBack(t / 0.14) : 1.3 - 0.3 * Math.min(1, (t - 0.14) / 0.2);
       const y = n.y - n.rise * V.ease.outCubic(Math.min(1, t * 1.6));
       const lum = n.g * (t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3);
-      const sz = n.size * pop * U;
-      ctx.font = `800 ${sz}px ${FONT}`;
+      const sz = Math.round(n.size * pop * U * 2) / 2; // half-px steps: font strings are cached and reused
+      const fk = sz * 2 | 0;
+      const font = this.fonts[fk] || (this.fonts[fk] = `800 ${sz}px ${FONT}`);
+      if (lastFont !== font) { ctx.font = font; lastFont = font; }
       if (n.boxed) {
         const w = ctx.measureText(n.text).width + sz * 0.5;
         ctx.fillStyle = G(lum); ctx.fillRect(n.x - w / 2, y - sz * 0.62, w, sz * 1.2);

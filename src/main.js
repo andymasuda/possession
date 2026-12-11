@@ -5,6 +5,7 @@
   const UI = PZ.UI;
   const STEP = PZ.BALANCE_BASE.step;
   const DEBUG = /[?&]debug=1/.test(location.search);
+  let PERF = /[?&]perf=1/.test(location.search); // the frame breakdown (F3 toggles it)
   // playtest tuning: ?parryWindow=0.18&parryStagger=1.2 overrides any parry* balance number
   for (const [k, v] of new URLSearchParams(location.search)) {
     if (/^parry[A-Za-z]+$/.test(k) && k in PZ.BALANCE_BASE) PZ.BALANCE_BASE[k] = v === 'true' ? true : v === 'false' ? false : parseFloat(v);
@@ -25,6 +26,7 @@
   window.addEventListener('keydown', (ev) => {
     if (ev.target && ev.target.tagName === 'INPUT') return;
     input.keys[ev.code] = true;
+    if (ev.code === 'F3') { PERF = !PERF; document.getElementById('fps').classList.toggle('hidden', !PERF && !App.store.settings.fps); document.getElementById('fps').classList.toggle('perf', PERF); ev.preventDefault(); }
     if (App.state === 'play') {
       if (ev.code === 'KeyE') input.possessBuf = 0.12;
       if (ev.code === 'KeyJ') { input.attackBuf = 0.12; input.kbAim = performance.now() - input.lastMouse > 1500; }
@@ -133,8 +135,10 @@
     applySettings() {
       const st = this.store.settings;
       document.body.className = 'pal-' + st.palette;
-      document.getElementById('fps').classList.toggle('hidden', !st.fps);
+      document.getElementById('fps').classList.toggle('hidden', !st.fps && !PERF);
+      document.getElementById('fps').classList.toggle('perf', PERF);
       PZ.Audio.setVolume(st.volume);
+      if (this.renderer && this.renderer.res !== st.res) { this.renderer.res = st.res; this.renderer.resize(); } // detail: the scene's resolution
       UI.save(this.store);
     },
 
@@ -370,12 +374,14 @@
         s = this.s; mode = 'play';
         this.acc += dt;
         let n = 0;
+        const tSim = performance.now();
         while (this.acc >= STEP && n < 24) {
           if (this.godMode) { s.player.invuln = Math.max(s.player.invuln, 0.2); }
           PZ.Game.step(s, this.autopilot ? autoInput(s) : buildInput(s), STEP);
           consumeInput(s);
           this.acc -= STEP; n++;
         }
+        this.simMs = performance.now() - tSim; this.simSteps = n;
         PZ.Meta.observe(this.run, s, s.events); // before the renderer consumes (and clears) them
         if (n >= 24) this.acc = 0;
         alpha = this.acc / STEP;
@@ -412,16 +418,36 @@
         PZ.Audio.uiSound('resonance');
         this.bannerAt = performance.now();
       }
+      const tDraw = performance.now();
       r.render(s, alpha, dt, mode);
+      this.drawMs = performance.now() - tDraw;
       PZ.Audio.setTimeScale(mode === 'play' && s ? s.timeScale : 1, mode === 'play' && !!s && !s.outcome);
       const ms = performance.now() - t0;
-      this.perf(dt, ms);
+      this.perf(dt, ms, s);
     },
 
-    perf(dt, ms) {
+    // FPS counter (settings), and with ?perf=1 or F3 a breakdown: where each frame's milliseconds go
+    perf(dt, ms, s) {
       const fps = document.getElementById('fps');
       this.fpsAcc = (this.fpsAcc || 0) + dt; this.fpsN = (this.fpsN || 0) + 1;
-      if (this.fpsAcc > 0.5) { if (this.store.settings.fps) fps.textContent = Math.round(this.fpsN / this.fpsAcc) + ' FPS'; this.fpsAcc = 0; this.fpsN = 0; }
+      const P = this.pf || (this.pf = { sim: 0, steps: 0, draw: 0, post: 0, cpu: 0, worst: 0 });
+      P.sim += this.simMs || 0; P.steps += this.simSteps || 0; P.draw += (this.drawMs || 0) - (this.renderer.postMs || 0); P.post += this.renderer.postMs || 0; P.cpu += ms;
+      P.worst = Math.max(P.worst, dt * 1000);
+      this.simMs = 0; this.simSteps = 0;
+      if (this.fpsAcc > 0.5) {
+        const n = this.fpsN, f = Math.round(n / this.fpsAcc);
+        if (PERF) {
+          const r = this.renderer;
+          let parts = 0;
+          for (const q of r.fx.parts) if (q.on) parts++;
+          fps.textContent = `${f} FPS · worst ${P.worst.toFixed(0)} ms\n` +
+            `cpu ${(P.cpu / n).toFixed(1)} ms: sim ${(P.sim / n).toFixed(1)} (${(P.steps / n).toFixed(1)} steps) · draw ${((P.draw - P.post) / n).toFixed(1)} · post ${(P.post / n).toFixed(1)}\n` +
+            `scene ${r.scene.width}×${r.scene.height} → ${r.glCanvas.width}×${r.glCanvas.height}` +
+            (s ? `\nents ${s.entities.length} · bolts ${s.projs.length} · fx ${parts}` : '');
+        } else if (this.store.settings.fps) fps.textContent = f + ' FPS';
+        this.fpsAcc = 0; this.fpsN = 0;
+        this.pf = null;
+      }
       if (!DEBUG) return;
       const c = document.getElementById('frametime');
       const g = c.getContext('2d');

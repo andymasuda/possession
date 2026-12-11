@@ -1,16 +1,16 @@
-// Boss scripts: the Ossuary Mother (act I), the Waking & the Still (act II), the Hollow (act III).
+// Boss scripts: the Ossuary Mother (act I), the Waking & the Still (act II), the Bone King (act III).
 (function () {
   const PZ = (globalThis.PZ = globalThis.PZ || {});
   const V = PZ.V;
   const B = PZ.BODIES;
 
-  const NAMES = { 1: 'The Ossuary Mother', 2: 'The Waking & the Still', 3: 'The Hollow' };
-  const SUBTITLES = { 1: 'she births the dead', 2: 'one moves when you move', 3: 'it wears them all' };
+  const NAMES = { 1: 'The Ossuary Mother', 2: 'The Waking & the Still', 3: 'The Bone King' };
+  const SUBTITLES = { 1: 'she births the dead', 2: 'one moves when you move', 3: 'all the dead kneel' };
   // codex lines
   const DESCS = {
     1: 'Rats pour from her: husks for you. She blasts close and rings you from afar; wounded, she lurches.',
     2: 'Keep moving and the Still is stone, but the Waking hunts you. Stop, and the Still is behind you.',
-    3: 'A colossus wearing every body you wore. Parry four of its blows to break its guard.',
+    3: 'Only his subjects may touch him: wear one. Parry his sentences. When the crown falls, reach it first.',
   };
 
   function setup(s, rng) {
@@ -23,7 +23,7 @@
     if (s.act === 1) {
       const m = G.makeEntity(s, 'mother', W / 2, H / 2 - 150, 'enemy', { facing: Math.PI / 2 });
       m.keyholder = true; m.bossUnit = true; m.scripted = true;
-      m.maxHp = m.hp = 50;
+      m.maxHp = m.hp = B.mother.hp; // (her HP lives in bodies.js)
       m.summonT = 2.5;
       m.phase = 1;
       m.ringNext = false;
@@ -43,7 +43,7 @@
       st.grabT = 0; st.grabCd = 0; st.wakeIn = 2.0; // a moment's grace before it first stirs
       s.bossUnits.push(wk, st);
     } else {
-      hollowSetup(s);
+      kingSetup(s);
     }
   }
 
@@ -204,134 +204,436 @@
     if (st.creepSoundT <= 0) { st.creepSoundT = 0.45; G.ev(s, 'creep', { x: st.x, y: st.y, id: st.id }); }
   }
 
-  // ------------------------------------------------------------------ act 3: the Hollow
-  // A colossus stitched from the bodies you wore. It never leaves its body: it sweeps close, rings you
-  // from afar, sheds what it wore as adds (husks for you), and parrying three of its blows breaks its guard.
-  // Phases at 2/3 and 1/3 HP: Wearing, Shedding, Hollow.
-  const POISE = 4; // parried blows to break its guard
-  const ADD_CAP = 3;
-  const FINAL_LINES = {
-    2: ['IT SHEDS WHAT IT WORE', 'parry its blows: four break its guard'],
-    3: ['NOTHING LEFT TO WEAR', 'the rings close in: stand in the gap'],
+  // ------------------------------------------------------------------ act 3: the Bone King
+  // Three forms.
+  //  ENTHRONED: he never moves. His ward turns every blow but a royal one: his court kneels at his feet, two
+  //   standing at a time; kill one and wear it, and your blows reach him. Or parry his lance home. He names
+  //   decrees that raise bone from the flagstones, hurls his lance, and sends a wave that makes you KNEEL
+  //   (rooted, with time flowing) unless you parry it.
+  //  RISEN: a duelist. His sentence is three blows (cut, counter-cut, cleave); he does not reel from one
+  //   parried blow, but parrying all three breaks his guard. Far off he thrusts, or throws a crown of blades
+  //   that come back to him.
+  //  UNTHRONED: a beast of bone. It pounces, mauls, shrieks a storm of shards, and charges wall to wall:
+  //   lure it into a pillar and the pillar breaks, and so does the beast, for a moment. At its last wound it
+  //   falls and crawls for its crown. Strike it, or reach the crown first; if it gets there, it rises once.
+  const KING = {
+    seat: { x: 640, y: 122 },
+    seats: [[452, 230], [562, 250], [718, 250], [828, 230]],
+    court: ['warden', 'brute', 'lancer', 'archer'],
+    standing: 2, // royals on their feet at once
+    rekneel: 5, // world s after the court falls short (a royal husk crumbled unused) before a new royal kneels
+    raise: 1.2, // world s before a kneeling royal rises to fill the standing court
+    tile: 160, cols: 8, rows: 5, // the flagstones his decrees use
+    fuse: 1.25, // world s from a decree's marking to its spikes
+    decreeEvery: [0, 5.0, 8.0],
+    levyEvery: 11, levyCap: 3, levyBodies: ['rat', 'hound', 'rat', 'leech'],
+    wave: { speed: 250, band: 48, root: 1.0 },
+    crack: { fuse: 0.6, w: 30 },
+    crawl: { speed: 90, revive: 0.2 },
+    maxProjs: 60, // shards, blades and storms never flood the floor
   };
-  const PAD_BODIES = ['brute', 'hound', 'archer', 'leech', 'lancer', 'rat', 'warden', 'quillback'];
+  const FORM_LINES = {
+    2: ['THE KING RISES', 'parry his sentence: all three blows break his guard'],
+    3: ['THE CROWN FALLS', 'lure the beast into the pillars'],
+  };
+  const DECREES = {
+    rows: 'BY RANK', checker: 'BY HALVES', hunt: 'SEIZE THEM', cross: 'NO QUARTER',
+  };
+  const FORM_NAMES = ['', 'enthroned', 'risen', 'unthroned'];
 
-  function hollowSetup(s) {
-    const G = PZ.Game, W = s.arena.W, H = s.arena.H;
-    const worn = [];
-    for (const b of s.run ? s.run.chain : []) if (PZ.ROSTER.indexOf(b) >= 0 && worn.indexOf(b) < 0) worn.push(b);
-    for (const b of PAD_BODIES) if (worn.length < 6 && worn.indexOf(b) < 0) worn.push(b);
-    worn.length = Math.min(worn.length, 8);
-    s.final = { phase: 1, addT: 5, pattern: 0, kinds: worn.slice() };
+  function kingAtk(s, name) {
+    const wm = s.bal.windupMulByAct[1], D = Math.PI / 180;
+    switch (name) {
+      case 'lance': return { kind: 'shot', count: 1, projSpeed: 560, projR: 13, range: 1100, windup: 0.95 * wm, strike: 0.05, recover: 0.45, cd: 1.5, dmg: 2, knock: 300, lead: 0.25, turn: 3.2 };
+      case 'kneel': return { kind: 'cast', windup: 1.0 * wm, strike: 0.1, recover: 0.5, cd: 0.6 };
+      case 'decree': return { kind: 'cast', windup: 0.55 * wm, strike: 0.05, recover: 0.25, cd: 0.4 };
+      case 'cut': return { kind: 'arc', R: 190, half: 72 * D, windup: 0.85 * wm, strike: 0.14, recover: 0.3, cd: 1.1, dmg: 1, knock: 380, lunge: 40 };
+      case 'counter': return { kind: 'arc', R: 190, half: 72 * D, windup: 0.55 * wm, strike: 0.14, recover: 0.3, cd: 1.1, dmg: 1, knock: 380, lunge: 30 };
+      case 'cleave': return { kind: 'cleave', dist: 420, width: 40, windup: 0.7 * wm, strike: 0.12, recover: 0.8, cd: 1.3, dmg: 2, knock: 420 };
+      case 'thrust': return { kind: 'dash', dist: 420, width: 26, windup: 0.8 * wm, strike: 0.26, recover: 0.6, cd: 1.2, dmg: 2, knock: 320, pierce: true, lead: 0.3, turn: 3.5 };
+      case 'blades': return { kind: 'cast', windup: 0.9 * wm, strike: 0.1, recover: 0.6, cd: 1.2, ring: 8 };
+      case 'pounce': return { kind: 'dash', dist: 300, width: 24, windup: 0.55 * wm, strike: 0.2, recover: 0.15, cd: 0.9, dmg: 2, knock: 300, lead: 0.2, turn: 5 };
+      case 'pounce2': return { kind: 'dash', dist: 300, width: 24, windup: 0.4 * wm, strike: 0.2, recover: 0.15, cd: 0.9, dmg: 2, knock: 300, lead: 0.2, turn: 5 };
+      case 'maul': return { kind: 'arc', R: 120, half: 65 * D, windup: 0.55 * wm, strike: 0.1, recover: 0.55, cd: 1.2, dmg: 1, knock: 320, lunge: 50 };
+      case 'charge': return { kind: 'dash', dist: 760, width: 30, windup: 0.9 * wm, strike: 0.5, recover: 0.6, cd: 1.0, dmg: 2, knock: 420, pierce: true, lead: 0.15, turn: 3 };
+      case 'storm': return { kind: 'cast', windup: 0.7 * wm, strike: 0.1, recover: 0.5, cd: 1.0, ring: 16 };
+    }
+  }
+  function kingBegin(s, h, name) { bossBegin(s, h, kingAtk(s, name), name); }
+
+  // his body changes with his form (the renderer rebuilds its rig when the body does)
+  function swapBody(s, h, body) {
+    h.body = body; h.def = B[body]; h.r = h.def.r; h.speed = h.def.speed;
+    h.state = 'move'; h.st = 0;
+    PZ.Game.computeAtk(s, h);
+  }
+
+  function kingSetup(s) {
+    const G = PZ.Game;
+    const h = G.makeEntity(s, 'king', KING.seat.x, KING.seat.y, 'enemy', { facing: Math.PI / 2 });
+    h.keyholder = true; h.bossUnit = true; h.scripted = true;
+    h.anchored = true; h.royalWard = true; h.hpFloor = 1; // he cannot die before the beast
+    h.maxHp = h.hp = Math.round(B.king.hp * (s.bal.finalHpMul || 1));
+    h.onStrike = kingStrike; h.onStrikeEnd = kingStrikeEnd;
+    h.cd = 1.6;
+    s.bossUnits.push(h);
+    s.king = {
+      form: 1, n: 0, decrees: [], cracks: [], wave: null, crown: null, crawl: false, revived: false, punish: false,
+      decreeT: 3.0, levyT: 7, courtT: 0, raiseT: 0,
+      seats: KING.seats.map(([x, y], i) => ({ x, y, body: KING.court[i], unit: null })),
+    };
+    for (const seat of s.king.seats) seatRoyal(s, seat);
+    raiseRoyal(s); raiseRoyal(s);
     // you arrive whole: the last fight is decided here, not by the chip damage of the floor before
     const p = s.player;
     if (p && p.body !== 'spirit' && p.hp < p.maxHp) { p.hp = p.maxHp; G.ev(s, 'heal', { id: p.id, x: p.x, y: p.y }); }
-    const h = G.makeEntity(s, 'colossus', W / 2, H / 2 - 110, 'enemy', { facing: Math.PI / 2 });
-    h.keyholder = true; h.bossUnit = true; h.scripted = true;
-    h.maxHp = h.hp = Math.round(B.colossus.hp * (s.bal.finalHpMul || 1));
-    h.poise = h.poiseMax = POISE; h.worn = worn;
-    h.onStrikeEnd = hollowStrikeEnd;
-    s.bossUnits.push(h);
   }
 
-  // Its attacks. Wind-ups are set here (not by act scaling) and keyed to the Mother's ring for readability.
-  function hollowAtk(s, name) {
-    const wm = s.bal.windupMulByAct[1];
-    const cdm = 1;
-    switch (name) {
-      case 'sweep': return { kind: 'arc', R: 215, half: 78 * Math.PI / 180, windup: 1.3 * wm, strike: 0.14, recover: 0.7, cd: 1.4 * cdm, dmg: 2, knock: 400, lunge: 0 };
-      case 'ring': return { kind: 'ring', r0: 150, r1: 340, windup: 1.5 * wm, strike: 0.12, recover: 0.6, cd: 1.6 * cdm, dmg: 2, knock: 340 };
-      case 'quills': return { kind: 'shot', count: 7, spread: 0.2, range: 640, projSpeed: 420, projR: 7, windup: 1.0 * wm, strike: 0.05, recover: 0.2, cd: 1.6 * cdm, dmg: 1, knock: 90 };
-      case 'quills2': return { kind: 'shot', count: 7, spread: 0.2, range: 640, projSpeed: 420, projR: 7, windup: 0.5 * wm, strike: 0.05, recover: 0.2, cd: 1.6 * cdm, dmg: 1, knock: 90 };
-      case 'inner': return { kind: 'ring', r0: 60, r1: 210, windup: 1.25 * wm, strike: 0.12, recover: 0.1, cd: 0, dmg: 2, knock: 340 };
-      case 'outer': return { kind: 'ring', r0: 210, r1: 390, windup: 1.0 * wm, strike: 0.12, recover: 0.6, cd: 1.8 * cdm, dmg: 2, knock: 340 };
+  // ---- the court
+  function seatRoyal(s, seat) {
+    const G = PZ.Game;
+    const e = G.makeEntity(s, seat.body, seat.x, seat.y, 'enemy', { facing: Math.PI / 2 });
+    G.applyElite(e, 'royal');
+    G.computeAtk(s, e);
+    e.kneel = true; e.summoned = true; e.cd = 1; // no essence: the court never ends
+    e.slowWindup = 1.3; // the court is the key to him, not the threat: its blows are slow to read
+    seat.unit = e;
+    G.ev(s, 'courtkneel', { x: e.x, y: e.y, id: e.id });
+    return e;
+  }
+  function raiseRoyal(s) {
+    for (const seat of s.king.seats) {
+      const e = seat.unit;
+      if (e && e.alive && e.kneel) { e.kneel = false; e.asleep = false; e.cd = 0.8; PZ.Game.ev(s, 'courtrise', { x: e.x, y: e.y, id: e.id }); return true; }
+    }
+    return false;
+  }
+  // keep four royals in the hall (standing, kneeling, as husks, or worn by you) and two of them standing
+  function courtUpdate(s, wdt) {
+    const K = s.king;
+    let total = 0, standing = 0, kneeling = 0;
+    for (const seat of K.seats) if (seat.unit && !seat.unit.alive) seat.unit = null;
+    for (const e of s.entities) {
+      if (!e.alive || !e.royal) continue;
+      total++;
+      if (e.team === 'enemy') { if (e.kneel) kneeling++; else standing++; }
+    }
+    for (const hk of s.husks) if (hk.elite === 'royal') total++;
+    if (total < K.seats.length) {
+      K.courtT += wdt;
+      if (K.courtT >= KING.rekneel) {
+        K.courtT = 0;
+        for (const seat of K.seats) if (!seat.unit) { seatRoyal(s, seat); break; }
+      }
+    } else K.courtT = 0;
+    if (standing < KING.standing && kneeling > 0) {
+      K.raiseT += wdt;
+      if (K.raiseT >= KING.raise) { K.raiseT = 0; raiseRoyal(s); }
+    } else K.raiseT = 0;
+  }
+
+  // ---- decrees: flagstones marked, then bone erupts from them
+  function tileOf(x, y) {
+    const c = V.clamp(Math.floor(x / KING.tile), 0, KING.cols - 1), r = V.clamp(Math.floor(y / KING.tile), 0, KING.rows - 1);
+    return r * KING.cols + c;
+  }
+  function decree(s, kind) {
+    const K = s.king, p = s.player;
+    const tiles = new Uint8Array(KING.cols * KING.rows);
+    const pt = tileOf(p.x, p.y), pc = pt % KING.cols, pr = (pt / KING.cols) | 0;
+    const par = s.rng.chance(0.5) ? 1 : 0;
+    for (let r = 0; r < KING.rows; r++) {
+      for (let c = 0; c < KING.cols; c++) {
+        let on = false;
+        if (kind === 'rows') on = r % 2 === par;
+        else if (kind === 'checker') on = (r + c) % 2 === par;
+        else if (kind === 'hunt') on = Math.abs(r - pr) <= 1 && Math.abs(c - pc) <= 1;
+        else if (kind === 'cross') on = r === pr || c === pc;
+        tiles[r * KING.cols + c] = on ? 1 : 0;
+      }
+    }
+    K.decrees.push({ tiles, t: 0, fuse: KING.fuse, kind });
+    PZ.Game.ev(s, 'decree', { kind, title: DECREES[kind] });
+  }
+  function hazardsUpdate(s, wdt) {
+    const G = PZ.Game, K = s.king;
+    for (let i = K.decrees.length - 1; i >= 0; i--) {
+      const d = K.decrees[i];
+      d.t += wdt;
+      if (d.t < d.fuse) continue;
+      K.decrees.splice(i, 1);
+      G.ev(s, 'spikes', { tiles: d.tiles });
+      for (let j = 0, n = s.entities.length; j < n; j++) {
+        const e = s.entities[j];
+        if (!e.alive || e.def.boss || !d.tiles[tileOf(e.x, e.y)]) continue;
+        G.damage(s, e, 2, null, 0, -1, 140, { team: 'enemy', cause: 'a decree' });
+      }
+    }
+    for (let i = K.cracks.length - 1; i >= 0; i--) {
+      const c = K.cracks[i];
+      c.t += wdt;
+      if (c.t < c.fuse) continue;
+      K.cracks.splice(i, 1);
+      G.ev(s, 'crackburst', { x0: c.x0, y0: c.y0, x1: c.x1, y1: c.y1, w: c.w });
+      for (let j = 0, n = s.entities.length; j < n; j++) {
+        const e = s.entities[j];
+        if (!e.alive || e.def.boss || !V.circleInCapsule(e.x, e.y, e.r, c.x0, c.y0, c.x1, c.y1, c.w)) continue;
+        G.damage(s, e, 1, null, 0, -1, 160, { team: 'enemy', cause: 'a crack' });
+      }
+    }
+    // KNEEL: a wave rolls out from the throne; it roots whoever it passes, unless they parry it
+    const w = K.wave;
+    if (w) {
+      w.r += KING.wave.speed * wdt;
+      const p = s.player, h = s.bossUnits[0];
+      if (!w.done && p.alive) {
+        const d = V.dist(p.x, p.y, w.x, w.y);
+        if (d <= w.r + p.r && d >= w.r - KING.wave.band - p.r) {
+          const a = Math.atan2(p.y - w.y, p.x - w.x);
+          if (p.parryT > 0) {
+            // refused: a parried blow (the King reels on his throne)
+            w.done = true;
+            G.damage(s, p, 1, h, Math.cos(a), Math.sin(a), 0, { cause: 'the King' });
+            if (h.alive) h.stunT = Math.max(h.stunT || 0, 1.5);
+            G.ev(s, 'refuse', { x: p.x, y: p.y, id: p.id });
+          } else if (!(p.invuln > 0)) {
+            w.done = true;
+            s.kneelT = KING.wave.root;
+            p.vx = p.vy = 0;
+            K.punish = true; // and his lance follows
+            if (h.alive && h.state === 'move') h.cd = Math.min(h.cd, 0.15);
+            G.ev(s, 'kneel', { x: p.x, y: p.y, id: p.id });
+          }
+        }
+      }
+      if (w.r > 1600) K.wave = null;
     }
   }
 
-  function hollowBegin(s, h, name) {
-    const p = s.player;
-    h.atk = hollowAtk(s, name);
-    h.pattern = name;
-    // an exposed soul makes it strike faster, as every enemy does
-    const frenzy = p.isPlayer && p.body === 'spirit' ? (s.mods.calmDead ? s.bal.frenzyMul + (1 - s.bal.frenzyMul) / 3 : s.bal.frenzyMul) : 1;
-    PZ.Game.beginAttack(s, h, Math.atan2(p.y - h.y, p.x - h.x), frenzy);
-  }
-
-  // follow-ups chained off a strike: quill volleys, the second ring of a collapse, splinters off a sweep
-  function hollowStrikeEnd(s, e) {
-    const G = PZ.Game;
-    if (!e.alive || e.stunT > 0) return;
-    if (e.pattern === 'quills' || e.pattern === 'quills2') {
-      if (e.volleys > 0) { e.volleys--; hollowBegin(s, e, 'quills2'); }
-    } else if (e.pattern === 'inner') {
-      hollowBegin(s, e, 'outer');
-    } else if (e.pattern === 'sweep' && s.final.phase === 3) {
-      // splinters off its sweep, slow enough to read
-      for (let i = 0; i < 8; i++) G.spawnProj(s, e.x, e.y, (i / 8) * V.TAU + s.t, 260, 7, 1, 'enemy', e.id, 90);
-    }
-  }
-
-  // shed bodies it wore as adds: husks for you, capped so the floor never floods
-  function hollowShed(s, h, n) {
-    const G = PZ.Game;
-    let alive = 0;
-    for (const o of s.entities) if (o.alive && o.shed) alive++;
-    for (let i = 0; i < n && alive < ADD_CAP; i++, alive++) {
-      const a = s.rng.range(0, V.TAU);
-      const body = s.rng.pick(s.final.kinds);
-      const e = G.makeEntity(s, body, h.x + Math.cos(a) * (h.r + 34), h.y + Math.sin(a) * (h.r + 34), 'enemy');
-      PZ.Physics.move(s, e, 0, 0);
+  // the levy: bodies rise at the hall's edges (fodder, and bodies for you; no essence)
+  function levyUpdate(s, wdt, now) {
+    const G = PZ.Game, K = s.king, p = s.player;
+    K.levyT -= wdt;
+    if (K.levyT > 0 && !now) return;
+    K.levyT = KING.levyEvery;
+    let n = 0;
+    for (const e of s.entities) if (e.alive && e.levy) n++;
+    const far = s.arena.spawnCells.filter((c) => c.y > 300 && V.dist(c.x, c.y, p.x, p.y) > 360);
+    for (let i = 0; i < 2 && n < KING.levyCap && far.length; i++, n++) {
+      const c = s.rng.pick(far);
+      const e = G.makeEntity(s, s.rng.pick(KING.levyBodies), c.x, c.y, 'enemy');
       G.computeAtk(s, e);
-      e.cd = 1; e.shed = true; e.summoned = true; // husks for you, no essence (no farm)
-      G.ev(s, 'shed', { x: e.x, y: e.y, id: e.id, fromX: h.x, fromY: h.y });
+      e.cd = 1; e.levy = true; e.summoned = true;
+      G.ev(s, 'summon', { x: e.x, y: e.y, id: e.id });
     }
   }
 
-  function hollowPhaseTo(s, h, ph) {
-    const G = PZ.Game;
-    s.final.phase = ph;
-    s.hitStop = Math.max(s.hitStop, 0.3);
-    // bodies tear away: fewer hang from it each phase
-    h.worn = h.worn.slice(0, ph === 2 ? Math.ceil(h.worn.length / 2) : 0);
-    phaseTurn(s, h, ph, FINAL_LINES[ph][0], FINAL_LINES[ph][1]);
-    hollowShed(s, h, 2);
+  // ---- his blows (at strike start) and what follows them (at strike end)
+  function kingStrike(s, h) {
+    const G = PZ.Game, K = s.king;
+    switch (h.pattern) {
+      case 'decree': {
+        if (K.form === 1) {
+          decree(s, s.rng.pick(['rows', 'checker', 'hunt', 'cross']));
+          if (s.bal.bossExtraPattern) decree(s, 'hunt'); // Grave 8: two at once
+        } else decree(s, s.rng.chance(0.5) ? 'hunt' : 'cross');
+        break;
+      }
+      case 'kneel':
+        K.wave = { x: h.x, y: h.y, r: h.r, done: false };
+        G.ev(s, 'kneelwave', { x: h.x, y: h.y });
+        break;
+      case 'lance':
+        for (let i = s.projs.length - 1; i >= 0; i--) { const pr = s.projs[i]; if (pr.ownerId === h.id && !pr.lance) { pr.lance = true; break; } }
+        break;
+      case 'cleave': {
+        const a = h.atk, ca = Math.cos(h.adir), sa = Math.sin(h.adir);
+        const x0 = h.x, y0 = h.y, x1 = V.clamp(h.x + ca * a.dist, 10, s.arena.W - 10), y1 = V.clamp(h.y + sa * a.dist, 10, s.arena.H - 10);
+        for (let j = 0, n = s.entities.length; j < n; j++) {
+          const t = s.entities[j];
+          if (!G.canHit(h.team, h.id, t) || !V.circleInCapsule(t.x, t.y, t.r, x0, y0, x1, y1, a.width)) continue;
+          G.damage(s, t, a.dmg, h, ca, sa, a.knock, { atk: true });
+          if (h.state !== 'strike') break; // parried hard enough to break his guard
+        }
+        // the cleave leaves a crack in the floor that bursts a moment later (Grave 8: it forks)
+        K.cracks.push({ x0, y0, x1, y1, w: KING.crack.w, t: 0, fuse: KING.crack.fuse });
+        if (s.bal.bossExtraPattern) {
+          for (const sd of [-1, 1]) {
+            const fa = h.adir + sd * 0.6;
+            K.cracks.push({ x0: x1, y0: y1, x1: V.clamp(x1 + Math.cos(fa) * 260, 10, s.arena.W - 10), y1: V.clamp(y1 + Math.sin(fa) * 260, 10, s.arena.H - 10), w: KING.crack.w, t: -0.15, fuse: KING.crack.fuse });
+          }
+        }
+        G.ev(s, 'cleave', { x0, y0, x1, y1 });
+        break;
+      }
+      case 'blades': case 'storm': {
+        const n = h.atk.ring, blades = h.pattern === 'blades';
+        for (let i = 0; i < n && s.projs.length < KING.maxProjs; i++) {
+          const pr = G.spawnProj(s, h.x, h.y, (i / n) * V.TAU + s.t, blades ? 330 : 280, blades ? 9 : 7, 1, 'enemy', h.id, blades ? 160 : 90);
+          if (blades) { pr.life = 1.6; pr.ret = 0.8; pr.pierce = true; pr.phase = true; pr.blade = true; } // out, then home
+        }
+        G.ev(s, blades ? 'blades' : 'shriek', { x: h.x, y: h.y, id: h.id });
+        break;
+      }
+    }
+  }
+  function kingStrikeEnd(s, h) {
+    const G = PZ.Game, K = s.king;
+    if (!h.alive) return;
+    if (h.pattern === 'cleave') { h.poise = undefined; h.noReel = false; } // the sentence is over
+    if (h.stunT > 0) return; // reeling (or broken): nothing chains
+    switch (h.pattern) {
+      case 'cut': kingBegin(s, h, 'counter'); break;
+      case 'counter': kingBegin(s, h, 'cleave'); break;
+      case 'pounce': case 'pounce2':
+        if (h.pounces > 0) { h.pounces--; kingBegin(s, h, 'pounce2'); }
+        else { G.blast(s, h.x, h.y, 120, 2, 300, h, 'enemy', h.id); G.ev(s, 'beastland', { x: h.x, y: h.y }); }
+        break;
+      case 'charge': {
+        if (!h.colHit) break;
+        // into a pillar: it breaks, and so does the beast for a moment; a bare wall only dazes it
+        let hit = null;
+        for (const ob of s.arena.obstacles) if (ob.breakable && V.dist(ob.x, ob.y, h.x, h.y) < ob.r + h.r + 8) { hit = ob; break; }
+        if (hit) {
+          PZ.Arena.removeObstacle(s.arena, hit);
+          h.stunT = 1.5;
+          s.hitStop = Math.max(s.hitStop, 0.18);
+          G.ev(s, 'pillarbreak', { x: hit.x, y: hit.y, r: hit.r, ang: h.adir });
+        } else {
+          h.stunT = 0.8;
+          G.ev(s, 'beastdazed', { x: h.x, y: h.y, id: h.id });
+        }
+        break;
+      }
+    }
   }
 
-  function hollowUpdate(s, wdt) {
-    const h = s.bossUnits[0];
+  // ---- form turns
+  function kingForm2(s, h) {
+    const G = PZ.Game, K = s.king;
+    K.form = 2;
+    swapBody(s, h, 'kingRisen');
+    h.anchored = false; h.royalWard = false; h.poise = undefined; h.noReel = false;
+    // the court kneels and crumbles: their bodies are yours to take
+    for (let i = 0, n = s.entities.length; i < n; i++) { const e = s.entities[i]; if (e.alive && e.royal && e.team === 'enemy') { e.kneel = false; G.kill(s, e, null); } }
+    // the throne bursts
+    const T = s.arena.throne || KING.seat;
+    for (let i = 0; i < 14 && s.projs.length < KING.maxProjs; i++) G.spawnProj(s, T.x, T.y, Math.PI * (i / 13), 300, 7, 1, 'enemy', h.id, 120);
+    G.ev(s, 'throneburst', { x: T.x, y: T.y });
+    K.decreeT = 4;
+    phaseTurn(s, h, 2, FORM_LINES[2][0], FORM_LINES[2][1]);
+  }
+  function kingForm3(s, h) {
+    const G = PZ.Game, K = s.king;
+    K.form = 3;
+    swapBody(s, h, 'kingBeast');
+    h.poise = undefined; h.noReel = false; h.vulnT = 0;
+    h.hpFloor = 0; h.lastStand = true; // its last wound does not kill it: it crawls
+    K.decrees.length = 0;
+    K.crown = { x: h.x, y: h.y, x0: h.x, y0: h.y, tx: s.arena.W / 2, ty: s.arena.H / 2 + 30, t: 0, roll: 1.2, worn: false };
+    G.ev(s, 'crownfall', { x: h.x, y: h.y });
+    levyUpdate(s, 0, true);
+    phaseTurn(s, h, 3, FORM_LINES[3][0], FORM_LINES[3][1]);
+  }
+  // its last wound: it falls and crawls for its crown (called by damage)
+  function crawl(s, h) {
+    const K = s.king;
+    if (!K || !h.alive) return;
+    K.crawl = true;
+    h.scriptMove = true; h.state = 'move'; h.st = 0; h.vulnT = 0;
+    if (!K.crown) K.crown = { x: s.arena.W / 2, y: s.arena.H / 2 + 30, t: 9, roll: 1, worn: false };
+    phaseTurn(s, h, 4, 'IT CRAWLS FOR THE CROWN', 'strike it, or reach the crown first');
+  }
+  function crawlUpdate(s, h, wdt) {
+    const G = PZ.Game, K = s.king, c = K.crown, p = s.player;
+    // you reach the crown: the dead kneel
+    if (p.alive && V.dist(p.x, p.y, c.x, c.y) < p.r + 18) {
+      c.worn = true;
+      G.ev(s, 'crowned', { x: c.x, y: c.y, id: p.id });
+      G.kill(s, h, p, 'the crown');
+      return;
+    }
+    if (h.stunT > 0) { h.stunT -= wdt; return; }
+    const d = V.dist(h.x, h.y, c.x, c.y);
+    if (d < h.r + 14) {
+      // it gets there first: crowned again, once
+      K.crawl = false; K.revived = true; K.crown = null;
+      h.scriptMove = false; h.lastStand = false;
+      h.hp = Math.max(1, Math.round(h.maxHp * KING.crawl.revive));
+      G.ev(s, 'crownrise', { x: h.x, y: h.y, id: h.id });
+      h.recrowned = true;
+      phaseTurn(s, h, 5, 'HE IS CROWNED AGAIN', 'one last time');
+      return;
+    }
+    const a = Math.atan2(c.y - h.y, c.x - h.x), step = KING.crawl.speed * wdt;
+    h.facing = a; h.vx = Math.cos(a) * KING.crawl.speed; h.vy = Math.sin(a) * KING.crawl.speed;
+    PZ.Physics.move(s, h, Math.cos(a) * step, Math.sin(a) * step);
+    h.dist += step;
+  }
+
+  function kingUpdate(s, wdt) {
+    const K = s.king, h = s.bossUnits[0], p = s.player;
     if (!h || !h.alive) return;
-    const F = s.final, p = s.player;
     if (h.vulnT > 0) h.vulnT -= wdt;
-    if (F.phase === 1 && h.hp <= h.maxHp * 2 / 3) hollowPhaseTo(s, h, 2);
-    if (F.phase === 2 && h.hp <= h.maxHp / 3) hollowPhaseTo(s, h, 3);
-    // adds, until it has nothing left to wear
-    if (F.phase < 3) {
-      F.addT -= wdt;
-      if (F.addT <= 0) { F.addT = F.phase === 1 ? 6.5 : 5.5; hollowShed(s, h, 1); }
+    if (K.form === 1 && h.hp <= h.maxHp * 2 / 3) kingForm2(s, h);
+    if (K.form === 2 && h.hp <= h.maxHp / 3) kingForm3(s, h);
+    hazardsUpdate(s, wdt);
+    if (K.form === 1) courtUpdate(s, wdt);
+    levyUpdate(s, wdt);
+    K.decreeT -= wdt;
+    if (K.crown && !K.crown.worn && K.crown.t < K.crown.roll) {
+      // rolling to the middle of the hall
+      K.crown.t += wdt;
+      const k = V.ease.outCubic(Math.min(1, K.crown.t / K.crown.roll));
+      K.crown.x = V.lerp(K.crown.x0, K.crown.tx, k); K.crown.y = V.lerp(K.crown.y0, K.crown.ty, k);
     }
-    // choose and begin its next pattern (the generic AI only moves it)
+    if (K.crawl) { crawlUpdate(s, h, wdt); return; }
+    // choose and begin his next pattern (the generic AI only moves him)
     if (h.state !== 'move' || h.cd > 0 || h.stunT > 0 || !p.alive) return;
-    const d = V.dist(p.x, p.y, h.x, h.y) - p.r;
-    if (d < 225) { hollowBegin(s, h, 'sweep'); return; }
-    F.pattern++;
-    if (F.phase === 1) hollowBegin(s, h, 'ring');
-    else if (F.phase === 2) {
-      if (F.pattern % 2) hollowBegin(s, h, 'ring');
-      else { h.volleys = 2; hollowBegin(s, h, 'quills'); }
-    } else if (F.pattern % 2) hollowBegin(s, h, 'inner');
-    else { h.volleys = 2; hollowBegin(s, h, 'quills'); }
+    const d = V.dist(p.x, p.y, h.x, h.y) - p.r - h.r;
+    K.n++;
+    if (K.form === 1) {
+      if (K.punish) { K.punish = false; kingBegin(s, h, 'lance'); return; }
+      if (K.decreeT <= 0 && !K.wave) { K.decreeT = KING.decreeEvery[1]; kingBegin(s, h, 'decree'); return; }
+      if (!K.wave && K.n % 5 === 0) { kingBegin(s, h, 'kneel'); return; }
+      kingBegin(s, h, 'lance');
+    } else if (K.form === 2) {
+      if (K.decreeT <= 0) { K.decreeT = KING.decreeEvery[2]; kingBegin(s, h, 'decree'); return; }
+      if (d < 170) { h.poise = 3; h.noReel = true; kingBegin(s, h, 'cut'); return; } // the sentence
+      kingBegin(s, h, d > 300 && K.n % 3 ? 'thrust' : 'blades');
+    } else {
+      if (K.n % 4 === 0) { kingBegin(s, h, 'storm'); return; } // the shriek, near or far: it breaks up a maul-trade
+      if (d < 100) { kingBegin(s, h, 'maul'); return; }
+      if (K.n % 3 === 0 || d >= 360) { kingBegin(s, h, 'charge'); return; }
+      h.pounces = s.bal.bossExtraPattern ? 3 : 2;
+      kingBegin(s, h, 'pounce');
+    }
   }
 
-  // A blow of its, parried: its poise drops; at zero its guard breaks (stunned, double damage for a while)
+  // A parried blow of a boss with poise (the risen King's sentence): poise drops; at zero his guard breaks
   function parried(s, e) {
     if (e.poise === undefined || !e.alive) return;
     e.poise--;
     if (e.poise > 0) { PZ.Game.ev(s, 'poise', { x: e.x, y: e.y, id: e.id, left: e.poise }); return; }
-    e.poise = POISE;
+    e.poise = undefined; e.noReel = false;
     e.state = 'move'; e.st = 0; e.cd = Math.max(e.cd, 0.5);
-    e.stunT = 1.8; e.vulnT = 1.8;
+    e.stunT = 2.0; e.vulnT = 2.0;
     s.hitStop = Math.max(s.hitStop, 0.25);
     PZ.Game.ev(s, 'guardbreak', { x: e.x, y: e.y, id: e.id });
+  }
+
+  // the boss bar's form label, and the hint line
+  function label(s) {
+    if (s.act !== 3 || !s.king || allDead(s)) return '';
+    return ' · ' + (s.king.crawl ? 'crawling' : FORM_NAMES[s.king.form]);
+  }
+  function hint(s) {
+    const K = s.king;
+    if (!K) return '';
+    if (K.crawl) return 'Strike it, or reach the crown first';
+    if (K.form === 1) return 'Only a royal body can wound him · kill his court and wear it · <kbd>Right-click</kbd> parry his lance home, and his wave';
+    if (K.form === 2) return '<kbd>Right-click</kbd> parry his sentence · all three blows break his guard';
+    return 'Lure the beast into a pillar · the pillar breaks, and so does it, for a moment';
   }
 
   function allDead(s) {
@@ -355,11 +657,16 @@
       for (const o of s.entities) if (o.alive && o.summoned && o.team === 'enemy') PZ.Game.kill(s, o, null);
     }
     if (s.act === 3) {
-      // the Hollow falls: what it shed falls with it (no essence for stragglers)
+      // the King falls: THE DEAD KNEEL. Everything left in the hall kneels and crumbles (no essence for
+      // stragglers), his hazards end, and his shards fall out of the air.
       s.slowmoT = Math.max(s.slowmoT, 1.4);
       s.hitStop = Math.max(s.hitStop, 0.4);
-      PZ.Game.ev(s, 'hollowdeath', { x: e.x, y: e.y, id: e.id, r: e.r });
-      for (const o of s.entities) if (o.alive && o.shed && o.team === 'enemy') { o.summoned = true; PZ.Game.kill(s, o, null); }
+      PZ.Game.ev(s, 'kingdeath', { x: e.x, y: e.y, id: e.id, r: e.r });
+      for (let i = 0, n = s.entities.length; i < n; i++) { const o = s.entities[i]; if (o.alive && o.team === 'enemy' && o !== e) { o.summoned = true; o.kneel = false; PZ.Game.kill(s, o, null); } }
+      for (const pr of s.projs) if (pr.team === 'enemy') pr.alive = false;
+      const K = s.king;
+      if (K) { K.decrees.length = 0; K.cracks.length = 0; K.wave = null; K.crawl = false; }
+      s.kneelT = 0;
     }
   }
 
@@ -418,9 +725,9 @@
         }
       }
     } else if (s.act === 3) {
-      hollowUpdate(s, wdt);
+      kingUpdate(s, wdt);
     }
   }
 
-  PZ.Bosses = { setup, update, updateStill, allDead, onBossDeath, parried, NAMES, SUBTITLES, DESCS, GRAB, BLINK };
+  PZ.Bosses = { setup, update, updateStill, allDead, onBossDeath, parried, crawl, label, hint, tileOf, NAMES, SUBTITLES, DESCS, GRAB, BLINK, KING, DECREES };
 })();

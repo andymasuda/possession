@@ -22,6 +22,8 @@
     hollow: [9, 0.85, 0, 0.88, 0.0, 1],
     twin: [5, 0.4, -0.55, 0.86, 0.05, 0.5],
     shade: [5, 0.55, -0.5, 0.92, 0.04, 0.6],
+    kingRisen: [5, 0.42, -0.55, 0.88, 0.05, 0.85], // a torn cape
+    kingBeast: [7, 0.36, -1.0, 0.86, 0.09, 0.16], // a tail of vertebrae
   };
 
   function createAnim(e) {
@@ -418,50 +420,181 @@
     ctx.fillStyle = P.detail; ctx.beginPath(); circle(ctx, 0.62 * r, -0.36 * r, 0.12 * r); circle(ctx, 0.62 * r, 0.36 * r, 0.12 * r); ctx.fill();
   };
 
-  // The Hollow: a stitched core with the bodies it wears hanging around it (they tear away as it weakens)
-  // a still stand-in for each worn body, carrying its own definition (some rigs read e.def)
-  const WORN_STUB = {};
-  const wornStub = (b) => WORN_STUB[b] || (WORN_STUB[b] = { body: b, def: PZ.BODIES[b], state: 'move', st: 0, atk: null, vx: 0, vy: 0, facing: 0, hp: 1, maxHp: 1 });
-  RIG.colossus = (ctx, r, P, a, e) => {
-    const worn = e.worn || [];
-    for (let i = 0; i < worn.length; i++) {
-      const rig = RIG[worn[i]];
-      if (!rig) continue;
-      const an = (i / worn.length) * TAU + a.t * 0.12;
-      ctx.save();
-      ctx.translate(Math.cos(an) * r * 0.98, Math.sin(an) * r * 0.98);
-      ctx.rotate(an + Math.sin(a.t * 1.3 + i) * 0.15);
-      rig(ctx, r * 0.27, P, a, wornStub(worn[i]));
-      ctx.restore();
-    }
-    // the core, and a crown of bone like hers, larger
-    ctx.beginPath(); circle(ctx, 0, 0, r * 0.82); paint(ctx, P);
+  // ---------------------------------------------------------------- the Bone King
+  // Three bodies, one skull. Each is a handful of batched paths (no nested rigs, no gradients): the final
+  // fight draws them every frame alongside a full court, so they stay as cheap as a brute.
+  // a skull seen from above, crowned: (hx, 0) is its centre, R its radius, facing +x
+  function kingSkull(ctx, hx, R, P, a, crowned) {
+    ctx.beginPath(); circle(ctx, hx, 0, R); paint(ctx, P);
+    ctx.fillStyle = P.detail;
     ctx.beginPath();
-    for (let i = 0; i < 9; i++) {
-      const an = (i / 8 - 0.5) * Math.PI * 1.1;
-      const b = 0.78 * r, tip = (1.12 + 0.08 * Math.sin(a.t * 2.4 + i)) * r;
-      ctx.moveTo(Math.cos(an - 0.08) * b, Math.sin(an - 0.08) * b);
-      ctx.lineTo(Math.cos(an) * tip, Math.sin(an) * tip);
-      ctx.lineTo(Math.cos(an + 0.08) * b, Math.sin(an + 0.08) * b);
+    ellipse(ctx, hx + 0.5 * R, -0.36 * R, 0.24 * R, 0.2 * R, 0.3); ellipse(ctx, hx + 0.5 * R, 0.36 * R, 0.24 * R, 0.2 * R, -0.3);
+    ctx.moveTo(hx + 0.82 * R, 0); ctx.lineTo(hx + 0.98 * R, -0.08 * R); ctx.lineTo(hx + 0.98 * R, 0.08 * R); ctx.closePath();
+    ctx.fill();
+    if (!crowned) return;
+    // the crown: a band of bone and seven tines, seen from above
+    ctx.beginPath();
+    for (let i = 0; i < 7; i++) {
+      const an = (i / 7) * TAU + 0.2, b = 0.95 * R, tip = (1.5 + 0.06 * Math.sin(a.t * 2 + i)) * R;
+      ctx.moveTo(hx + Math.cos(an - 0.2) * b, Math.sin(an - 0.2) * b);
+      ctx.lineTo(hx + Math.cos(an) * tip, Math.sin(an) * tip);
+      ctx.lineTo(hx + Math.cos(an + 0.2) * b, Math.sin(an + 0.2) * b);
     }
+    ctx.fillStyle = P.outline || P.fill; ctx.fill();
+    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.1 * R; ctx.stroke();
+    ctx.beginPath(); ctx.arc(hx, 0, 1.02 * R, 0, TAU); ctx.stroke();
+  }
+  // a greatsword from a hilt at (x, y), pointing along `an`
+  function kingBlade(ctx, x, y, an, L, w, P) {
+    const c = Math.cos(an), s = Math.sin(an), nx = -s, ny = c;
+    ctx.beginPath();
+    ctx.moveTo(x + nx * w, y + ny * w);
+    ctx.lineTo(x + c * L * 0.86 + nx * w * 0.8, y + s * L * 0.86 + ny * w * 0.8);
+    ctx.lineTo(x + c * L, y + s * L);
+    ctx.lineTo(x + c * L * 0.86 - nx * w * 0.8, y + s * L * 0.86 - ny * w * 0.8);
+    ctx.lineTo(x - nx * w, y - ny * w);
+    ctx.closePath();
+    // the crossguard
+    ctx.moveTo(x + nx * w * 3.2, y + ny * w * 3.2); ctx.lineTo(x + nx * w * 3.2 + c * w, y + ny * w * 3.2 + s * w);
+    ctx.lineTo(x - nx * w * 3.2 + c * w, y - ny * w * 3.2 + s * w); ctx.lineTo(x - nx * w * 3.2, y - ny * w * 3.2); ctx.closePath();
+    ctx.fillStyle = P.outline || P.fill; ctx.fill();
+    ctx.strokeStyle = P.detail; ctx.lineWidth = w * 0.45; ctx.stroke();
+    // the fuller
+    ctx.beginPath(); ctx.moveTo(x + c * w * 2, y + s * w * 2); ctx.lineTo(x + c * L * 0.7, y + s * L * 0.7); ctx.stroke();
+  }
+
+  // ENTHRONED: seated, the mantle spilling back over the throne, the scepter in his right hand, a lance in his left
+  RIG.king = (ctx, r, P, a, e) => {
+    const prog = e.state === 'windup' ? V.ease.outCubic(attackProgress(e)) : 0;
+    const kind = e.atk && e.state !== 'move' ? e.atk.kind : '';
+    ctx.beginPath();
+    ctx.moveTo(0.95 * r, -0.5 * r);
+    ctx.quadraticCurveTo(1.08 * r, 0, 0.95 * r, 0.5 * r);
+    ctx.lineTo(0.2 * r, 0.98 * r);
+    ctx.quadraticCurveTo(-0.6 * r, 1.25 * r, -1.12 * r, 0.78 * r);
+    ctx.lineTo(-1.12 * r, -0.78 * r);
+    ctx.quadraticCurveTo(-0.6 * r, -1.25 * r, 0.2 * r, -0.98 * r);
+    ctx.closePath();
     paint(ctx, P);
-    // stitches
-    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.035 * r; ctx.lineCap = 'round';
+    // folds of the mantle, the line of the lap, the ribs under the collar
+    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.05 * r; ctx.lineCap = 'round';
     ctx.beginPath();
-    for (let i = 0; i < 5; i++) {
-      const an = i * 1.3 + 0.4, x0 = Math.cos(an) * 0.2 * r, y0 = Math.sin(an) * 0.2 * r;
-      const x1 = Math.cos(an) * 0.7 * r, y1 = Math.sin(an) * 0.7 * r;
-      ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
-      for (let k = 1; k < 4; k++) {
-        const mx = x0 + (x1 - x0) * k / 4, my = y0 + (y1 - y0) * k / 4, nx = -Math.sin(an) * 0.05 * r, ny = Math.cos(an) * 0.05 * r;
-        ctx.moveTo(mx - nx, my - ny); ctx.lineTo(mx + nx, my + ny);
-      }
+    ctx.moveTo(0.25 * r, -0.62 * r); ctx.lineTo(0.88 * r, -0.28 * r);
+    ctx.moveTo(0.25 * r, 0.62 * r); ctx.lineTo(0.88 * r, 0.28 * r);
+    ctx.moveTo(0.35 * r, 0); ctx.lineTo(0.95 * r, 0);
+    for (let i = -2; i <= 2; i++) { const y = i * 0.32 * r; ctx.moveTo(-0.7 * r, y); ctx.lineTo(-1.08 * r, y * 1.15); }
+    ctx.moveTo(-0.15 * r + Math.cos(-1.1) * 0.62 * r, Math.sin(-1.1) * 0.62 * r); ctx.arc(-0.15 * r, 0, 0.62 * r, -1.1, 1.1);
+    ctx.moveTo(-0.15 * r + Math.cos(-1.0) * 0.48 * r, Math.sin(-1.0) * 0.48 * r); ctx.arc(-0.15 * r, 0, 0.48 * r, -1.0, 1.0);
+    ctx.stroke();
+    // the scepter: raised and burning while he casts
+    const cast = kind === 'cast' ? prog : 0;
+    const sx = 0.3 * r, sy = 0.78 * r, sa = 0.35 - cast * 0.5, SL = (1.25 + 0.25 * cast) * r;
+    const ox = sx + Math.cos(sa) * SL, oy = sy + Math.sin(sa) * SL;
+    ctx.strokeStyle = P.outline || P.fill; ctx.lineWidth = 0.1 * r;
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ox, oy); ctx.stroke();
+    ctx.beginPath(); circle(ctx, ox, oy, (0.17 + 0.12 * cast + (cast > 0.8 ? 0.04 * Math.sin(a.t * 60) : 0)) * r);
+    ctx.fillStyle = P.outline || P.fill; ctx.fill();
+    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.05 * r; ctx.stroke();
+    // the lance, drawn back along his left arm as he takes aim
+    if (kind === 'shot' && e.state === 'windup') {
+      const lx = (0.4 - 0.7 * prog) * r, ly = -0.82 * r;
+      ctx.strokeStyle = P.outline || P.fill; ctx.lineWidth = 0.12 * r;
+      ctx.beginPath(); ctx.moveTo(lx - 0.9 * r, ly); ctx.lineTo(lx + 1.3 * r, ly); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(lx + 1.3 * r, ly - 0.14 * r); ctx.lineTo(lx + 1.75 * r, ly); ctx.lineTo(lx + 1.3 * r, ly + 0.14 * r); ctx.closePath();
+      ctx.fillStyle = P.outline || P.fill; ctx.fill();
+    }
+    kingSkull(ctx, -0.12 * r, 0.36 * r, P, a, true);
+  };
+
+  // RISEN: pauldrons, a torn cape (his chain), and the greatsword that writes his sentences
+  RIG.kingRisen = (ctx, r, P, a, e) => {
+    const prog = e.state === 'windup' ? V.ease.outCubic(attackProgress(e)) : e.state === 'move' ? 0 : 1;
+    const kind = e.atk && e.state !== 'move' ? e.atk.kind : '';
+    ctx.beginPath(); ellipse(ctx, -0.12 * r, 0, 0.62 * r, 1.0 * r, 0); paint(ctx, P);
+    ctx.beginPath(); circle(ctx, -0.05 * r, -0.88 * r, 0.36 * r); circle(ctx, -0.05 * r, 0.88 * r, 0.36 * r); paint(ctx, P);
+    // spikes off the pauldrons, ribs across the chest
+    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.06 * r; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const sd of [-1, 1]) for (let i = -1; i <= 1; i++) { const an = sd * (Math.PI / 2) + i * 0.55; ctx.moveTo(-0.05 * r + Math.cos(an) * 0.2 * r, sd * 0.88 * r + Math.sin(an) * 0.2 * r); ctx.lineTo(-0.05 * r + Math.cos(an) * 0.34 * r, sd * 0.88 * r + Math.sin(an) * 0.34 * r); }
+    for (let i = -1; i <= 1; i++) { const y = i * 0.3 * r; ctx.moveTo(-0.5 * r, y); ctx.quadraticCurveTo(-0.2 * r, y * 1.4, 0.3 * r, y * 0.6); }
+    ctx.stroke();
+    // the greatsword: where it is in his sentence
+    let an = 0.3, L = 2.3 * r, hx = 0.35 * r, hy = 0.72 * r;
+    const p = e.pattern;
+    if (kind === 'arc') {
+      const sd = p === 'counter' ? -1 : 1; // the counter-cut comes from the other side
+      an = e.state === 'windup' ? sd * (0.3 + 1.5 * prog) : -sd * 1.25;
+      if (sd < 0) hy = -0.72 * r;
+    } else if (kind === 'cleave') {
+      // raised overhead: foreshortened from above, then brought down along the line
+      an = 0; hx = (0.35 - 0.6 * (e.state === 'windup' ? prog : 0)) * r; hy = 0;
+      L = e.state === 'windup' ? (2.3 - 1.6 * prog) * r : 2.6 * r;
+    } else if (kind === 'dash') {
+      an = 0; hx = (0.35 - 0.7 * (e.state === 'windup' ? prog : -0.4)) * r; hy = 0.35 * r;
+    } else if (kind === 'cast') {
+      an = Math.PI / 2; L = (1.4 - 0.6 * prog) * r; hx = 0.6 * r; hy = 0; // planted
+    }
+    kingBlade(ctx, hx, hy, an, L, 0.11 * r, P);
+    kingSkull(ctx, 0.12 * r, 0.36 * r, P, a, true);
+  };
+
+  // UNTHRONED: a beast of bone on four legs; its skull long, its jaws apart as it lunges; crownless (unless crowned again)
+  RIG.kingBeast = (ctx, r, P, a, e) => {
+    const prog = e.state === 'windup' ? V.ease.outCubic(attackProgress(e)) : e.state === 'strike' ? 1 : 0;
+    const crawling = !!e.scriptMove;
+    const ph = e.dist / (r * 0.9);
+    // legs (behind the body): shoulder → knee → foot, a trotting gait; dragged behind while it crawls
+    ctx.strokeStyle = P.outline || P.fill; ctx.lineWidth = 0.16 * r; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    const legs = [[0.45, -1, 0], [0.45, 1, Math.PI], [-0.55, -1, Math.PI], [-0.55, 1, 0]];
+    for (const [lx, sd, off] of legs) {
+      const sw = crawling ? (lx > 0 ? 0.25 : -0.7) : Math.sin(ph + off) * 0.42 - (e.state === 'windup' ? 0.25 * prog : 0);
+      const bx = lx * r, by = sd * 0.42 * r, fx = bx + sw * r, fy = sd * (crawling && lx < 0 ? 0.75 : 1.05) * r;
+      ctx.moveTo(bx, by); ctx.lineTo((bx + fx) / 2 + (lx > 0 ? -0.18 : 0.18) * r, sd * 1.15 * r); ctx.lineTo(fx, fy);
+      ctx.moveTo(fx, fy); ctx.lineTo(fx + 0.22 * r, fy + sd * 0.06 * r);
     }
     ctx.stroke();
-    // the hollow eye: a hole where a face should be
+    // the ribcage
+    ctx.beginPath(); ellipse(ctx, -0.08 * r, 0, 0.95 * r, 0.55 * r, 0); paint(ctx, P);
+    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.07 * r;
+    ctx.beginPath();
+    ctx.moveTo(-1.0 * r, 0); ctx.lineTo(0.8 * r, 0);
+    for (let i = -3; i <= 2; i++) { const x = i * 0.24 * r; ctx.moveTo(x, -0.06 * r); ctx.quadraticCurveTo(x - 0.05 * r, -0.4 * r, x - 0.18 * r, -0.5 * r); ctx.moveTo(x, 0.06 * r); ctx.quadraticCurveTo(x - 0.05 * r, 0.4 * r, x - 0.18 * r, 0.5 * r); }
+    ctx.stroke();
+    // the skull, long, its jaws parting as it winds up
+    const jaw = 0.1 + 0.45 * prog;
+    ctx.beginPath();
+    ellipse(ctx, 0.95 * r, 0, 0.46 * r, 0.36 * r, 0);
+    ctx.moveTo(1.2 * r, -0.2 * r); ctx.lineTo(1.75 * r, -0.2 * r - jaw * 0.35 * r); ctx.lineTo(1.3 * r, -0.04 * r); ctx.closePath();
+    ctx.moveTo(1.2 * r, 0.2 * r); ctx.lineTo(1.75 * r, 0.2 * r + jaw * 0.35 * r); ctx.lineTo(1.3 * r, 0.04 * r); ctx.closePath();
+    // horns swept back
+    ctx.moveTo(0.75 * r, -0.28 * r); ctx.quadraticCurveTo(0.45 * r, -0.75 * r, 0.05 * r, -0.72 * r); ctx.quadraticCurveTo(0.45 * r, -0.55 * r, 0.62 * r, -0.2 * r);
+    ctx.moveTo(0.75 * r, 0.28 * r); ctx.quadraticCurveTo(0.45 * r, 0.75 * r, 0.05 * r, 0.72 * r); ctx.quadraticCurveTo(0.45 * r, 0.55 * r, 0.62 * r, 0.2 * r);
+    paint(ctx, P);
     ctx.fillStyle = P.detail;
-    ctx.beginPath(); circle(ctx, 0.42 * r, 0, 0.17 * r); ctx.fill();
+    ctx.beginPath(); ellipse(ctx, 1.08 * r, -0.17 * r, 0.12 * r, 0.09 * r, 0.4); ellipse(ctx, 1.08 * r, 0.17 * r, 0.12 * r, 0.09 * r, -0.4); ctx.fill();
+    if (e.recrowned) {
+      ctx.beginPath();
+      for (let i = 0; i < 5; i++) { const an = (i / 5) * TAU; ctx.moveTo(0.92 * r + Math.cos(an - 0.25) * 0.3 * r, Math.sin(an - 0.25) * 0.3 * r); ctx.lineTo(0.92 * r + Math.cos(an) * 0.55 * r, Math.sin(an) * 0.55 * r); ctx.lineTo(0.92 * r + Math.cos(an + 0.25) * 0.3 * r, Math.sin(an + 0.25) * 0.3 * r); }
+      ctx.fillStyle = P.outline || P.fill; ctx.fill(); ctx.strokeStyle = P.detail; ctx.lineWidth = 0.05 * r; ctx.stroke();
+    }
   };
+
+  // a crown glyph, upright on screen (over a royal's head, on a royal husk, and the King's fallen crown)
+  function drawCrown(ctx, x, y, w, fill, line, lw) {
+    const h = w * 0.62;
+    ctx.beginPath();
+    ctx.moveTo(x - w / 2, y + h / 2);
+    ctx.lineTo(x - w / 2, y - h / 2);
+    ctx.lineTo(x - w / 4, y);
+    ctx.lineTo(x, y - h * 0.7);
+    ctx.lineTo(x + w / 4, y);
+    ctx.lineTo(x + w / 2, y - h / 2);
+    ctx.lineTo(x + w / 2, y + h / 2);
+    ctx.closePath();
+    ctx.fillStyle = fill; ctx.fill();
+    if (line) { ctx.strokeStyle = line; ctx.lineWidth = lw; ctx.lineJoin = 'round'; ctx.stroke(); }
+  }
 
   // flame for spirit / hollow: noise-displaced, stretched against velocity
   function flamePath(ctx, r, a, vx, vy, t) {
@@ -574,5 +707,5 @@
     ctx.restore();
   }
 
-  PZ.Rigs = { createAnim, updateAnim, draw, drawSoul, G, GRAY, attackProgress, CHAINS, flamePath };
+  PZ.Rigs = { createAnim, updateAnim, draw, drawSoul, drawCrown, G, GRAY, attackProgress, CHAINS, flamePath };
 })();

@@ -30,6 +30,7 @@
     if (elite === 'armored') { e.maxHp += 2; e.hp += 2; }
     if (elite === 'swift') e.speed *= 1.4;
     if (elite === 'warded') e.warded = true;
+    if (elite === 'royal') { e.maxHp += 1; e.hp += 1; e.royal = true; } // the Bone King's court: their blows reach him
   }
 
   // Effective attack parameters (player gets short windups + perk mods)
@@ -84,6 +85,12 @@
 
     if (t.def.unkillable && !(m.blackBell && t.body === 'shade')) {
       ev(s, 'clang', { x: t.x, y: t.y, id: t.id });
+      return false;
+    }
+    // the Bone King enthroned: only his subjects may touch him (a royal body you wear, a royal turned on him
+    // by a parry), or his own lance sent home
+    if (t.royalWard && !opts.lance && !(src && src.royal && (src.isPlayer || src.team === 'ally' || src.provokeT > 0))) {
+      ev(s, 'clang', { x: t.x, y: t.y, id: t.id, ward: true });
       return false;
     }
     // Warden shield blocks frontal damage
@@ -162,7 +169,7 @@
     t.lastHitBy = src;
     const byP = !!(src && src.isPlayer);
     const byAlly = !!(src && src.team === 'ally');
-    if (knock) {
+    if (knock && !t.anchored) {
       const kmul = (t.isPlayer ? 0.8 : 1) * ((byP || byAlly) && m.juggernaut ? 1.5 : 1);
       t.kx += dirx * knock * kmul; t.ky += diry * knock * kmul; t.knockT = 0.2;
       t.slamSrc = src && ((src.atk && src.atk.slam) || ((byP || byAlly) && m.juggernaut)) ? src : null;
@@ -188,6 +195,10 @@
         damage(s, o, 1, t, Math.cos(a), Math.sin(a), 120);
       }
     }
+    // a boss with forms still to come cannot be killed past them in one blow
+    if (t.hp <= 0 && t.hpFloor > 0) t.hp = t.hpFloor;
+    // the beast does not die at its last wound: it falls, and crawls for its crown
+    if (t.hp <= 0 && t.lastStand) { t.hp = 1; t.lastStand = false; PZ.Bosses.crawl(s, t); }
     if (t.hp <= 0) {
       kill(s, t, src, opts.cause);
       // Overkill: the excess leaps to the nearest enemy
@@ -321,6 +332,7 @@
     const fromPlayer = !!(src && (src.isPlayer || src.team === 'ally'));
     let t = Math.max(1, s.bal.huskTime + m.huskTimeAdd + (fromPlayer ? m.ownHuskAdd : -m.foreignHuskSub));
     if (e.elite === 'fleeting') t = Math.min(t, 1); // Fleeting: grab it now or never
+    if (e.elite === 'royal') t = Math.max(t, 6); // a royal body waits for you a while: the court is your key
     const h = {
       id: s.nextId++, body: e.body, elite: e.elite, x: e.x, y: e.y, facing: e.facing, r: e.r,
       t, max: t, infinite: !!(m.mirror && fromPlayer), marked: false, born: s.t,
@@ -426,7 +438,7 @@
       src.stunT = stun;
       if (!src.def.unkillable) src.provokeT = (m.misdirect ? 6 : 3) + stun;
       if (m.misdirect) src.misdirected = true;
-    } else bossReel(s, src);
+    } else if (!src.noReel) bossReel(s, src); // (the risen King does not reel from one parried blow: his poise does)
     if (!host && m.spite && !src.def.unkillable && !src.painMark) { src.painMark = true; ev(s, 'mark', { id: src.id, x: src.x, y: src.y }); }
     if (!src.def.heavy) { src.kx += Math.cos(a) * 340; src.ky += Math.sin(a) * 340; src.knockT = 0.22; }
     const dmg = host ? b.parryHostDamage : b.parryDamage;
@@ -518,7 +530,7 @@
   function beginAttack(s, e, dir, wmul) {
     if (!e.atk) return;
     e.state = 'windup'; e.st = 0; e.adir = dir; e.locked = false; e.glinted = false;
-    e.wmul = wmul || 1;
+    e.wmul = (wmul || 1) * (e.slowWindup || 1); // slowWindup: the King's court telegraphs a beat longer
     e.facing = dir;
     e.momentumHit = false;
     e.strikeBonus = 0;
@@ -563,8 +575,8 @@
       case 'arc': {
         const ox = e.x + ca * (a.lunge || 0) * 0.5, oy = e.y + sa * (a.lunge || 0) * 0.5;
         e.lungeV = (a.lunge || 0) / Math.max(0.01, a.strike);
-        const list = s.entities.slice();
-        for (const t of list) {
+        for (let i = 0, n = s.entities.length; i < n; i++) { // (entities spawned by these hits are not struck)
+          const t = s.entities[i];
           if (!canHit(e.team, e.id, t)) continue;
           if (V.circleInArc(t.x, t.y, t.r, ox, oy, a.R, e.adir, a.half)) {
             const ang = Math.atan2(t.y - e.y, t.x - e.x);
@@ -607,7 +619,8 @@
         break;
       case 'ring': {
         ev(s, 'ring', { x: e.x, y: e.y, r0: a.r0, r1: a.r1 });
-        for (const t of s.entities.slice()) {
+        for (let i = 0, n = s.entities.length; i < n; i++) {
+          const t = s.entities[i];
           if (!canHit(e.team, e.id, t)) continue;
           if (V.circleInRing(t.x, t.y, t.r, e.x, e.y, a.r0, a.r1)) {
             const ang = Math.atan2(t.y - e.y, t.x - e.x);
@@ -631,6 +644,8 @@
         break;
       }
     }
+    // a scripted boss's own kinds of blow (spells, cleaves) land through its script
+    if (e.onStrike) e.onStrike(s, e);
   }
 
   function summonRat(s, x, y, team, owner) {
@@ -954,6 +969,7 @@
     if (p.parryT > 0 || p.parryRec > 0) target = 1; // parrying commits you: the world moves
     if (p.knockT > 0) target = Math.max(target, 0.8);
     if (input.wait) target = 1;
+    if (s.kneelT > 0) { s.kneelT -= dt; target = 1; } // made to kneel: you cannot move, and the world does not wait
     if (s.startPhase && p.body === 'spirit') target = Math.max(target, 0); // world asleep anyway
     if (s.possessT > 0) { s.possessT -= dt; target = 0.04; }
     if (s.slowmoT > 0) { s.slowmoT -= dt; target = Math.min(target, 0.18); }
@@ -1055,7 +1071,7 @@
     if (s.parryCd > 0) s.parryCd -= wdt;
     if (p.parryT > 0) { p.parryT -= wdt; if (p.parryT <= 0) p.parryRec = p.parryHit ? 0 : s.bal.parryRecover; }
     else if (p.parryRec > 0) p.parryRec -= wdt;
-    const locked = s.possessT > 0;
+    const locked = s.possessT > 0 || s.kneelT > 0;
 
     // aim
     const aimAng = Math.atan2(input.ay - p.y, input.ax - p.x);
@@ -1117,11 +1133,11 @@
     // parry: right-click / K, as a spirit or a host. A host must be between swings to parry.
     const wantParry = input.parry;
     const free = p.body === 'spirit' || (s.bal.parryHost && p.state === 'move');
-    if (wantParry && free && !locked && !(s.parryCd > 0) && !parrying && canParry(s, p) && s.timeScale < s.bal.parryMinTime) {
+    if (wantParry && free && !(s.possessT > 0) && !(s.parryCd > 0) && !parrying && canParry(s, p) && s.timeScale < s.bal.parryMinTime) {
       // too still: time is (nearly) frozen. Refused, with a tell, and no cost
       s.consumed.parry = true;
       tooStill(s, p);
-    } else if (wantParry && free && !locked && !(s.parryCd > 0) && !parrying && canParry(s, p)) {
+    } else if (wantParry && free && !(s.possessT > 0) && !(s.parryCd > 0) && !parrying && canParry(s, p)) {
       s.consumed.parry = true;
       p.parryT = s.bal.parryWindow; p.parryHit = false;
       s.parryCd = s.bal.parryCooldown;
@@ -1157,15 +1173,36 @@
     }
   }
 
+  function entityById(s, id, alive) {
+    const es = s.entities;
+    for (let i = 0; i < es.length; i++) if (es[i].id === id && (!alive || es[i].alive)) return es[i];
+    return null;
+  }
+  // a stand-in source for a bolt whose owner is gone
+  function projSrc(pr) {
+    return { team: pr.team, def: {}, x: pr.x - pr.vx, y: pr.y - pr.vy, body: pr.srcBody || 'archer', isPlayer: pr.team === 'player', hp: 0, maxHp: 1 };
+  }
+
   function updateProjectiles(s, wdt) {
     const obs = s.arena.obstacles;
     for (let i = 0; i < s.projs.length; i++) {
       const pr = s.projs[i];
       if (!pr.alive) continue;
+      // a returning blade (the King's crown of blades): out, then home to whoever threw it, cutting both ways
+      if (pr.ret && (pr.returned || pr.life <= pr.ret)) {
+        const o = entityById(s, pr.ownerId, true);
+        if (o) {
+          // homes on him every step (he keeps walking), and is gone once it reaches him
+          const sp = Math.sqrt(pr.vx * pr.vx + pr.vy * pr.vy), a = Math.atan2(o.y - pr.y, o.x - pr.x), d = V.dist(o.x, o.y, pr.x, pr.y);
+          pr.vx = Math.cos(a) * sp; pr.vy = Math.sin(a) * sp;
+          if (!pr.returned) { pr.returned = true; pr.hits = null; }
+          pr.life = d <= o.r ? 0 : Math.max(pr.life, 0.2);
+        } else if (pr.returned) pr.life = 0;
+      }
       pr.x += pr.vx * wdt; pr.y += pr.vy * wdt;
       pr.life -= wdt;
       let dead = pr.life <= 0;
-      for (let k = 0; k < obs.length && !dead; k++) if (V.pointInObstacle(obs[k], pr.x, pr.y, pr.r * 0.5)) {
+      for (let k = 0; k < obs.length && !dead && !pr.phase; k++) if (V.pointInObstacle(obs[k], pr.x, pr.y, pr.r * 0.5)) {
         ev(s, 'spark', { x: pr.x, y: pr.y, ang: Math.atan2(pr.vy, pr.vx) });
         if (pr.bounces > 0) { bounce(pr, obs[k]); pr.bounces--; pr.life = Math.max(pr.life, 0.8); break; }
         dead = true;
@@ -1177,7 +1214,7 @@
             const sp = Math.sqrt(pr.vx * pr.vx + pr.vy * pr.vy) || 1;
             // a parrying spirit sends bolts back at whoever loosed them
             if (t.isPlayer && t.parryT > 0 && pr.team === 'enemy' && canParry(s, t)) {
-              const owner = s.entities.find((e) => e.id === pr.ownerId && e.alive);
+              const owner = entityById(s, pr.ownerId, true);
               const ang = owner ? Math.atan2(owner.y - pr.y, owner.x - pr.x) : Math.atan2(-pr.vy, -pr.vx);
               deflect(s, t, null, pr.vx / sp, pr.vy / sp);
               const v = Math.max(520, sp * 1.4);
@@ -1190,8 +1227,8 @@
             }
 
             if (pr.pierce) { if ((pr.hits || (pr.hits = [])).indexOf(t.id) >= 0) continue; pr.hits.push(t.id); }
-            const src = s.entities.find((e) => e.id === pr.ownerId) || { team: pr.team, def: {}, x: pr.x - pr.vx, y: pr.y - pr.vy, body: pr.srcBody || 'archer', isPlayer: pr.team === 'player', hp: 0, maxHp: 1 };
-            damage(s, t, pr.dmg, src, pr.vx / sp, pr.vy / sp, pr.knock, { atk: !!pr.atk });
+            const src = entityById(s, pr.ownerId) || projSrc(pr);
+            damage(s, t, pr.dmg, src, pr.vx / sp, pr.vy / sp, pr.knock, { atk: !!pr.atk, lance: !!pr.lance && pr.team === 'player' });
             if (pr.pierce) continue;
             dead = true;
             break;
@@ -1200,8 +1237,10 @@
       }
       if (dead) pr.alive = false;
     }
-    if (s.projs.length > 40) s.projs = s.projs.filter((p) => p.alive);
-    else for (let i = s.projs.length - 1; i >= 0; i--) if (!s.projs[i].alive) s.projs.splice(i, 1);
+    // compact in place (no new array each step)
+    let w = 0;
+    for (let i = 0; i < s.projs.length; i++) if (s.projs[i].alive) s.projs[w++] = s.projs[i];
+    s.projs.length = w;
   }
 
   function updateHusks(s, wdt) {
@@ -1254,8 +1293,10 @@
       if (cur < prev) {
         // ring fires
         ev(s, 'bell', { x: b.x, y: b.y });
-        for (const t of s.entities.slice()) {
-          if (!t.alive) continue;
+        // (a bell never wounds a boss: luring one into a bell's ring must not replace fighting it)
+        for (let i = 0, n = s.entities.length; i < n; i++) {
+          const t = s.entities[i];
+          if (!t.alive || t.def.boss) continue;
           if (V.circleInRing(t.x, t.y, t.r, b.x, b.y, 34, 170)) {
             const a = Math.atan2(t.y - b.y, t.x - b.x);
             damage(s, t, 1, null, Math.cos(a), Math.sin(a), 220, { team: 'world', cause: 'the bell' });
@@ -1284,5 +1325,6 @@
   PZ.Game = {
     createFloor, step, makeEntity, computeAtk, applyElite, damage, kill, blast, beginAttack,
     updateAttack, spawnProj, summonRat, makeHusk, canHit, ev, openPortal, possess, huskVitality, spawnRevenant,
+    entityById,
   };
 })();

@@ -45,7 +45,7 @@ Problem: `Run.endFloor` returns 'none' for an ossuary (run.js:70), so the room i
 - game.js, spirit-death branch of `damage()` (line ~130): store `s.killer = { body, elite, revenant }` from `src`.
 - New `src/autopsy.js` holds pure functions. It loads after run.js and is added to the sim FILES.
   - `snapshot(s)` is called in `App.finishFloor` when `s.outcome === 'dead'`, before `endFloor`. It records:
-    the Keyholder's remaining HP; boss HP % or Hollow cores left; whether the portal was open and how far away;
+    the Keyholder's remaining HP; boss HP % or the Bone King's form; whether the portal was open and how far away;
     the nearest husk's distance and the time it had left; whether the bell had tolled; the last host's body and elite; and the killer.
   - `epitaph(run, snap)` builds one sentence from short templates. The variant is picked with `hashString(seed + floor)`, never Math.random.
     Example: "Ejected from a Vengeful Brute on floor 7, and caught by a Shade before reaching a Rat."
@@ -101,7 +101,7 @@ All perks stay unlocked. Locks apply only to natures, 2 relics (Echo and Black B
 | 4 | Broken Mother | Slay the Ossuary Mother | Relic: Echo |
 | 5 | Split Lances | Slay the Twin Lances | Relic: Black Bell |
 | 6 | Last Gasp | Possess a husk with under 0.4 s left | Palette: Ash |
-| 7 | Ascension | Defeat The Hollow | Palette: Moss |
+| 7 | Ascension | Defeat the Bone King | Palette: Moss |
 | 8 | Skewered | Kill 3 enemies with one dash | codex mark |
 | 9 | Before the Toll | Kill the Keyholder before the bell on 3 floors of one run | codex mark |
 | 10 | Untouched | Clear a combat or elite floor without your host being hit (rot doesn't count) | codex mark |
@@ -109,7 +109,7 @@ All perks stay unlocked. Locks apply only to natures, 2 relics (Echo and Black B
 How it works. `meta.js` watches the existing event stream instead of adding hooks throughout game.js:
 - game.js adds a few fields to existing events: `possess.left` (time left on the husk), `death.keyholder`,
   and `land.kills` (dash kill count, from a counter on the dashing entity). Everything else already exists
-  (`multikill.n`, `hit.player`, `toll`, `exit`, `hollowdeath`).
+  (`multikill.n`, `hit.player`, `toll`, `exit`, `kingdeath`).
 - `Meta.observe(run, s, events)` is pure and updates `run.deeds` (progress, plus anything completed this run).
   main.js calls it in the frame loop before `renderer.consume(s)`, which clears the events. sim.js calls it in its event loop.
 - `Meta.settle(store.meta, run)` runs in `finishFloor` and `endRun`. It merges completions, opens rewards and saves.

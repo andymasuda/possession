@@ -69,6 +69,11 @@
       grd.addColorStop(1, 'rgba(255,255,255,0)');
       g.fillStyle = grd; g.fillRect(0, 0, 256, 256);
       this.lightSprite = c;
+      // a small one for bolts: drawn ~120 units across, so a 256 px source is wasted minification
+      const c2 = document.createElement('canvas');
+      c2.width = c2.height = 64;
+      c2.getContext('2d').drawImage(c, 0, 0, 64, 64);
+      this.lightSmall = c2;
     }
 
     hatch(dense) {
@@ -89,12 +94,19 @@
       return this[key];
     }
 
+    // The 2D scene is drawn at `dpr` scene px per CSS px; the post pass maps it onto the display canvas at
+    // the device's own resolution, so the dither stays crisp however coarse the scene is. The scene is 1-bit
+    // dithered in the end, so drawing it finer than the display (or than CSS px, on high-DPI screens) is
+    // mostly invisible work: the resolution setting trades it away. this.dpr = scene px per CSS px.
     resize() {
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      this.dpr = dpr;
+      const dev = Math.min(2, window.devicePixelRatio || 1);
+      const res = this.settings.res || 'balanced';
+      const dpr = res === 'sharp' ? dev : res === 'fast' ? Math.min(dev, 0.75) : Math.min(dev, 1);
+      this.dpr = dpr; this.devDpr = dev;
       const w = Math.floor(window.innerWidth * dpr), h = Math.floor(window.innerHeight * dpr);
       this.scene.width = w; this.scene.height = h;
-      this.glCanvas.width = w; this.glCanvas.height = h;
+      this.glCanvas.width = Math.floor(window.innerWidth * dev); this.glCanvas.height = Math.floor(window.innerHeight * dev);
+      this.post.size(this.scene.width, this.scene.height);
       this.glCanvas.style.width = window.innerWidth + 'px';
       this.glCanvas.style.height = window.innerHeight + 'px';
       this.camera.resize(w, h, 1280, 800, dpr);
@@ -115,8 +127,8 @@
       const w = Math.ceil(A.W * k) + 4, h = Math.ceil(A.H * k) + 4;
       for (const c of [this.cacheFloor, this.cachePillars, this.cacheDecal]) { c.width = w; c.height = h; }
       const U = this.dpr / k;
-      // ---- floor engraving
-      let g = this.cacheFloor.getContext('2d');
+      // ---- floor engraving (into cacheDecal, kept as the clean floor; cacheFloor is it plus the decals: one blit)
+      let g = this.cacheDecal.getContext('2d');
       g.setTransform(k, 0, 0, k, 0, 0);
       g.fillStyle = '#000'; g.fillRect(0, 0, A.W, A.H);
       const rng = new PZ.RNG(A.seedVisual || 7);
@@ -150,6 +162,25 @@
           for (let x = 0; x <= A.W; x += 20) { const yy = y + Math.sin(x * 0.02 + y) * 6; if (x === 0) g.moveTo(x, yy); else g.lineTo(x, yy); }
           g.stroke();
         }
+      } else if (A.throneRoom) {
+        // the Throne Room: the flagstones his decrees are read from (160 world units, 8 × 5), a runner to the dais
+        const T = 160;
+        g.strokeStyle = G(0.2); g.lineWidth = 1.6 * U;
+        g.beginPath();
+        for (let x = T; x < A.W; x += T) { g.moveTo(x, 0); g.lineTo(x, A.H); }
+        for (let y = T; y < A.H; y += T) { g.moveTo(0, y); g.lineTo(A.W, y); }
+        g.stroke();
+        g.strokeStyle = G(0.08); g.lineWidth = 1 * U;
+        g.beginPath();
+        for (let y = 0; y < A.H; y += T) for (let x = 0; x < A.W; x += T) g.rect(x + 9, y + 9, T - 18, T - 18);
+        g.stroke();
+        const rx = A.W / 2;
+        g.strokeStyle = G(0.14); g.lineWidth = 1.4 * U;
+        g.beginPath();
+        g.moveTo(rx - 74, 190); g.lineTo(rx - 74, A.H); g.moveTo(rx + 74, 190); g.lineTo(rx + 74, A.H);
+        g.moveTo(rx - 62, 190); g.lineTo(rx - 62, A.H); g.moveTo(rx + 62, 190); g.lineTo(rx + 62, A.H);
+        for (let y = 230; y < A.H; y += 56) { g.moveTo(rx - 40, y + 14); g.lineTo(rx, y); g.lineTo(rx + 40, y + 14); }
+        g.stroke();
       } else {
         g.strokeStyle = G(0.15); g.lineWidth = 1.4 * U;
         const cx = A.W / 2, cy = A.H / 2;
@@ -163,9 +194,17 @@
       // grit
       g.fillStyle = G(0.22);
       for (let i = 0; i < 900; i++) { const x = rng.range(0, A.W), y = rng.range(0, A.H), sz = rng.range(1, 2.2) * U; g.fillRect(x, y, sz, sz); }
+      this.cacheScale = k;
+      this.buildPillars(s);
+      if (this.decalArena !== s.arena) { this.decals = []; this.decalArena = s.arena; }
+      this.redrawDecals();
+    }
 
-      // ---- pillars
-      g = this.cachePillars.getContext('2d');
+    // the static things that stand on the floor: pillars, and the King's throne (whole, or burst)
+    buildPillars(s) {
+      const A = s.arena, k = this.cacheScale, U = this.dpr / k;
+      const w = this.cachePillars.width, h = this.cachePillars.height;
+      const g = this.cachePillars.getContext('2d');
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.clearRect(0, 0, w, h);
       g.setTransform(k, 0, 0, k, 0, 0);
@@ -187,9 +226,59 @@
         g.fillStyle = '#000'; g.fill();
         g.strokeStyle = G(1); g.lineWidth = 1.2 * U; g.stroke();
       }
-      this.cacheScale = k;
-      if (this.decalArena !== s.arena) { this.decals = []; this.decalArena = s.arena; }
-      this.redrawDecals();
+      if (A.throne) this.drawThrone(g, A.throne, !!(s.king && s.king.form > 1), pat, U);
+    }
+
+    // The throne on its dais: a high back of bone spires behind him, armrests ending in skulls. Burst, the
+    // spires are stumps and the dais is strewn with them.
+    drawThrone(g, T, broken, pat, U) {
+      g.lineJoin = 'round'; g.lineCap = 'round';
+      // the dais: three steps
+      for (let i = 0; i < 3; i++) {
+        const ins = i * 16;
+        g.beginPath(); g.roundRect(T.x - 200 + ins, T.y - 74 + ins * 0.4, 400 - ins * 2, 160 - ins * 1.4, 10);
+        g.fillStyle = '#000'; g.fill();
+        g.strokeStyle = G(0.75 - i * 0.18); g.lineWidth = (2 - i * 0.4) * U; g.stroke();
+      }
+      // the back: seven spires, the middle tallest (or what is left of them)
+      const rng = new PZ.RNG(31);
+      g.beginPath();
+      g.moveTo(T.x - 118, T.y - 6);
+      for (let i = 0; i < 7; i++) {
+        const cx = T.x - 102 + i * 34, tall = 40 + (3 - Math.abs(i - 3)) * 16;
+        const top = T.y - 30 - (broken ? rng.range(6, 18) : tall);
+        g.lineTo(cx - 12, T.y - 32);
+        if (broken) { g.lineTo(cx - 8, top + 6); g.lineTo(cx - 2, top); g.lineTo(cx + 3, top + 8); g.lineTo(cx + 9, top + 2); }
+        else g.lineTo(cx, top);
+        g.lineTo(cx + 12, T.y - 32);
+      }
+      g.lineTo(T.x + 118, T.y - 6);
+      g.closePath();
+      g.fillStyle = '#000'; g.fill();
+      g.fillStyle = pat; g.fill();
+      g.strokeStyle = G(1); g.lineWidth = 2.4 * U; g.stroke();
+      // the seat's rim and the armrests, each ending in a skull
+      g.beginPath();
+      g.moveTo(T.x - 84, T.y - 8); g.lineTo(T.x + 84, T.y - 8);
+      g.roundRect(T.x - 96, T.y - 8, 24, 88, 6); g.roundRect(T.x + 72, T.y - 8, 24, 88, 6);
+      g.fillStyle = '#000'; g.fill();
+      g.strokeStyle = G(1); g.lineWidth = 2 * U; g.stroke();
+      g.beginPath(); g.arc(T.x - 84, T.y + 88, 13, 0, TAU); g.moveTo(T.x + 97, T.y + 88); g.arc(T.x + 84, T.y + 88, 13, 0, TAU);
+      g.fillStyle = G(0.9); g.fill();
+      g.fillStyle = '#000';
+      g.beginPath();
+      for (const sx of [T.x - 84, T.x + 84]) { g.rect(sx - 7, T.y + 87, 5, 5); g.rect(sx + 2, T.y + 87, 5, 5); }
+      g.fill();
+      if (broken) {
+        // shards of the spires, flung down the dais
+        g.fillStyle = G(0.8);
+        g.beginPath();
+        for (let i = 0; i < 22; i++) {
+          const x = T.x + rng.range(-190, 190), y = T.y + rng.range(10, 95), a = rng.range(0, TAU), L = rng.range(5, 13);
+          g.moveTo(x + Math.cos(a) * L, y + Math.sin(a) * L); g.lineTo(x + Math.cos(a + 2.6) * L * 0.4, y + Math.sin(a + 2.6) * L * 0.4); g.lineTo(x + Math.cos(a - 2.6) * L * 0.4, y + Math.sin(a - 2.6) * L * 0.4);
+        }
+        g.fill();
+      }
     }
 
     // ------------------------------------------------------------------ decals: the floor remembers
@@ -198,16 +287,20 @@
       this.decals.push(d);
       if (this.decals.length > 240) { this.decals.shift(); this.redrawDecals(); } else this.drawDecal(d);
     }
+    // the floor cache = the clean engraving (kept in cacheDecal) with every decal added on top
     redrawDecals() {
-      const g = this.cacheDecal.getContext('2d');
+      const g = this.cacheFloor.getContext('2d');
       g.setTransform(1, 0, 0, 1, 0, 0);
-      g.clearRect(0, 0, this.cacheDecal.width, this.cacheDecal.height);
+      g.globalCompositeOperation = 'copy';
+      g.drawImage(this.cacheDecal, 0, 0);
+      g.globalCompositeOperation = 'source-over';
       for (const d of this.decals) this.drawDecal(d);
     }
     drawDecal(d) {
-      const g = this.cacheDecal.getContext('2d');
+      const g = this.cacheFloor.getContext('2d');
       const k = this.cacheScale || 1;
       g.setTransform(k, 0, 0, k, 0, 0);
+      g.globalCompositeOperation = 'lighter'; // as the decal layer used to be added over the floor
       const rng = new PZ.RNG(d.seed);
       const r = d.r;
       if (d.kind === 'splat') {
@@ -251,6 +344,7 @@
         g.fillStyle = G(0.4);
         for (let i = 0; i < 6; i++) { const a = d.ang + rng.range(-1.4, 1.4), dd = rng.range(4, r * 1.3); g.fillRect(d.x + Math.cos(a) * dd, d.y + Math.sin(a) * dd, 2.5, 2.5); }
       }
+      g.globalCompositeOperation = 'source-over';
     }
 
     // HP pips knocked off an enemy fly away as little squares
@@ -520,6 +614,8 @@
             fx.star(ev.x, ev.y, 22, (ev.ang || 0) + Math.PI / 4, 0.12, 0.9);
             fx.burst(ev.x, ev.y, 10, 380, 0.22, 2, 1, { kind: 1, ang: ev.ang || 0, spread: 2.5 });
             fx.ring(ev.x, ev.y, 4, 26, 0.18, 2, 1);
+            // the King's ward: say why, now and then
+            if (ev.ward && this.time - (this.wardSaid || -99) > 4) { this.wardSaid = this.time; this.flashText = { text: 'ONLY A ROYAL BODY CAN WOUND HIM', t: 1.6 }; }
             break;
           case 'ward': case 'secondskin': case 'eternal':
             A.ward();
@@ -599,14 +695,128 @@
             break;
 
 
-          case 'hollowdeath':
+          // ---- the Bone King
+          case 'decree':
+            A.decree();
+            this.kingText = { text: spaced(ev.title), t: 1.6 };
+            cam.addTrauma(0.12);
+            break;
+          case 'spikes':
+            A.spikes();
+            this.addSpikes(ev.tiles);
+            cam.addTrauma(0.3);
+            {
+              const B = PZ.Bosses.KING;
+              let n = 0;
+              for (let i = 0; i < ev.tiles.length && n < 24; i++) if (ev.tiles[i]) { n++; fx.burst((i % B.cols + 0.5) * B.tile, (((i / B.cols) | 0) + 0.5) * B.tile, 3, 160, 0.35, 2.5, 0.8, { kind: 1, grav: 300 }); }
+            }
+            break;
+          case 'crackburst': {
+            A.spikes();
+            const pts = [], dx = ev.x1 - ev.x0, dy = ev.y1 - ev.y0, n = Math.max(3, Math.round(Math.sqrt(dx * dx + dy * dy) / 26));
+            for (let i = 0; i <= n; i++) pts.push(ev.x0 + dx * i / n + Math.sin(i * 5.1) * 8, ev.y0 + dy * i / n + 10, 18 + 10 * Math.abs(Math.sin(i * 2.7)));
+            (this.spikes || (this.spikes = [])).push({ pts, t: 0.4 });
+            for (let i = 0; i <= 6; i++) fx.burst(ev.x0 + dx * i / 6, ev.y0 + dy * i / 6, 2, 140, 0.3, 2, 0.8, { kind: 1, grav: 300 });
+            cam.addTrauma(0.25);
+            break;
+          }
+          case 'kneelwave':
+            A.kneelToll();
+            this.kingText = { text: spaced('KNEEL'), t: 1.6 };
+            fx.wave(ev.x, ev.y, 1400, 14, 1.0);
+            cam.addTrauma(0.4);
+            break;
+          case 'kneel':
+            fx.ring(ev.x, ev.y, 60, 14, 0.35, 4, 1);
+            fx.burst(ev.x, ev.y, 12, 160, 0.4, 2, 0.8, { kind: 1 });
+            cam.addTrauma(0.45); cam.punch(0.05);
+            this.flashText = { text: 'YOU KNEEL', t: 1.1 };
+            break;
+          case 'refuse':
+            fx.invert(ev.x, ev.y, 160, 0.25, 1);
+            fx.ring(ev.x, ev.y, 10, 120, 0.4, 4, 1);
+            cam.addTrauma(0.4);
+            this.flashText = { text: 'YOU DO NOT KNEEL', t: 1.4 };
+            break;
+          case 'courtkneel':
+            fx.ring(ev.x, ev.y, 46, 8, 0.45, 2, 0.8);
+            fx.burst(ev.x, ev.y, 8, 90, 0.5, 2, 0.6, { grav: -120 });
+            break;
+          case 'courtrise':
+            A.slam();
+            fx.ring(ev.x, ev.y, 8, 54, 0.35, 3, 1);
+            fx.burst(ev.x, ev.y, 10, 160, 0.35, 2, 0.8, { kind: 1 });
+            this.pendingPop.set(ev.id, 0.6);
+            { const an = this.anims.get(ev.id); if (an) { an.pop.kick(-5); an.stretch.kick(3); } }
+            break;
+          case 'throneburst':
+            A.boom(220, false, true); A.slam();
+            fx.shatter(ev.x, ev.y - 20, 70, 0, 1, false, 24);
+            fx.burst(ev.x, ev.y, 50, 700, 0.9, 3.5, 1, { kind: 1, drag: 2 });
+            fx.wave(ev.x, ev.y, 1400, 16, 0.8);
+            cam.addTrauma(0.9); cam.punch(0.08);
+            break;
+          case 'cleave':
+            A.sword(); A.slam();
+            for (let i = 0; i <= 8; i++) fx.burst(ev.x0 + (ev.x1 - ev.x0) * i / 8, ev.y0 + (ev.y1 - ev.y0) * i / 8, 2, 200, 0.3, 2.5, 1, { kind: 1 });
+            fx.wave((ev.x0 + ev.x1) / 2, (ev.y0 + ev.y1) / 2, 900, 10, 0.4);
+            { const ca = Math.atan2(ev.y1 - ev.y0, ev.x1 - ev.x0); cam.addTrauma(0.45); cam.kick(Math.cos(ca), Math.sin(ca), 2); }
+            for (let i = 1; i <= 3; i++) this.addDecal({ kind: 'crack', x: ev.x0 + (ev.x1 - ev.x0) * i / 3.5, y: ev.y0 + (ev.y1 - ev.y0) * i / 3.5, r: 26, ang: Math.atan2(ev.y1 - ev.y0, ev.x1 - ev.x0), mag: 1 });
+            break;
+          case 'blades':
+            A.sword();
+            fx.ring(ev.x, ev.y, 20, 140, 0.35, 3, 1);
+            cam.addTrauma(0.25);
+            break;
+          case 'shriek':
+            A.shriek();
+            fx.wave(ev.x, ev.y, 1300, 16, 0.7);
+            fx.ring(ev.x, ev.y, 30, 260, 0.5, 4, 1);
+            fx.ring(ev.x, ev.y, 30, 180, 0.4, 2, 1);
+            cam.addTrauma(0.55);
+            break;
+          case 'beastland':
+            cam.addTrauma(0.35);
+            break;
+          case 'pillarbreak':
+            A.boom(ev.r * 3, false, false); A.slam();
+            fx.shatter(ev.x, ev.y, ev.r, Math.cos(ev.ang || 0), Math.sin(ev.ang || 0), false, 20);
+            fx.burst(ev.x, ev.y, 36, 600, 0.8, 3.5, 1, { kind: 1, drag: 2 });
+            fx.invert(ev.x, ev.y, ev.r * 1.6, 0.12, 1);
+            fx.wave(ev.x, ev.y, 1100, 14, 0.6);
+            cam.addTrauma(0.85); cam.punch(0.06);
+            this.addDecal({ kind: 'crack', x: ev.x, y: ev.y, r: ev.r * 1.5, ang: ev.ang || 0, mag: 1 });
+            this.addDecal({ kind: 'scorch', x: ev.x, y: ev.y, r: ev.r * 1.2, ang: 0, mag: 0 });
+            this.flashText = { text: 'THE PILLAR BREAKS · STRIKE', t: 1.3 };
+            break;
+          case 'beastdazed':
+            A.slam();
+            fx.star(ev.x, ev.y, 36, 0.4, 0.16, 1);
+            cam.addTrauma(0.4);
+            break;
+          case 'crownfall':
+            A.crown(false);
+            fx.burst(ev.x, ev.y, 24, 300, 0.6, 3, 1, { kind: 1 });
+            fx.ring(ev.x, ev.y, 10, 90, 0.4, 3, 1);
+            break;
+          case 'crowned':
+            A.crown(true);
+            this.crownTaken = true;
+            fx.ring(ev.x, ev.y, 10, 260, 0.7, 5, 1);
+            break;
+          case 'crownrise':
+            A.crown(true);
+            fx.burst(ev.x, ev.y, 30, 400, 0.6, 3, 1, { kind: 1, grav: -200 });
+            break;
+          case 'kingdeath':
             fx.invert(ev.x, ev.y, 3000, 1.4, 0);
             fx.wave(ev.x, ev.y, 1600, 28, 1.6);
-            fx.burst(ev.x, ev.y, 120, 1000, 1.8, 3, 1, { kind: 1, drag: 1.5 });
-            fx.shatter(ev.x, ev.y, ev.r || 40, 0, 0, false, 32);
-            A.phaseTurn(3); A.toll();
+            fx.burst(ev.x, ev.y, 100, 1000, 1.8, 3, 1, { kind: 1, drag: 1.5 });
+            fx.shatter(ev.x, ev.y, ev.r || 40, 0, 0, false, 28);
+            A.phaseTurn(3); A.kneelToll();
             cam.addTrauma(1); cam.punch(0.1);
-            if (this.onBanner) this.onBanner('THE HOLLOW FALLS', 'nothing wears you now');
+            if (this.onBanner) this.onBanner('THE DEAD KNEEL', this.crownTaken ? 'the crown is yours' : 'the King is dust');
+            this.crownTaken = false; this.kingText = null; this.spikes = null;
             break;
           case 'bossphase': {
             // a new phase: the boss rears and roars (rings pulse out of it, roar lines, letterbox, banner)
@@ -692,7 +902,13 @@
       const W = this.scene.width, H = this.scene.height;
       const dpr = this.dpr;
 
-      if (s && this.arenaKey !== s.arena) { this.buildCaches(s); this.arenaKey = s.arena; }
+      if (s && this.arenaKey !== s.arena) { this.buildCaches(s); this.arenaKey = s.arena; this.pillarKey = -1; }
+      if (s) {
+        // a pillar broken, the throne burst: only the pillar layer is redrawn
+        const pk = (s.arena.version || 0) * 2 + (s.king && s.king.form > 1 ? 1 : 0);
+        if (this.pillarKey !== pk) { if (this.pillarKey !== -1) this.buildPillars(s); this.pillarKey = pk; }
+      }
+      this.dtReal = dtReal;
 
       const frozen = s && s.hitStop > 0;
       const ts = s ? s.timeScale : 1;
@@ -720,6 +936,7 @@
       ctx.fillRect(0, 0, W, H);
       if (!s) { this.present(); return; }
 
+      if (s.boss) cam.rot = 0; // boss floors shake hard: a rotated view turns every clip and blit into slow paths
       cam.apply(ctx);
       const k = cam.k();
       const U = dpr / k; // world units per css px
@@ -741,12 +958,23 @@
         ctx.drawImage(this.lightSprite, s.arena.portal.x - 220, s.arena.portal.y - 220, 440, 440);
       }
       for (const b of s.arena.bells) if (b.charge > 0) { ctx.globalAlpha = b.charge * 0.25; ctx.drawImage(this.lightSprite, b.x - 200, b.y - 200, 400, 400); }
+      // bolts carry a little light: the nearest few (a volley of thirty lit bolts is thirty blended sprites)
       ctx.globalAlpha = 0.16;
-      for (const pr of s.projs) { if (!pr.alive) continue; const x = V.lerp(pr.px, pr.x, alpha), y = V.lerp(pr.py, pr.y, alpha); ctx.drawImage(this.lightSprite, x - 60, y - 60, 120, 120); }
+      const LN = this.lightNear || (this.lightNear = { d: new Float32Array(8), i: new Int32Array(8) });
+      let ln = 0;
+      for (let i = 0; i < s.projs.length; i++) {
+        const pr = s.projs[i];
+        if (!pr.alive) continue;
+        const d = (pr.x - plx) * (pr.x - plx) + (pr.y - ply) * (pr.y - ply);
+        if (ln === 8 && d >= LN.d[7]) continue;
+        let j = ln < 8 ? ln++ : 7;
+        while (j > 0 && LN.d[j - 1] > d) { LN.d[j] = LN.d[j - 1]; LN.i[j] = LN.i[j - 1]; j--; }
+        LN.d[j] = d; LN.i[j] = i;
+      }
+      for (let k2 = 0; k2 < ln; k2++) { const pr = s.projs[LN.i[k2]]; const x = V.lerp(pr.px, pr.x, alpha), y = V.lerp(pr.py, pr.y, alpha); ctx.drawImage(this.lightSmall, x - 60, y - 60, 120, 120); }
       ctx.globalAlpha = 1;
-      // ---- floor
+      // ---- floor (decals are already in it)
       ctx.drawImage(this.cacheFloor, 0, 0, this.cacheFloor.width / this.cacheScale, this.cacheFloor.height / this.cacheScale);
-      if (this.decals.length) ctx.drawImage(this.cacheDecal, 0, 0, this.cacheDecal.width / this.cacheScale, this.cacheDecal.height / this.cacheScale);
       ctx.globalCompositeOperation = 'source-over';
       // ---- shadows
       this.drawShadows(ctx, s, plx, ply);
@@ -770,6 +998,7 @@
       this.drawHusks(ctx, s, U);
       // ---- telegraphs
       this.drawTelegraphs(ctx, s, alpha, U);
+      if (s.king && s.boss) this.drawKing(ctx, s, alpha, U);
       this.drawAimPreview(ctx, s, plx, ply, U);
       // ---- entities
       this.drawEntities(ctx, s, alpha, dtW, dtP, U);
@@ -778,16 +1007,12 @@
       // ---- fx
       this.updateMotes(dtReal);
       this.fx.drawOver(ctx, U);
-      // ---- the light closes in: in the Hollow's last phase, and while the Still is moving
+      // ---- the light closes in while the Still is moving (drawn by the post pass: no full-screen fill here)
       const stillMoving = s && s.boss && s.act === 2 && s.bossUnits && s.bossUnits[1] && s.bossUnits[1].alive && !s.bossUnits[1].frozen && !(s.bossUnits[1].wakeIn > 0);
-      if (s && ((s.final && s.final.phase === 3 && !PZ.Bosses.allDead(s)) || stillMoving)) {
-        const p = s.player, px = V.lerp(p.px, p.x, alpha), py = V.lerp(p.py, p.y, alpha);
-        const k = Math.min(1, (this.darkT = (this.darkT || 0) + dtReal * 0.8));
-        const gr = ctx.createRadialGradient(px, py, 140, px, py, 560);
-        gr.addColorStop(0, 'rgba(0,0,0,0)');
-        gr.addColorStop(1, 'rgba(0,0,0,' + (0.82 * k).toFixed(3) + ')');
-        ctx.fillStyle = gr;
-        ctx.fillRect(px - 3000, py - 3000, 6000, 6000);
+      if (stillMoving) {
+        const p = s.player;
+        this.darkT = Math.min(1, (this.darkT || 0) + dtReal * 0.8);
+        this.darkAt = { x: V.lerp(p.px, p.x, alpha), y: V.lerp(p.py, p.y, alpha) };
       } else this.darkT = 0;
       // ---- a boss's phase turn: rings pulse out of it, and roar lines burst around it
       if (this.phaseFx && s) {
@@ -810,11 +1035,7 @@
       }
       // ---- overlays
       this.drawOverlays(ctx, s, alpha, U);
-      // the Hollow's heartbeat quickens with each phase
-      if (s && mode === 'play' && s.final && !PZ.Bosses.allDead(s) && !s.outcome) {
-        this.beatT = (this.beatT || 0) - dtReal;
-        if (this.beatT <= 0) { A.heartbeat(s.final.phase); this.beatT = [1.15, 0.9, 0.66][s.final.phase - 1]; }
-      }
+      if (s.king && s.boss) this.drawKingTop(ctx, s, alpha, U);
 
       if (this.tollFlash) this.tollFlash = Math.max(0, this.tollFlash - dtReal * 1.5);
       if (this.flashText) {
@@ -830,43 +1051,54 @@
       if (!this.post.ok) {
         const c = this.fallbackCtx;
         c.globalCompositeOperation = 'source-over';
-        c.drawImage(this.scene, 0, 0);
-        c.globalCompositeOperation = 'multiply'; c.fillStyle = fgbg.fg; c.fillRect(0, 0, this.scene.width, this.scene.height);
-        c.globalCompositeOperation = 'screen'; c.fillStyle = fgbg.bg; c.fillRect(0, 0, this.scene.width, this.scene.height);
+        const cw = this.glCanvas.width, ch = this.glCanvas.height;
+        c.imageSmoothingEnabled = false;
+        c.drawImage(this.scene, 0, 0, cw, ch);
+        c.globalCompositeOperation = 'multiply'; c.fillStyle = fgbg.fg; c.fillRect(0, 0, cw, ch);
+        c.globalCompositeOperation = 'screen'; c.fillStyle = fgbg.bg; c.fillRect(0, 0, cw, ch);
         c.globalCompositeOperation = 'source-over';
         const fw = Math.max(this.wipe, this.dim || 0);
-        if (fw > 0) { c.globalAlpha = fw; c.fillStyle = fgbg.bg; c.fillRect(0, 0, this.scene.width, this.scene.height); c.globalAlpha = 1; }
+        if (fw > 0) { c.globalAlpha = fw; c.fillStyle = fgbg.bg; c.fillRect(0, 0, cw, ch); c.globalAlpha = 1; }
         return;
       }
-      // inversion circles + shockwaves in screen px
+      // inversion circles + shockwaves, in display px (the scene may be drawn coarser: f maps scene px to display px)
+      const f = this.glCanvas.width / this.scene.width;
       const inv = this.post.inv, wav = this.post.waves;
       let ni = 0, nw = 0;
       for (const v of this.fx.invs) {
         if (!v.on || ni >= 8) continue;
         const t = 1 - v.life / v.max;
         const strength = v.mode === 1 ? 1 : (t < 0.6 ? 1 : 1 - (t - 0.6) / 0.4);
-        inv[ni * 4] = cam.toScreenX(v.x); inv[ni * 4 + 1] = cam.toScreenY(v.y);
-        inv[ni * 4 + 2] = v.r * cam.k(); inv[ni * 4 + 3] = strength > 0.5 ? 1 : 0;
+        inv[ni * 4] = cam.toScreenX(v.x) * f; inv[ni * 4 + 1] = cam.toScreenY(v.y) * f;
+        inv[ni * 4 + 2] = v.r * cam.k() * f; inv[ni * 4 + 3] = strength > 0.5 ? 1 : 0;
         ni++;
       }
       for (const w of this.fx.waves) {
         if (!w.on || nw >= 6) continue;
         const t = w.life / w.max;
-        wav[nw * 4] = cam.toScreenX(w.x); wav[nw * 4 + 1] = cam.toScreenY(w.y);
-        wav[nw * 4 + 2] = w.r * cam.k(); wav[nw * 4 + 3] = w.amp * t * this.dpr;
+        wav[nw * 4] = cam.toScreenX(w.x) * f; wav[nw * 4 + 1] = cam.toScreenY(w.y) * f;
+        wav[nw * 4 + 2] = w.r * cam.k() * f; wav[nw * 4 + 3] = w.amp * t * this.devDpr;
         nw++;
       }
-      const cell = Math.max(1, Math.round((this.settings.dither || 1) * Math.max(1, this.dpr * 0.75)));
+      const cell = Math.max(1, Math.round((this.settings.dither || 1) * Math.max(1, this.devDpr * 0.75)));
       const period = 8 * cell;
-      const ox = -cam.toScreenX(0), oy = -cam.toScreenY(0);
+      const ox = -cam.toScreenX(0) * f, oy = -cam.toScreenY(0) * f;
       if (!this._fg || this._pal !== this.settings.palette) { this._fg = hexToRgb(fgbg.fg); this._bg = hexToRgb(fgbg.bg); this._pal = this.settings.palette; }
+      let dark = null;
+      if (this.darkT > 0 && this.darkAt) {
+        const kk = cam.k() * f, D = this._dark || (this._dark = new Float32Array(5));
+        D[0] = cam.toScreenX(this.darkAt.x) * f; D[1] = cam.toScreenY(this.darkAt.y) * f; D[2] = 140 * kk; D[3] = 560 * kk; D[4] = 0.82 * this.darkT;
+        dark = D;
+      }
+      const t0 = performance.now();
       this.post.render(this.scene, {
         fg: this._fg, bg: this._bg,
         offX: ((ox % period) + period) % period, offY: ((oy % period) + period) % period, cell,
         nInv: ni, nWaves: nw,
         vignette: this.settings.reduceMotion ? this.vignette * 0.5 : this.vignette,
-        wipe: this.wipe, dim: this.dim || 0, time: this.time,
+        wipe: this.wipe, dim: this.dim || 0, time: this.time, dark,
       });
+      this.postMs = performance.now() - t0; // the upload and the dither pass (CPU side), for the perf overlay
     }
 
     // ------------------------------------------------------------------ pieces
@@ -1052,6 +1284,7 @@
         he.body = h.body; he.def = PZ.BODIES[h.body];
         const lum = (h.marked ? 0.55 : 0.25 + 0.42 * vit) * fadeIn;
         PZ.Rigs.draw(ctx, a, he, { fill: G(lum), detail: G(0), outline: h.marked ? G(0.9) : null, lw: 1.5 * U }, U);
+        if (h.elite === 'royal') PZ.Rigs.drawCrown(ctx, h.x, h.y - h.r - 16 + Math.sin(this.time * 4) * 2, 15, G(Math.min(1, lum + 0.4)), G(0), 1.5 * U);
         // vitality ring
         ctx.lineWidth = 2 * U;
         ctx.strokeStyle = G(0.95);
@@ -1161,6 +1394,32 @@
             ctx.beginPath(); ctx.arc(x, y, a.r1, 0, TAU); ctx.stroke();
             break;
           }
+          case 'cast': {
+            // the King gathers a spell: two rings close on him; KNEEL hatches the ground at his feet, and the
+            // blades and the storm show how far they will reach (spokes, one per blade)
+            ctx.setLineDash([]);
+            const R0 = e.r + 14 + 90 * (1 - ep);
+            ctx.beginPath(); ctx.arc(x, y, R0, 0, TAU); ctx.moveTo(x + R0 + 14, y); ctx.arc(x, y, R0 + 14, 0, TAU); ctx.stroke();
+            if (e.pattern === 'kneel') this.fillAnnulus(ctx, x, y, e.r, e.r + 60 * ep, pat, U);
+            if (a.ring) {
+              const reach = e.pattern === 'blades' ? 270 : 320;
+              ctx.setLineDash([5 * U, 4 * U]);
+              ctx.beginPath(); ctx.arc(x, y, reach, 0, TAU); ctx.stroke();
+              ctx.beginPath();
+              for (let i = 0; i < a.ring; i++) { const an = (i / a.ring) * TAU + this.time * 0.6; ctx.moveTo(x + Math.cos(an) * (e.r + 8), y + Math.sin(an) * (e.r + 8)); ctx.lineTo(x + Math.cos(an) * (e.r + 8 + (reach - e.r) * ep), y + Math.sin(an) * (e.r + 8 + (reach - e.r) * ep)); }
+              ctx.stroke();
+            }
+            break;
+          }
+          case 'cleave': {
+            // the greatsword brought down along a line (and a crack left in it)
+            const L = a.dist, w = a.width;
+            ctx.translate(x, y); ctx.rotate(ang);
+            ctx.fillStyle = pat;
+            ctx.fillRect(0, -w, L * ep, w * 2);
+            ctx.beginPath(); ctx.rect(0, -w, L, w * 2); ctx.stroke();
+            break;
+          }
           case 'summon': {
             const sx = x + Math.cos(ang) * ((a.spawnDist || 50) + e.r), sy = y + Math.sin(ang) * ((a.spawnDist || 50) + e.r);
             ctx.setLineDash([3 * U, 3 * U]);
@@ -1172,6 +1431,120 @@
         ctx.restore();
       }
 
+    }
+
+    // ------------------------------------------------------------------ the Bone King's hall
+    // Under the bodies: his decrees on the flagstones (all marked tiles of a decree in one path), the cracks
+    // his cleave leaves, the KNEEL wave, spikes as they erupt, and the crown once it falls.
+    drawKing(ctx, s, alpha, U) {
+      const K = s.king, B = PZ.Bosses.KING, T = B.tile, cols = B.cols, t = this.time;
+      ctx.save();
+      for (const d of K.decrees) {
+        const p = V.clamp(d.t / d.fuse, 0, 1), late = p > 0.75, ep = V.ease.outCubic(p);
+        const ins = 8 + (1 - ep) * (T / 2 - 8);
+        ctx.beginPath();
+        for (let i = 0; i < d.tiles.length; i++) if (d.tiles[i]) { const x = (i % cols) * T, y = ((i / cols) | 0) * T; ctx.rect(x + ins, y + ins, T - ins * 2, T - ins * 2); }
+        ctx.fillStyle = this.hatchPattern(late); ctx.fill();
+        ctx.beginPath();
+        for (let i = 0; i < d.tiles.length; i++) if (d.tiles[i]) { const x = (i % cols) * T, y = ((i / cols) | 0) * T; ctx.rect(x + 5, y + 5, T - 10, T - 10); }
+        ctx.lineWidth = (late ? 3 : 1.6) * U; ctx.strokeStyle = G(late && Math.floor(t * 24) % 2 ? 1 : 0.8);
+        ctx.setLineDash(late ? [] : [7 * U, 5 * U]); ctx.stroke(); ctx.setLineDash([]);
+      }
+      // spikes: a moment of bone after a decree or a crack fires
+      if (this.spikes && this.spikes.length) {
+        ctx.fillStyle = G(1);
+        ctx.beginPath();
+        for (let j = this.spikes.length - 1; j >= 0; j--) {
+          const sp = this.spikes[j];
+          sp.t -= this.dtReal;
+          if (sp.t <= 0) { this.spikes.splice(j, 1); continue; }
+          const h = Math.min(1, sp.t / 0.15);
+          for (let i = 0; i < sp.pts.length; i += 3) {
+            const x = sp.pts[i], y = sp.pts[i + 1], L = sp.pts[i + 2] * h;
+            ctx.moveTo(x - L * 0.32, y); ctx.lineTo(x, y - L); ctx.lineTo(x + L * 0.32, y); ctx.closePath();
+          }
+        }
+        ctx.fill();
+      }
+      // cracks: a hatched scar along the cleave that widens, and the jagged split down its middle
+      for (const c of K.cracks) {
+        if (c.t < 0) continue;
+        const p = V.clamp(c.t / c.fuse, 0, 1), late = p > 0.7;
+        ctx.strokeStyle = this.hatchPattern(true); ctx.lineCap = 'round';
+        ctx.lineWidth = c.w * 2 * V.ease.outCubic(p);
+        ctx.beginPath(); ctx.moveTo(c.x0, c.y0); ctx.lineTo(c.x1, c.y1); ctx.stroke();
+        const dx = c.x1 - c.x0, dy = c.y1 - c.y0, L = Math.sqrt(dx * dx + dy * dy) || 1, nx = -dy / L, ny = dx / L;
+        ctx.strokeStyle = G(late && Math.floor(t * 24) % 2 ? 1 : 0.85); ctx.lineWidth = (1.5 + 2 * p) * U;
+        ctx.beginPath(); ctx.moveTo(c.x0, c.y0);
+        const n = Math.max(4, Math.round(L / 34));
+        for (let i = 1; i < n; i++) { const k = i / n, o = (i % 2 ? 1 : -1) * (4 + 6 * p) * (0.6 + 0.4 * Math.sin(i * 2.3 + c.x0)); ctx.lineTo(c.x0 + dx * k + nx * o, c.y0 + dy * k + ny * o); }
+        ctx.lineTo(c.x1, c.y1); ctx.stroke();
+      }
+      // KNEEL: the wave rolling out of the throne (parry it as it reaches you)
+      if (K.wave) {
+        const w = K.wave, band = B.wave.band, r0 = Math.max(0, w.r - band);
+        this.fillAnnulus(ctx, w.x, w.y, r0, w.r, this.hatchPattern(true), U);
+        ctx.strokeStyle = G(1); ctx.lineWidth = 3.5 * U;
+        ctx.beginPath(); ctx.arc(w.x, w.y, w.r, 0, TAU); ctx.stroke();
+        ctx.strokeStyle = G(0.55); ctx.lineWidth = 1.5 * U;
+        ctx.beginPath(); ctx.arc(w.x, w.y, r0, 0, TAU); ctx.stroke();
+      }
+      // the crown, rolling to the middle of the hall and lying there: a beacon pulls in around it
+      const c = K.crown;
+      if (c && !c.worn) {
+        const k = (t * 0.9) % 1;
+        ctx.strokeStyle = G(0.4 + 0.6 * k); ctx.lineWidth = 1.6 * U;
+        ctx.beginPath(); ctx.arc(c.x, c.y, 22 + 70 * (1 - k), 0, TAU); ctx.stroke();
+        if (K.crawl) {
+          const h = s.bossUnits[0];
+          if (h && h.alive) {
+            const hx = V.lerp(h.px, h.x, alpha), hy = V.lerp(h.py, h.y, alpha);
+            ctx.strokeStyle = G(Math.floor(t * 10) % 2 ? 1 : 0.5); ctx.lineWidth = 2 * U; ctx.setLineDash([6 * U, 6 * U]); ctx.lineDashOffset = -t * 30 * U;
+            ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(c.x, c.y); ctx.stroke(); ctx.setLineDash([]);
+          }
+        }
+        const rolling = c.t < c.roll ? (1 - c.t / c.roll) : 0;
+        ctx.translate(c.x, c.y + Math.sin(t * 3) * 2); ctx.rotate(rolling * Math.sin(c.t * 14) * 0.6);
+        PZ.Rigs.drawCrown(ctx, 0, 0, 30, G(1), G(0), 2.2 * U);
+      }
+      ctx.restore();
+    }
+    // spikes for every marked tile (a few per stone, scattered the same way each time)
+    addSpikes(tiles) {
+      const B = PZ.Bosses.KING, T = B.tile, cols = B.cols, pts = [];
+      for (let i = 0; i < tiles.length; i++) {
+        if (!tiles[i]) continue;
+        const x0 = (i % cols) * T, y0 = ((i / cols) | 0) * T;
+        for (let j = 0; j < 5; j++) {
+          const hx = Math.sin(i * 12.9898 + j * 78.233) * 43758.5453, hy = Math.sin(i * 39.346 + j * 11.135) * 24634.6345;
+          pts.push(x0 + 20 + (hx - Math.floor(hx)) * (T - 40), y0 + 34 + (hy - Math.floor(hy)) * (T - 50), 22 + 14 * ((((hx * 7) % 1) + 1) % 1));
+        }
+      }
+      (this.spikes || (this.spikes = [])).push({ pts, t: 0.45 });
+    }
+    // over the bodies: what he names (his decree, KNEEL), and you, kneeling
+    drawKingTop(ctx, s, alpha, U) {
+      const h = s.bossUnits && s.bossUnits[0];
+      if (this.kingText) {
+        this.kingText.t -= this.dtReal;
+        if (this.kingText.t <= 0) this.kingText = null;
+        else if (h && h.alive) {
+          const a = V.clamp(this.kingText.t * 2.5, 0, 1), x = V.lerp(h.px, h.x, alpha), y = V.lerp(h.py, h.y, alpha) - h.r - 34;
+          ctx.font = `bold ${18 * U}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.lineWidth = 5 * U; ctx.strokeStyle = '#000'; ctx.strokeText(this.kingText.text, x, y - (1 - a) * 8);
+          ctx.fillStyle = G(a); ctx.fillText(this.kingText.text, x, y - (1 - a) * 8);
+          ctx.textBaseline = 'alphabetic';
+        }
+      }
+      if (s.kneelT > 0 && s.player.alive) {
+        // pressed to the floor: a ring bearing down and four bars
+        const p = s.player, x = V.lerp(p.px, p.x, alpha), y = V.lerp(p.py, p.y, alpha), k = V.clamp(s.kneelT / PZ.Bosses.KING.wave.root, 0, 1);
+        const R = p.r + 8 + 16 * k;
+        ctx.strokeStyle = G(1); ctx.lineWidth = 3 * U;
+        ctx.beginPath(); ctx.arc(x, y, R, 0, TAU);
+        for (let i = 0; i < 4; i++) { const an = i * Math.PI / 2 + Math.PI / 4; ctx.moveTo(x + Math.cos(an) * (R + 4), y + Math.sin(an) * (R + 4)); ctx.lineTo(x + Math.cos(an) * (R + 16), y + Math.sin(an) * (R + 16)); }
+        ctx.stroke();
+      }
     }
 
     drawAimPreview(ctx, s, px, py, U) {
@@ -1261,6 +1634,8 @@
         else if (e.still && e.frozen) P = flash ? { fill: G(1), detail: G(0), outline: G(1), lw: 2 * U } : { fill: this.hatchPattern(false), detail: G(0), outline: G(1), lw: 2.4 * U }; // stone
         else P = flash ? { fill: G(0), detail: G(1), outline: G(1), lw: 2 * U } : { fill: G(1), detail: G(0), outline: null, lw: 2 * U };
         if (e.enraged && Math.floor(t * 10) % 2) P = { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 * U };
+        // the King's court, kneeling before the dais: dimmed until they rise
+        if (e.kneel && !flash) P = { fill: G(0.42), detail: G(0), outline: G(0.8), lw: 1.4 * U };
       }
       // elite halo
       if (e.elite && !e.isPlayer) {
@@ -1277,6 +1652,8 @@
         ctx.stroke();
       }
       PZ.Rigs.draw(ctx, a, e, P, U);
+      // a royal body (the court, or you in one of them) wears a little crown: only it can wound the King
+      if (e.royal) PZ.Rigs.drawCrown(ctx, a.x, a.y - e.r - (e.isPlayer ? 32 : 14) + Math.sin(t * 3 + e.id) * 1.5, 15, G(1), G(0), 1.5 * U);
       // soul inside the player's host
       if (e.isPlayer && e.body !== 'spirit') {
         const soulR = Math.max(4, e.r * 0.32) * (1 + 0.12 * Math.sin(t * 8));
@@ -1294,7 +1671,32 @@
         if (!pr.alive) continue;
         const x = V.lerp(pr.px, pr.x, alpha), y = V.lerp(pr.py, pr.y, alpha);
         const sp = Math.sqrt(pr.vx * pr.vx + pr.vy * pr.vy) || 1;
-        const tx = x - (pr.vx / sp) * 26, ty = y - (pr.vy / sp) * 26;
+        const ux = pr.vx / sp, uy = pr.vy / sp;
+        if (pr.blade) {
+          // a bone blade of his crown, spinning
+          const an = this.time * 16 + pr.id, L = pr.r * 2.2, c = Math.cos(an), sn = Math.sin(an);
+          ctx.fillStyle = G(1);
+          ctx.beginPath();
+          ctx.moveTo(x + c * L, y + sn * L); ctx.lineTo(x - sn * L * 0.3, y + c * L * 0.3); ctx.lineTo(x - c * L, y - sn * L); ctx.lineTo(x + sn * L * 0.3, y - c * L * 0.3); ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = G(0); ctx.lineWidth = 1.2 * U; ctx.stroke();
+          continue;
+        }
+        if (pr.lance) {
+          // his scepter lance: a long shaft and a barbed head (yours once parried: hollow)
+          ctx.strokeStyle = G(pr.team === 'enemy' ? 1 : 0.7); ctx.lineWidth = pr.r * 0.55;
+          ctx.beginPath(); ctx.moveTo(x - ux * 80, y - uy * 80); ctx.lineTo(x, y); ctx.stroke();
+          ctx.beginPath();
+          ctx.moveTo(x + ux * pr.r * 1.6, y + uy * pr.r * 1.6);
+          ctx.lineTo(x - ux * pr.r * 0.6 - uy * pr.r * 0.9, y - uy * pr.r * 0.6 + ux * pr.r * 0.9);
+          ctx.lineTo(x - ux * pr.r * 0.2, y - uy * pr.r * 0.2);
+          ctx.lineTo(x - ux * pr.r * 0.6 + uy * pr.r * 0.9, y - uy * pr.r * 0.6 - ux * pr.r * 0.9);
+          ctx.closePath();
+          ctx.fillStyle = pr.team === 'enemy' ? G(1) : '#000'; ctx.fill();
+          ctx.strokeStyle = G(1); ctx.lineWidth = 2 * U; ctx.stroke();
+          continue;
+        }
+        const tx = x - ux * 26, ty = y - uy * 26;
         ctx.strokeStyle = G(0.55); ctx.lineWidth = pr.r * 1.2;
         ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(x, y); ctx.stroke();
         if (pr.team === 'enemy') {
@@ -1414,7 +1816,7 @@
             if (i) ctx.lineTo(px, py); else ctx.moveTo(px, py);
           }
           ctx.stroke();
-          this.steamT = (this.steamT || 0) - 1 / 60;
+          this.steamT = (this.steamT || 0) - (s.hitStop > 0 ? 0 : this.dtReal || 0) / Math.max(1, s.bossUnits ? s.bossUnits.length : 1); // real time, shared by the angry
           if (this.steamT <= 0) { this.steamT = 0.12; this.fx.burst(x + (Math.random() - 0.5) * e.r, y - e.r * 0.8, 2, 40, 0.8, 2, 0.6, { grav: -90 }); }
         }
         // a broken guard: a flickering ring while it takes double damage

@@ -103,16 +103,32 @@
       ghost: true, unkillable: true,
       spring: { f: 2, z: 0.3, r: 0.5 }, accel: 0.1,
     },
-    colossus: {
-      name: 'The Hollow', hp: 64, r: 80, speed: 55, act: 0, cost: 0, boss: true, heavy: true,
-      desc: 'It wears them all.',
-      // its attacks are chosen by its boss script (bosses.js); this is the default sweep
-      attack: { kind: 'arc', R: 215, half: 78 * D, windup: 1.3, pWindup: 0.3, strike: 0.14, recover: 0.7, cd: 1.4, dmg: 2, knock: 400 },
-      ai: { engage: 200, style: 'boss' },
-      spring: { f: 1.1, z: 0.45, r: 0.25 }, accel: 0.3,
+    // act 3 boss: the Bone King, in three forms (bosses.js swaps his body as he changes). Enthroned he never
+    // moves and casts; risen he duels with a greatsword; unthroned he is a beast of bone.
+    king: {
+      name: 'The Bone King', hp: 60, r: 50, speed: 0, act: 0, cost: 0, boss: true, heavy: true,
+      desc: 'All the dead kneel.',
+      attack: null, // his spells are chosen by his boss script
+      ai: { engage: 0, style: 'boss' },
+      spring: { f: 1.2, z: 0.5, r: 0.2 }, accel: 0.3,
+    },
+    kingRisen: {
+      name: 'The Bone King', hp: 60, r: 40, speed: 118, act: 0, cost: 0, boss: true, heavy: true,
+      desc: 'He rises.',
+      // the cut that opens his sentence (the rest are chosen by his boss script)
+      attack: { kind: 'arc', R: 190, half: 72 * D, windup: 0.85, pWindup: 0.3, strike: 0.14, recover: 0.5, cd: 1.0, dmg: 2, knock: 380, lunge: 40 },
+      ai: { engage: 175, style: 'boss' },
+      spring: { f: 1.6, z: 0.45, r: 0.4 }, accel: 0.2,
+    },
+    kingBeast: {
+      name: 'The Bone King', hp: 60, r: 38, speed: 205, act: 0, cost: 0, boss: true, heavy: true,
+      desc: 'Unthroned.',
+      attack: { kind: 'arc', R: 120, half: 65 * D, windup: 0.5, pWindup: 0.2, strike: 0.1, recover: 0.4, cd: 0.8, dmg: 2, knock: 320, lunge: 50 },
+      ai: { engage: 120, style: 'press' },
+      spring: { f: 2.6, z: 0.4, r: 0.8 }, accel: 0.12,
     },
     mother: {
-      name: 'Ossuary Mother', hp: 21, r: 46, speed: 70, act: 0, cost: 0, boss: true,
+      name: 'Ossuary Mother', hp: 45, r: 46, speed: 70, act: 0, cost: 0, boss: true,
       desc: 'She births the dead.',
       attack: { kind: 'blast', R: 150, windup: 1.1, pWindup: 0.3, strike: 0.1, recover: 0.6, cd: 2.4, dmg: 2, knock: 360 },
       ai: { engage: 170, style: 'boss' },
@@ -159,6 +175,8 @@
     warded: { name: 'Warded', desc: 'Ignores the first hit' },
     broodladen: { name: 'Brood-laden', desc: 'Spills two rats when it dies', act: 2 },
     fleeting: { name: 'Fleeting', desc: 'Its husk crumbles within a second' },
+    // never rolled: only the Bone King's court wears it (act 99 keeps it out of eliteKeys)
+    royal: { name: 'Royal', desc: 'Of the Bone King\'s court. Its blows reach him; its husk waits for you', act: 99 },
   };
   const ELITE_KEYS = Object.keys(ELITES);
   // elites that can appear in an act (some only from act 2)

@@ -78,9 +78,10 @@
         const over = (m - d) * 0.5;
         const nx = dx / d, ny = dy / d;
         const ma = a.r * a.r, mb = b.r * b.r;
-        // dashing entities plough through; anchored ones hold
-        const wa = a.state === 'strike' ? 0.15 : mb / (ma + mb);
-        const wb = b.state === 'strike' ? 0.15 : ma / (ma + mb);
+        // dashing entities plough through; anchored ones hold (a king on his throne does not budge)
+        let wa = a.state === 'strike' ? 0.15 : mb / (ma + mb);
+        let wb = b.state === 'strike' ? 0.15 : ma / (ma + mb);
+        if (a.anchored) { wa = 0; wb = 1; } else if (b.anchored) { wb = 0; wa = 1; }
         a.x -= nx * over * 2 * wa * 0.8; a.y -= ny * over * 2 * wa * 0.8;
         b.x += nx * over * 2 * wb * 0.8; b.y += ny * over * 2 * wb * 0.8;
       }

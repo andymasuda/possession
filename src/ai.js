@@ -43,7 +43,7 @@
     return p;
   }
 
-  const LOCK = { arc: 0.65, dash: 0.7, shot: 0.75, blast: 0, detonate: 0, summon: 0, ring: 0 };
+  const LOCK = { arc: 0.65, dash: 0.7, shot: 0.75, blast: 0, detonate: 0, summon: 0, ring: 0, cast: 0 };
 
   function inRange(e, t, d) {
     const a = e.atk;
@@ -72,6 +72,8 @@
 
   function update(s, e, wdt) {
     if (e.body === 'hollow' || e.still) return; // controlled by Bosses
+    if (e.kneel) { e.vx *= 0.8; e.vy *= 0.8; return; } // the King's court, kneeling at his feet until called
+    if (e.scriptMove) return; // moved by its boss script (the beast crawling for its crown)
     if (e.stunT > 0) { e.stunT -= wdt; e.vx *= 0.85; e.vy *= 0.85; return; } // reeling from a parry
     if (e.asleep) {
       const p = s.player;

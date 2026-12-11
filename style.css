@@ -280,5 +280,6 @@ body { cursor: crosshair; }
 
 #frametime { position: fixed; right: 12px; bottom: 12px; z-index: 20; border: 1px solid var(--fg); background: var(--bg); }
 #fps { position: fixed; right: 14px; bottom: 88px; z-index: 20; font-size: 11px; letter-spacing: .2em; }
+#fps.perf { white-space: pre; text-align: right; letter-spacing: .05em; line-height: 1.5; background: var(--bg); padding: 4px 6px; border: 1px solid var(--fg); }
 
 ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-thumb { background: var(--fg); } ::-webkit-scrollbar-track { background: var(--bg); }

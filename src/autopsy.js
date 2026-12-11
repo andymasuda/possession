@@ -106,11 +106,11 @@
     return out.slice(0, 3).map((x) => x[1][0].toUpperCase() + x[1].slice(1));
   }
 
-  // After the Hollow: one line of what follows
+  // After the Bone King: one line of what follows
   function epilogue(run) {
     return pickV(run, 'epilogue', [
-      'The Hollow is still. Nothing wears you now.',
-      'It was only ever another like you. It is quiet now.',
+      'The crown lies where it fell. No one kneels now.',
+      'The dead got up, and did not kneel again.',
       'The bodies are returned. The spirit walks out alone.',
     ]);
   }

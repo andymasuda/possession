@@ -137,18 +137,20 @@
 
       const keep = (ob) => !nearPoint(ob, arena.start.x, arena.start.y, 150) && !nearPoint(ob, arena.portal.x, arena.portal.y, 120);
 
-      if (opts.boss) {
+      if (opts.boss && opts.act === 3) {
+        // the Throne Room: the throne at the head of the hall (the King seated on it is the obstacle there,
+        // anchored; the way opens where it stood), and two rows of pillars down the sides that the beast
+        // can break. No bells, no pits.
+        arena.throneRoom = true;
+        arena.throne = { x: W / 2, y: 104 };
+        for (const [x, y] of [[330, 330], [W - 330, 330], [330, 590], [W - 330, 590]]) arena.obstacles.push({ kind: 'circle', x, y, r: 36, breakable: true });
+      } else if (opts.boss) {
         // symmetric, open
         const n = rng.int(2, 3);
         const dx = rng.range(240, 360), dy = rng.range(150, 220);
         const r = rng.range(30, 44);
         const pts = n === 2 ? [[-dx, 0], [dx, 0]] : [[-dx, -dy * 0.5], [dx, -dy * 0.5], [0, dy * 0.6]];
         for (const p of pts) arena.obstacles.push({ kind: 'circle', x: W / 2 + p[0], y: H / 2 + p[1] - 20, r });
-        if (opts.act >= 2 && opts.act !== 2) {
-          // act 3 boss: two bells flanking
-          arena.bells.push({ x: W / 2 - dx * 0.55, y: H / 2 + 120, r: 22, offset: 0 });
-          arena.bells.push({ x: W / 2 + dx * 0.55, y: H / 2 + 120, r: 22, offset: 3 });
-        }
       } else {
         const count = rng.int(5, 8);
         let tries = 0;
@@ -204,5 +206,15 @@
     throw new Error('arena generation failed');
   }
 
-  PZ.Arena = { generate, makeGrid, flow, flowDir, cellOf, CELL };
+  // An obstacle is destroyed (a pillar broken, the throne burst): drop it and rebuild the walking grid once.
+  function removeObstacle(arena, ob) {
+    const i = arena.obstacles.indexOf(ob);
+    if (i < 0) return false;
+    arena.obstacles.splice(i, 1);
+    arena.gridWalk = makeGrid(arena, 16, true);
+    arena.version = (arena.version || 0) + 1; // the renderer rebuilds its pillar cache when this changes
+    return true;
+  }
+
+  PZ.Arena = { generate, makeGrid, flow, flowDir, cellOf, removeObstacle, CELL };
 })();

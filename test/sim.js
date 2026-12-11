@@ -48,8 +48,25 @@ function telegraphThreat(s, e, p) {
     }
     case 'blast': case 'detonate': if (V.dist(p.x, p.y, e.x, e.y) < a.R + margin) return { x: e.x, y: e.y }; break;
     case 'ring': if (V.circleInRing(p.x, p.y, margin, e.x, e.y, a.r0, a.r1)) return { x: e.x, y: e.y, ring: true }; break;
+    case 'cleave': {
+      const ex = e.x + Math.cos(e.adir) * a.dist, ey = e.y + Math.sin(e.adir) * a.dist;
+      if (V.circleInCapsule(p.x, p.y, margin, e.x, e.y, ex, ey, a.width)) return { x: e.x, y: e.y, ang: e.adir }; break;
+    }
   }
   return null;
+}
+// the Bone King: where to stand off his decrees (the nearest stone no decree has marked)
+function safeStone(s, p) {
+  const K = s.king, B = PZ.Bosses.KING;
+  let bx = p.x, by = p.y, bd = 1e9;
+  for (let i = 0; i < B.cols * B.rows; i++) {
+    let marked = false;
+    for (const d of K.decrees) if (d.tiles[i]) { marked = true; break; }
+    if (marked) continue;
+    const x = (i % B.cols + 0.5) * B.tile, y = (((i / B.cols) | 0) + 0.5) * B.tile, dd = V.dist(x, y, p.x, p.y);
+    if (dd < bd) { bd = dd; bx = x; by = y; }
+  }
+  return { x: bx, y: by };
 }
 
 function makeBot(s) {
@@ -68,10 +85,13 @@ function makeBot(s) {
       const d = V.dist(e.x, e.y, p.x, p.y);
       if (d < nd && e.body !== 'shade') { nd = d; nearestEnemy = e; }
     }
+    const K = s.boss && s.king && !s.portalOpen ? s.king : null;
     if (p.body === 'spirit') {
       let best = null, bd = 1e9;
-      for (const h of s.husks) { const d = V.dist(h.x, h.y, p.x, p.y); if (d < bd) { bd = d; best = h; } }
-      if (best) { gx = best.x; gy = best.y; }
+      // before the King: a royal husk first (only a royal body can wound him)
+      for (const h of s.husks) { const d = V.dist(h.x, h.y, p.x, p.y) - (K && K.form === 1 && h.elite === 'royal' ? 600 : 0); if (d < bd) { bd = d; best = h; } }
+      if (K && K.crawl && K.crown) { gx = K.crown.x; gy = K.crown.y; }
+      else if (best) { gx = best.x; gy = best.y; }
       else if (s.portalOpen) { gx = s.arena.portal.x; gy = s.arena.portal.y; }
       else if (nearestEnemy) {
         // bait: circle at a distance so enemies swing at each other
@@ -85,7 +105,20 @@ function makeBot(s) {
         if (s.boss) target = s.entities.find((e) => e.alive && e.bossUnit);
         else target = s.entities.find((e) => e.alive && e.keyholder);
         target = target || nearestEnemy;
+        if (K && K.form === 1 && !p.royal) {
+          // enthroned, and you are not royal: take a royal husk if there is one, else cut down a royal
+          let rh = null, rd = 1e9;
+          for (const h of s.husks) if (h.elite === 'royal') { const d = V.dist(h.x, h.y, p.x, p.y); if (d < rd) { rd = d; rh = h; } }
+          if (rh) { target = null; gx = rh.x; gy = rh.y; if (rd < rh.r + p.r + 6 && s.swapCd <= 0) inp.possess = true; }
+          else {
+            let best = null, bd = 1e9;
+            for (const e of s.entities) if (e.alive && e.royal && e.team === 'enemy') { const d = V.dist(e.x, e.y, p.x, p.y) + (e.kneel ? 300 : 0); if (d < bd) { bd = d; best = e; } }
+            target = best || nearestEnemy;
+          }
+        }
         if (target) { gx = target.x; gy = target.y; }
+        // it crawls for the crown: get there first
+        if (K && K.crawl && K.crown) { gx = K.crown.x; gy = K.crown.y; }
       }
       // fight whatever is close
       const fightT = nearestEnemy && nd < 220 ? nearestEnemy : target;
@@ -127,6 +160,22 @@ function makeBot(s) {
       inp.attack = false;
     }
 
+    // the King's floor: off a decreed stone once you have read it; away from a crack before it bursts
+    if (K) {
+      for (const d of K.decrees) {
+        if (d.t < REACT || !d.tiles[PZ.Bosses.tileOf(p.x, p.y)]) continue;
+        const st = safeStone(s, p);
+        mx = st.x - p.x; my = st.y - p.y; moving = true; dodging = true; inp.attack = false;
+        break;
+      }
+      for (const c of K.cracks) {
+        if (c.t < REACT * 0.5 || !V.circleInCapsule(p.x, p.y, p.r + 14, c.x0, c.y0, c.x1, c.y1, c.w)) continue;
+        const dx = c.x1 - c.x0, dy = c.y1 - c.y0, L = Math.hypot(dx, dy) || 1;
+        let nx = -dy / L, ny = dx / L;
+        if ((p.x - c.x0) * nx + (p.y - c.y0) * ny < 0) { nx = -nx; ny = -ny; }
+        mx = nx * 3; my = ny * 3; moving = true; dodging = true; inp.attack = false;
+      }
+    }
     for (const b of s.arena.bells) {
       if (b.charge > 0.3 && V.circleInRing(p.x, p.y, p.r + 16, b.x, b.y, 34, 170)) {
         const d = V.dist(p.x, p.y, b.x, b.y), sgn = d < 100 ? -1 : 1;
@@ -151,6 +200,9 @@ function makeBot(s) {
         const sp = Math.hypot(pr.vx, pr.vy) || 1, d = V.dist(pr.x, pr.y, p.x, p.y);
         if (d / sp <= W && ((p.x - pr.x) * pr.vx + (p.y - pr.y) * pr.vy) > 0) inp.parry = true;
       }
+      // KNEEL: refuse the wave as it reaches you
+      const w = s.king && s.king.wave;
+      if (w && !w.done) { const gap = V.dist(p.x, p.y, w.x, w.y) - p.r - w.r; if (gap >= -4 && gap / PZ.Bosses.KING.wave.speed <= W) inp.parry = true; }
 
     }
     const l = Math.hypot(mx, my) || 1;
@@ -247,6 +299,8 @@ function playRun(seed, tier, opts) {
       while (!s.outcome) {
         PZ.Game.step(s, bot(), STEP);
         PZ.Meta.observe(run, s, s.events);
+        let hazard = false;
+        for (const ev of s.events) { if (ev.type === 'spikes' || ev.type === 'crackburst') hazard = true; else if (ev.type === 'slam' && ev.id === s.player.id && !hazard) hazard = 'slam'; else if (ev.type === 'rot' && !hazard) hazard = 'rot'; }
         for (const ev of s.events) {
           if (ev.type === 'eject') {
             let nd = 1e9; for (const h of s.husks) nd = Math.min(nd, V.dist(h.x, h.y, ev.x, ev.y));
@@ -257,10 +311,22 @@ function playRun(seed, tier, opts) {
           else if (ev.type === 'hit' && ev.player) EJ.hitsTaken++;
           else if (ev.type === 'rot') EJ.rot++;
           if (ev.type === 'deflect' || ev.type === 'parry') EVC[ev.type] = (EVC[ev.type] || 0) + 1;
-          // HOLLOWSTAT=1: when each phase of the Hollow begins, how often its guard breaks, how many adds it sheds
-          if (ev.type === 'bossphase') HST['p' + ev.phase] = (HST['p' + ev.phase] || []).concat(s.t);
-          if (ev.type === 'guardbreak' || ev.type === 'shed' || ev.type === 'poise') HST[ev.type] = (HST[ev.type] || 0) + 1;
-          if (ev.type === 'hollowdeath') HST.end = (HST.end || []).concat(s.t);
+          // KINGSTAT=1: when each form of the Bone King begins, how he falls, and how the fight goes
+          if (s.king) {
+            if (ev.type === 'bossphase') HST['p' + ev.phase] = (HST['p' + ev.phase] || []).concat(s.t);
+            if (ev.type === 'kingdeath') HST.end = (HST.end || []).concat(s.t);
+            if (['guardbreak', 'poise', 'kneel', 'refuse', 'pillarbreak', 'beastdazed', 'crowned', 'crownrise', 'decree', 'kneelwave'].indexOf(ev.type) >= 0) HST[ev.type] = (HST[ev.type] || 0) + 1;
+            if (ev.type === 'clang' && ev.ward) HST.ward = (HST.ward || 0) + 1;
+            if (ev.type === 'possess' && s.player.royal) HST.royal = (HST.royal || 0) + 1;
+            if (ev.type === 'hit' && ev.player) {
+              HST.hits = (HST.hits || 0) + 1;
+              // what hurt you, in which form (a bolt counts as its owner's current pattern; no source: a decree or crack)
+              const hb = PZ.Game.entityById(s, ev.id, false) || s.player, src = hb.lastHitBy, f = 'f' + (s.king.crawl ? 4 : s.king.form);
+              const key = !src ? (hazard === true ? 'decree/crack' : hazard || 'other') : src.bossUnit ? 'king:' + (src.pattern || '?') : src.royal ? 'royal' : src.levy ? 'levy' : src.body;
+              const D = HST.dmg || (HST.dmg = {}), Df = D[f] || (D[f] = {});
+              Df[key] = (Df[key] || 0) + ev.amount;
+            }
+          }
           if (ev.type === 'multikill' || ev.type === 'leap' || ev.type === 'reflect' || ev.type === 'echo' || ev.type === 'mark' || ev.type === 'reaper' || (ev.type === 'blast' && ev.player)) EVC[ev.type] = (EVC[ev.type] || 0) + 1;
           if (ev.type === 'multikill' && ev.n > maxCombo) maxCombo = ev.n;
         }
@@ -270,6 +336,7 @@ function playRun(seed, tier, opts) {
         if (s.t > FLOOR_LIMIT || steps > FLOOR_LIMIT * 120 * 3) {
           if (process.env.DEBUG) {
             const p = s.player, inp = bot();
+            const kh = s.king && s.bossUnits[0]; if (kh) console.log('KING', 't', s.t, 'realT', s.realT, 'hitStop', s.hitStop, 'slowmo', s.slowmoT, 'kneelT', s.kneelT, 'phaseT', s.phaseT, 'graceT', s.graceT, 'form', s.king.form, 'hp', kh.hp, '/', kh.maxHp, 'crawl', s.king.crawl, 'revived', s.king.revived, 'lastStand', kh.lastStand, 'hpFloor', kh.hpFloor, 'state', kh.state, kh.pattern, 'stun', kh.stunT, 'x', kh.x | 0, kh.y | 0, 'crown', JSON.stringify(s.king.crown));
             console.log('TIMEOUT', seed, 'floor', run.floor, type, p.body, p.x.toFixed(0), p.y.toFixed(0), 'v', p.vx.toFixed(1), p.vy.toFixed(1), 'ts', s.timeScale.toFixed(3), 'state', p.state, 'inp', JSON.stringify(inp), 'husks', s.husks.length, 'portal', s.portalOpen, 'husk', JSON.stringify(s.husks.map(h=>[h.body,h.x|0,h.y|0,h.t.toFixed(2),h.marked,h.infinite])), 'possT', s.possessT, 'enemies', s.entities.filter((e) => e.alive && e.team === 'enemy').map((e) => e.body + (e.asleep ? 'z' : '') + (e.keyholder ? 'K' : '')).join(','));
           }
           s.outcome = 'dead'; s.deathCause = 'TIMEOUT'; break;
@@ -373,9 +440,12 @@ for (let f = 1; f <= 12; f++) { const x = FS[f]; if (!x) continue; console.log(`
 console.log('chain events:', JSON.stringify(EVC), ' best multi-kill:', maxCombo);
 console.log('doors taken:', Object.entries(DOORC).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + v).join('  '), ' policy:', process.env.BOTPICK === 'random' ? 'random' : 'smart');
 console.log('deeds (runs completing):', PZ.DEEDS.map((d) => `${d.id}:${DEEDC[d.id] || 0}`).join('  '));
-if (process.env.HOLLOWSTAT) {
+if (process.env.KINGSTAT) {
   const avg = (a) => (a && a.length ? (a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) + 's (' + a.length + ')' : '-');
-  console.log('hollow: phase 2 begins', avg(HST.p2), ' phase 3 begins', avg(HST.p3), ' falls', avg(HST.end), ' guard breaks', HST.guardbreak || 0, ' poise cracks', HST.poise || 0, ' adds shed', HST.shed || 0);
+  console.log('king: risen at', avg(HST.p2), ' unthroned at', avg(HST.p3), ' crawls at', avg(HST.p4), ' falls at', avg(HST.end));
+  console.log('  royal possessions', HST.royal || 0, ' ward clangs', HST.ward || 0, ' decrees', HST.decree || 0, ' KNEEL waves', HST.kneelwave || 0, ' knelt', HST.kneel || 0, ' refused', HST.refuse || 0);
+  for (const f in HST.dmg || {}) console.log('  damage taken in ' + f + ':', Object.entries(HST.dmg[f]).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + v).join('  '));
+  console.log('  guard breaks', HST.guardbreak || 0, ' poise cracks', HST.poise || 0, ' pillars broken', HST.pillarbreak || 0, ' wall dazes', HST.beastdazed || 0, ' crown taken', HST.crowned || 0, ' crowned again', HST.crownrise || 0, ' hits taken', HST.hits || 0);
 }
 if (process.env.REVENANT) console.log('revenant: met', REV.met, ' slain', REV.slain, ' gift taken', REV.gift);
 if (process.env.DEEDHIST) for (const id in DEEDH) console.log('  ' + id.padEnd(10), JSON.stringify(DEEDH[id]));

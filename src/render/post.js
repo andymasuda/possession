@@ -24,6 +24,8 @@
   uniform float uDim;
   uniform float uTime;
   uniform float uGrain;
+  uniform vec4 uDark; // the light closing in: centre (px), inner radius, outer radius
+  uniform float uDarkK; // its strength
   out vec4 outColor;
 
   float bayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
@@ -54,6 +56,7 @@
     float vd = smoothstep(0.42, 0.95, length(q));
     L = mix(L, L * (1.0 - vd * 0.85) , uVignette);
     L -= uVignette * vd * 0.12;
+    if (uDarkK > 0.0) L *= 1.0 - uDarkK * clamp((length(p - uDark.xy) - uDark.z) / max(1.0, uDark.w - uDark.z), 0.0, 1.0);
 
     // inversion circles (hard edge, striking)
     for (int i = 0; i < 8; i++) {
@@ -115,9 +118,23 @@
       this.u = {
         scene: U('uScene'), res: U('uRes'), fg: U('uFg'), bg: U('uBg'), off: U('uDitherOff'), cell: U('uCell'),
         inv: U('uInv'), nInv: U('uNumInv'), waves: U('uWaves'), nWaves: U('uNumWaves'), vig: U('uVignette'),
-        wipe: U('uWipe'), dim: U('uDim'), time: U('uTime'), grain: U('uGrain'),
+        wipe: U('uWipe'), dim: U('uDim'), time: U('uTime'), grain: U('uGrain'), dark: U('uDark'), darkK: U('uDarkK'),
       };
+      this.texW = 0; this.texH = 0;
       this.ok = true;
+    }
+    // (Re)allocate the scene texture once per resize; each frame then only uploads into it.
+    size(w, h) {
+      if (!this.ok || (w === this.texW && h === this.texH)) return;
+      const gl = this.gl;
+      if (this.texW) { gl.deleteTexture(this.tex); this.tex = gl.createTexture(); }
+      gl.bindTexture(gl.TEXTURE_2D, this.tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, Math.max(1, w), Math.max(1, h)); // immutable storage (a new texture each resize)
+      this.texW = w; this.texH = h;
     }
     // opts: { fg:[r,g,b], bg:[r,g,b], offX, offY, cell, inv: [[x,y,r,s]...], waves: [[x,y,r,amp]...], vignette, wipe, time }
     render(sceneCanvas, opts) {
@@ -129,7 +146,8 @@
       gl.activeTexture(gl.TEXTURE0);
       gl.bindTexture(gl.TEXTURE_2D, this.tex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, sceneCanvas);
+      if (sceneCanvas.width !== this.texW || sceneCanvas.height !== this.texH) { this.size(sceneCanvas.width, sceneCanvas.height); gl.bindTexture(gl.TEXTURE_2D, this.tex); }
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, sceneCanvas);
       gl.uniform1i(this.u.scene, 0);
       gl.uniform2f(this.u.res, w, h);
       gl.uniform3f(this.u.fg, opts.fg[0], opts.fg[1], opts.fg[2]);
@@ -146,6 +164,9 @@
       gl.uniform1f(this.u.wipe, opts.wipe);
       gl.uniform1f(this.u.dim, opts.dim || 0);
       gl.uniform1f(this.u.time, opts.time);
+      const dk = opts.dark;
+      gl.uniform1f(this.u.darkK, dk ? dk[4] : 0);
+      if (dk) gl.uniform4f(this.u.dark, dk[0], dk[1], dk[2], dk[3]);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
   }

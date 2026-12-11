@@ -11,7 +11,7 @@
   function defaults() {
     return {
       v: VERSION,
-      settings: { palette: 'ink', shake: 1, reduceMotion: false, dither: 1, fps: false, volume: 0.7 },
+      settings: { palette: 'ink', shake: 1, reduceMotion: false, dither: 1, fps: false, volume: 0.7, res: 'balanced' },
       unlocked: 0, records: {}, codex: { bodies: {}, perks: {}, elites: {}, foes: {} }, runs: 0,
       // meta: deeds done/progress, rewards opened, best Grave won per nature, the waiting revenant,
       // your record in each body, bosses met and slain by act
@@ -137,7 +137,7 @@
 
   // ------------------------------------------------------------------ HUD
   const hud = { hp: -1, max: -1, body: '', elite: '', ess: -1, status: '', floor: '', room: '', perks: '', dread: '', hint: '' };
-  function showHUD(on) { $('hud').classList.toggle('hidden', !on); $('hint').classList.toggle('hidden', !on); if (!on) $('bossbar').classList.add('hidden'); }
+  function showHUD(on) { $('hud').classList.toggle('hidden', !on); $('hint').classList.toggle('hidden', !on); if (!on) { $('bossbar').classList.add('hidden'); if (hud.bb) hud.bb.shown = false; } }
   function resetHUD() { for (const k in hud) hud[k] = typeof hud[k] === 'number' ? -1 : ''; }
 
   function updateHUD(s, run) {
@@ -210,21 +210,23 @@
       $('hud-perks').innerHTML = h;
     }
     // boss bar
+    // (written only when something changes: DOM writes every frame cost style and layout work)
     const bb = $('bossbar');
+    const B = hud.bb || (hud.bb = { name: bb.querySelector('.boss-name'), fill: bb.querySelector('.boss-fill'), track: bb.querySelector('.boss-track'), cores: bb.querySelector('.boss-cores'), shown: null, label: null, w: null });
     if (s.boss) {
-      bb.classList.remove('hidden');
-      bb.querySelector('.boss-name').textContent = (s.bossName || '') + (s.final && !PZ.Bosses.allDead(s) ? ' · ' + ['wearing', 'shedding', 'hollow'][s.final.phase - 1] : '');
+      if (B.shown !== true) { bb.classList.remove('hidden'); B.track.style.display = ''; B.cores.innerHTML = ''; B.shown = true; }
+      const label = (s.bossName || '') + PZ.Bosses.label(s);
+      if (label !== B.label) { B.name.textContent = label; B.label = label; }
       let hp = 0, mx = 0;
       for (const u of s.bossUnits) { hp += Math.max(0, u.alive ? u.hp : 0); mx += u.maxHp; }
-      bb.querySelector('.boss-track').style.display = '';
-      bb.querySelector('.boss-fill').style.width = (100 * hp / Math.max(1, mx)).toFixed(1) + '%';
-      bb.querySelector('.boss-cores').innerHTML = '';
-    } else bb.classList.add('hidden');
+      const w = (100 * hp / Math.max(1, mx)).toFixed(1) + '%';
+      if (w !== B.w) { B.fill.style.width = w; B.w = w; }
+    } else if (B.shown !== false) { bb.classList.add('hidden'); B.shown = false; }
     // hint
     let hint;
     if (s.startPhase) hint = 'Touch a husk to possess it';
     else if (s.boss && s.act === 2 && !PZ.Bosses.allDead(s)) hint = 'The Still moves only while you stand still · stop too often and it is behind you';
-    else if (s.final && !PZ.Bosses.allDead(s)) hint = '<kbd>Right-click</kbd> parry its blows · four break its guard';
+    else if (s.boss && s.act === 3 && !PZ.Bosses.allDead(s)) hint = PZ.Bosses.hint(s);
     else if (p.body === 'spirit') hint = 'One hit ends you · <kbd>Right-click</kbd> parry as it lands, on the move · reach a husk';
     else if (s.portalOpen) hint = 'The way is open';
     else hint = `<kbd>WASD</kbd> move · <kbd>Click</kbd> strike${s.bal.parryHost ? ' · <kbd>Right-click</kbd> parry' : ''}${s.mods.noSwap ? '' : ' · <kbd>E</kbd> swap'} · <kbd>Space</kbd> let time pass`;
@@ -621,6 +623,7 @@
         <div class="line"><span>Screen shake</span>${seg('shake', [[0, 'off'], [0.5, 'low'], [1, 'full']])}</div>
         <div class="line"><span>Reduce motion</span>${seg('reduceMotion', [[false, 'off'], [true, 'on']])}</div>
         <div class="line"><span>Dither grain</span>${seg('dither', [[1, 'fine'], [2, 'medium'], [3, 'coarse']])}</div>
+        <div class="line"><span>Detail</span>${seg('res', [['sharp', 'sharp'], ['balanced', 'balanced'], ['fast', 'fast']])}</div>
         <div class="line"><span>FPS counter</span>${seg('fps', [[false, 'off'], [true, 'on']])}</div>
       </div><button class="btn" data-a="back">Back</button></div>`);
     };
@@ -629,7 +632,7 @@
       const t = ev.target.closest('button'); if (!t) return;
       if (t.dataset.pal) { st.palette = t.dataset.pal; app.applySettings(); render(); }
       else if (t.dataset.set) {
-        const v = t.dataset.v; st[t.dataset.set] = v === 'true' ? true : v === 'false' ? false : parseFloat(v);
+        const v = t.dataset.v; st[t.dataset.set] = v === 'true' ? true : v === 'false' ? false : isNaN(parseFloat(v)) ? v : parseFloat(v);
         app.applySettings(); render();
       } else if (t.dataset.a === 'back') onBack();
     };

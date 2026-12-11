@@ -11,7 +11,7 @@
     { id: 'mother', name: 'Broken Mother', hint: 'Slay the Ossuary Mother', goal: 1, reward: { kind: 'relic', id: 'echo' } },
     { id: 'lances', name: 'Opposite Hours', hint: 'Slay the Waking and the Still', goal: 1, reward: { kind: 'relic', id: 'blackbell' } },
     { id: 'gasp', name: 'Last Gasp', hint: 'Possess a husk with under 0.25 s left', goal: 1, reward: { kind: 'palette', id: 'ash' } },
-    { id: 'ascend', name: 'Ascension', hint: 'Defeat The Hollow', goal: 1, reward: { kind: 'palette', id: 'moss' } },
+    { id: 'ascend', name: 'Ascension', hint: 'Defeat the Bone King', goal: 1, reward: { kind: 'palette', id: 'moss' } },
     { id: 'skewer', name: 'Skewered', hint: 'Kill 3 enemies with one dash', goal: 3 },
     { id: 'feast', name: "Puppeteer's Feast", hint: 'Have 8 enemies slain by other enemies on one floor', goal: 8 },
     { id: 'untouched', name: 'Untouched', hint: 'Clear an elite floor without your host being hit', goal: 1 },

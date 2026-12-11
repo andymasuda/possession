@@ -84,13 +84,6 @@ function firstStrike(s, m, dist) {
   run(s, () => ({ wait: true }), () => true, 1, evs3);
   check('one twin falls: the other rages (a phase turn)', evs3.some((e) => e.type === 'bossphase' && e.title === 'THE STILL RAGES') && st.enraged);
 }
-{
-  const s = bossFloor(12); const h = s.bossUnits[0];
-  h.hp = Math.floor(h.maxHp * 0.6);
-  const evs = [];
-  run(s, () => ({ wait: true }), () => s.t > 0.05, 100, evs);
-  check('the Hollow\'s phases are phase turns too', evs.some((e) => e.type === 'bossphase' && e.phase === 2) && h.angry && h.stunT > 0);
-}
 // ---------------------------------------------------------------- a parried boss blow stuns it for a second
 // hold the player `dist` below the boss and parry its first blow just before it lands
 function parryFirstBlow(s, m, dist) {
@@ -131,18 +124,6 @@ const stunned = (r) => has(r.evs, 'deflect') && !r.hurt && r.stun >= 0.9 && r.st
   s.bossUnits[1].wakeIn = 99;
   const r = parryFirstBlow(s, wk, 200);
   check('parrying the Waking\'s charge stuns it, and the reap it would chain is lost', stunned(r) && r.seen[0] === 'charge' && r.seen.indexOf('reap') < 0, 'stun=' + r.stun.toFixed(2) + ' ' + r.seen);
-}
-{
-  const s = bossFloor(12); const h = s.bossUnits[0];
-  const r = parryFirstBlow(s, h, 170);
-  check('parrying the Hollow\'s sweep stuns it (and cracks its guard)', stunned(r) && r.seen[0] === 'sweep' && h.poise === h.poiseMax - 1, 'stun=' + r.stun.toFixed(2) + ' poise=' + h.poise);
-}
-{
-  // its guard break still stuns longer than a single parry
-  const s = bossFloor(12); const h = s.bossUnits[0];
-  h.poise = 1;
-  const r = parryFirstBlow(s, h, 170);
-  check('  the parry that breaks its guard stuns it longer (1.8 s)', has(r.evs, 'guardbreak') && r.stun > 1.7, 'stun=' + r.stun.toFixed(2));
 }
 // ---------------------------------------------------------------- your allies carry the perks that fit them
 {
