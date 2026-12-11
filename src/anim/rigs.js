@@ -22,7 +22,6 @@
     hollow: [9, 0.85, 0, 0.88, 0.0, 1],
     twin: [5, 0.4, -0.55, 0.86, 0.05, 0.5],
     shade: [5, 0.55, -0.5, 0.92, 0.04, 0.6],
-    caller: [3, 0.5, -0.8, 0.85, 0.2, 0.3],
   };
 
   function createAnim(e) {
@@ -133,7 +132,9 @@
     ctx.beginPath(); circle(ctx, 0.95 * r, -0.28 * r, 0.13 * r); circle(ctx, 0.95 * r, 0.28 * r, 0.13 * r); ctx.fill();
   };
 
+  // A hound: the lean wedge; its ears pin flat back as it winds up to pounce
   RIG.hound = (ctx, r, P, a, e) => {
+    const pin = e.state === 'windup' ? V.ease.outCubic(attackProgress(e)) : 0;
     ctx.beginPath();
     ctx.moveTo(1.7 * r, 0);
     ctx.lineTo(0.9 * r, -0.62 * r);
@@ -142,88 +143,137 @@
     ctx.quadraticCurveTo(-0.6 * r, 0.95 * r, 0.9 * r, 0.62 * r);
     ctx.closePath();
     paint(ctx, P);
+    const tx = (0.05 - 0.5 * pin) * r, ty = (1.35 - 0.4 * pin) * r;
     ctx.beginPath();
-    ctx.moveTo(0.35 * r, -0.62 * r); ctx.lineTo(0.05 * r, -1.35 * r); ctx.lineTo(0.75 * r, -0.72 * r);
-    ctx.moveTo(0.35 * r, 0.62 * r); ctx.lineTo(0.05 * r, 1.35 * r); ctx.lineTo(0.75 * r, 0.72 * r);
+    ctx.moveTo(0.35 * r, -0.62 * r); ctx.lineTo(tx, -ty); ctx.lineTo(0.75 * r, -0.72 * r);
+    ctx.moveTo(0.35 * r, 0.62 * r); ctx.lineTo(tx, ty); ctx.lineTo(0.75 * r, 0.72 * r);
     paint(ctx, P);
     ctx.strokeStyle = P.detail; ctx.lineWidth = 0.16 * r; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(0.85 * r, -0.3 * r); ctx.lineTo(1.2 * r, -0.18 * r); ctx.moveTo(0.85 * r, 0.3 * r); ctx.lineTo(1.2 * r, 0.18 * r); ctx.stroke();
   };
 
+  // An archer: the plain wedge, its cloak split into two tails behind, a void under its hood; horned bow tips
   RIG.archer = (ctx, r, P, a, e) => {
     ctx.beginPath();
     ctx.moveTo(1.15 * r, 0);
     ctx.lineTo(-0.55 * r, -1.0 * r);
-    ctx.quadraticCurveTo(-1.25 * r, 0, -0.55 * r, 1.0 * r);
+    ctx.quadraticCurveTo(-1.0 * r, -0.7 * r, -1.2 * r, -0.32 * r);
+    ctx.lineTo(-0.78 * r, 0);
+    ctx.lineTo(-1.2 * r, 0.32 * r);
+    ctx.quadraticCurveTo(-1.0 * r, 0.7 * r, -0.55 * r, 1.0 * r);
     ctx.closePath();
     paint(ctx, P);
     ctx.fillStyle = P.detail;
-    ctx.beginPath(); circle(ctx, 0.25 * r, 0, 0.24 * r); ctx.fill();
-    // bow + string drawn back during windup
+    ctx.beginPath(); circle(ctx, 0.25 * r, 0, 0.27 * r); ctx.fill();
     const pull = e.state === 'windup' ? V.ease.outCubic(attackProgress(e)) : 0;
     const bx = 1.0 * r, br = 1.15 * r;
     ctx.strokeStyle = P.outline || P.fill; ctx.lineWidth = 0.22 * r; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.arc(bx - br, 0, br, -1.0, 1.0); ctx.stroke();
     const ex = bx - br + Math.cos(1.0) * br, ey = Math.sin(1.0) * br;
+    ctx.lineWidth = 0.13 * r;
+    ctx.beginPath(); ctx.moveTo(ex, -ey); ctx.lineTo(ex + 0.3 * r, -ey - 0.12 * r); ctx.moveTo(ex, ey); ctx.lineTo(ex + 0.3 * r, ey + 0.12 * r); ctx.stroke();
     const sx = ex - pull * 0.9 * r;
     ctx.lineWidth = 0.07 * r;
     ctx.beginPath(); ctx.moveTo(ex, -ey); ctx.lineTo(sx, 0); ctx.lineTo(ex, ey); ctx.stroke();
     if (pull > 0.05) { ctx.lineWidth = 0.1 * r; ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx + 1.6 * r, 0); ctx.stroke(); }
   };
 
+  // A hydra: three heads on long necks, one quill each; the necks rear back through the wind-up and strike out as it looses
   RIG.quillback = (ctx, r, P, a, e) => {
-    // spines along the back bristle up through the wind-up and lie flat once loosed
     const prog = e.state === 'windup' ? V.ease.outCubic(attackProgress(e)) : 0;
     const spent = e.state === 'strike' || e.state === 'recover';
-    const len = r * (spent ? 0.3 : 0.5 + 0.55 * prog), fan = 0.36 + 0.14 * prog;
-    ctx.strokeStyle = P.outline || P.fill; ctx.lineWidth = 0.13 * r; ctx.lineCap = 'round';
-    ctx.beginPath();
-    for (let i = 0; i < 5; i++) {
-      const an = Math.PI + (i - 2) * fan;
-      const bx = Math.cos(an) * 0.72 * r, by = Math.sin(an) * 0.62 * r;
-      ctx.moveTo(bx, by); ctx.lineTo(bx + Math.cos(an) * len, by + Math.sin(an) * len);
+    const L = r * (spent ? 1.25 : 0.95 - 0.35 * prog);
+    ctx.beginPath(); ellipse(ctx, -0.25 * r, 0, 0.9 * r, 0.78 * r, 0); paint(ctx, P);
+    ctx.strokeStyle = P.outline || P.fill; ctx.lineWidth = 0.28 * r; ctx.lineCap = 'round';
+    const heads = [];
+    for (let k = -1; k <= 1; k++) {
+      const an = k * (0.55 + 0.15 * prog) + Math.sin(a.t * 3 + k * 2) * 0.06;
+      const bx = 0.2 * r, by = k * 0.3 * r;
+      const hx = bx + Math.cos(an) * L, hy = by + Math.sin(an) * L;
+      ctx.beginPath(); ctx.moveTo(bx, by); ctx.quadraticCurveTo(bx + Math.cos(an) * L * 0.5 + Math.sin(an) * 0.2 * r, by + Math.sin(an) * L * 0.5, hx, hy); ctx.stroke();
+      heads.push([hx, hy, an]);
     }
-    ctx.stroke();
-    ctx.beginPath(); ellipse(ctx, -0.08 * r, 0, 0.98 * r, 0.76 * r, 0); paint(ctx, P);
-    ctx.beginPath(); ellipse(ctx, 0.78 * r, 0, 0.36 * r, 0.3 * r, 0); paint(ctx, P);
-    ctx.fillStyle = P.detail;
-    ctx.beginPath(); circle(ctx, 0.52 * r, -0.3 * r, 0.13 * r); ctx.fill();
+    ctx.beginPath();
+    for (const [hx, hy, an] of heads) {
+      ellipse(ctx, hx, hy, 0.3 * r, 0.22 * r, an);
+      ctx.moveTo(hx + Math.cos(an) * 0.2 * r - Math.sin(an) * 0.16 * r, hy + Math.sin(an) * 0.2 * r + Math.cos(an) * 0.16 * r);
+      ctx.lineTo(hx + Math.cos(an) * 0.52 * r, hy + Math.sin(an) * 0.52 * r);
+      ctx.lineTo(hx + Math.cos(an) * 0.2 * r + Math.sin(an) * 0.16 * r, hy + Math.sin(an) * 0.2 * r - Math.cos(an) * 0.16 * r);
+    }
+    paint(ctx, P);
+    ctx.fillStyle = P.detail; ctx.beginPath();
+    for (const [hx, hy, an] of heads) circle(ctx, hx + Math.cos(an) * 0.08 * r, hy + Math.sin(an) * 0.08 * r, 0.08 * r);
+    ctx.fill();
   };
 
+  // A skull packed with powder: hollow eyes, a grin, the fuse out of its crown; it cracks as it swells
   RIG.bomber = (ctx, r, P, a, e) => {
     const sw = 1 + a.swell * 0.28 + (a.swell > 0.6 ? Math.sin(a.t * 60) * 0.05 : 0);
-    ctx.beginPath(); circle(ctx, 0, 0, r * sw); paint(ctx, P);
-    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.14 * r;
-    ctx.beginPath(); ctx.arc(0, 0, r * 0.62 * sw, 0, TAU); ctx.stroke();
+    ctx.beginPath(); circle(ctx, -0.08 * r * sw, 0, r * sw); ctx.roundRect(0.3 * r * sw, -0.52 * r, 0.82 * r * sw, 1.04 * r, 0.3 * r); paint(ctx, P);
+    ctx.fillStyle = P.detail;
     ctx.beginPath();
-    for (let i = 0; i < 3; i++) { const an = a.spin * 0.4 + (i * TAU) / 3; ctx.moveTo(Math.cos(an) * 0.2 * r, Math.sin(an) * 0.2 * r); ctx.lineTo(Math.cos(an) * 0.5 * r * sw, Math.sin(an) * 0.5 * r * sw); }
-    ctx.stroke();
+    ellipse(ctx, 0.38 * r * sw, -0.4 * r, 0.27 * r, 0.24 * r, 0); ellipse(ctx, 0.38 * r * sw, 0.4 * r, 0.27 * r, 0.24 * r, 0);
+    ctx.moveTo(0.62 * r * sw, 0); ctx.lineTo(0.8 * r * sw, -0.11 * r); ctx.lineTo(0.8 * r * sw, 0.11 * r); ctx.closePath();
+    for (let i = -1; i <= 1; i++) ctx.rect(0.95 * r * sw, i * 0.26 * r - 0.04 * r, 0.17 * r * sw, 0.08 * r);
+    ctx.fill();
+    if (a.swell > 0.15) {
+      ctx.strokeStyle = P.detail; ctx.lineWidth = 0.08 * r; ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let i = 0; i < 3; i++) {
+        const an = Math.PI + (i - 1) * 0.9, k = a.swell;
+        ctx.moveTo(Math.cos(an) * 1.0 * r * sw, Math.sin(an) * 1.0 * r * sw);
+        ctx.lineTo(Math.cos(an + 0.2) * (1 - 0.3 * k) * r * sw, Math.sin(an + 0.2) * (1 - 0.3 * k) * r * sw);
+        ctx.lineTo(Math.cos(an - 0.1) * (1 - 0.6 * k) * r * sw, Math.sin(an - 0.1) * (1 - 0.6 * k) * r * sw);
+      }
+      ctx.stroke();
+    }
   };
 
+  // An executioner: broad, hooded in black, iron-studded fists
   RIG.brute = (ctx, r, P, a, e) => {
-    // fists swing: back during windup, sweep during strike
     const p = attackProgress(e);
     let fx = 0.55 * r, sw = 0;
     if (e.state === 'windup') { fx = 0.55 * r - 0.55 * r * V.ease.outCubic(p); sw = -0.5 * p; }
     else if (e.state === 'strike') { fx = 1.2 * r; sw = 0.6; }
     ctx.beginPath();
-    ctx.roundRect(-0.9 * r, -0.85 * r, 1.75 * r, 1.7 * r, 0.42 * r);
+    ctx.roundRect(-0.9 * r, -0.9 * r, 1.75 * r, 1.8 * r, 0.42 * r);
     paint(ctx, P);
     ctx.beginPath();
-    circle(ctx, fx + Math.sin(sw) * 0.3 * r, -1.08 * r, 0.46 * r);
-    circle(ctx, fx - Math.sin(sw) * 0.3 * r, 1.08 * r, 0.46 * r);
+    for (const sy of [-1, 1]) {
+      const cx = fx + sy * Math.sin(sw) * 0.3 * r, cy = sy * 1.1 * r;
+      circle(ctx, cx, cy, 0.46 * r);
+      for (let k = -1; k <= 1; k++) { const an = k * 0.7; ctx.moveTo(cx + Math.cos(an - 0.25) * 0.4 * r, cy + Math.sin(an - 0.25) * 0.4 * r); ctx.lineTo(cx + Math.cos(an) * 0.72 * r, cy + Math.sin(an) * 0.72 * r); ctx.lineTo(cx + Math.cos(an + 0.25) * 0.4 * r, cy + Math.sin(an + 0.25) * 0.4 * r); }
+    }
     paint(ctx, P);
     ctx.fillStyle = P.detail;
-    ctx.beginPath(); ctx.rect(0.42 * r, -0.42 * r, 0.16 * r, 0.84 * r); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(0.72 * r, 0);
+    ctx.quadraticCurveTo(0.6 * r, -0.62 * r, -0.05 * r, -0.5 * r);
+    ctx.lineTo(-0.7 * r, 0);
+    ctx.lineTo(-0.05 * r, 0.5 * r);
+    ctx.quadraticCurveTo(0.6 * r, 0.62 * r, 0.72 * r, 0);
+    ctx.fill();
+    ctx.fillStyle = P.outline || P.fill;
+    ctx.beginPath(); ellipse(ctx, 0.4 * r, -0.2 * r, 0.12 * r, 0.07 * r, 0.4); ellipse(ctx, 0.4 * r, 0.2 * r, 0.12 * r, 0.07 * r, -0.4); ctx.fill();
   };
 
+  // A revenant knight: a helm's brow cut into its plate, spiked pauldrons, a winged spearhead
   RIG.lancer = (ctx, r, P, a, e) => {
     ctx.strokeStyle = P.outline || P.fill; ctx.lineCap = 'round';
     ctx.lineWidth = 0.24 * r;
     ctx.beginPath(); ctx.moveTo(-0.6 * r, 0); ctx.lineTo(2.35 * r, 0); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(2.9 * r, 0); ctx.lineTo(2.2 * r, -0.32 * r); ctx.lineTo(2.2 * r, 0.32 * r); ctx.closePath(); paint(ctx, P);
-    ctx.beginPath(); ctx.moveTo(1.05 * r, 0); ctx.lineTo(0, -0.95 * r); ctx.lineTo(-0.95 * r, 0); ctx.lineTo(0, 0.95 * r); ctx.closePath(); paint(ctx, P);
-    ctx.fillStyle = P.detail; ctx.beginPath(); ctx.moveTo(0.45 * r, 0); ctx.lineTo(0, -0.3 * r); ctx.lineTo(-0.3 * r, 0); ctx.lineTo(0, 0.3 * r); ctx.closePath(); ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(3.0 * r, 0); ctx.lineTo(2.25 * r, -0.26 * r); ctx.lineTo(2.25 * r, 0.26 * r); ctx.closePath();
+    ctx.moveTo(2.3 * r, -0.1 * r); ctx.lineTo(2.05 * r, -0.5 * r); ctx.lineTo(1.98 * r, -0.08 * r);
+    ctx.moveTo(2.3 * r, 0.1 * r); ctx.lineTo(2.05 * r, 0.5 * r); ctx.lineTo(1.98 * r, 0.08 * r);
+    paint(ctx, P);
+    ctx.beginPath(); ctx.moveTo(1.05 * r, 0); ctx.lineTo(0, -0.95 * r); ctx.lineTo(-0.95 * r, 0); ctx.lineTo(0, 0.95 * r); ctx.closePath();
+    ctx.moveTo(0.15 * r, -0.8 * r); ctx.lineTo(-0.1 * r, -1.3 * r); ctx.lineTo(-0.35 * r, -0.6 * r);
+    ctx.moveTo(0.15 * r, 0.8 * r); ctx.lineTo(-0.1 * r, 1.3 * r); ctx.lineTo(-0.35 * r, 0.6 * r);
+    paint(ctx, P);
+    ctx.fillStyle = P.detail; ctx.beginPath();
+    ctx.moveTo(0.62 * r, 0); ctx.lineTo(0.0, -0.5 * r); ctx.lineTo(0.0, -0.28 * r); ctx.lineTo(0.34 * r, 0); ctx.lineTo(0.0, 0.28 * r); ctx.lineTo(0.0, 0.5 * r); ctx.closePath();
+    ctx.fill();
   };
   RIG.twin = (ctx, r, P, a, e) => {
     RIG.lancer(ctx, r, P, a, e);
@@ -267,26 +317,39 @@
     else { ctx.beginPath(); circle(ctx, 0.3 * r, 0, 0.17 * r); ctx.fill(); }
   };
 
+  // A weeping shroud: a torn hem, hollow eyes that run, a mouth open in a scream
   RIG.phantom = (ctx, r, P, a, e) => {
     ctx.beginPath();
     ctx.arc(0.25 * r, 0, r, -Math.PI / 2, Math.PI / 2);
-    const n = 3;
+    const n = 5;
     for (let i = 0; i <= n; i++) {
       const yy = r - (2 * r * i) / n;
-      const xx = -1.1 * r + Math.sin(a.t * 6 + i * 1.7) * 0.25 * r;
-      if (i === 0) ctx.lineTo(xx, yy); else ctx.quadraticCurveTo(-0.6 * r, yy + r / n, xx, yy);
+      const xx = (i % 2 ? -0.75 : -1.25) * r + Math.sin(a.t * 6 + i * 1.7) * 0.22 * r;
+      ctx.lineTo(xx, yy);
     }
     ctx.closePath();
     paint(ctx, P);
     ctx.fillStyle = P.detail;
-    ctx.beginPath(); ellipse(ctx, 0.6 * r, -0.33 * r, 0.16 * r, 0.24 * r, 0); ellipse(ctx, 0.6 * r, 0.33 * r, 0.16 * r, 0.24 * r, 0); ctx.fill();
+    ctx.beginPath();
+    for (const sy of [-1, 1]) {
+      ellipse(ctx, 0.62 * r, sy * 0.36 * r, 0.15 * r, 0.22 * r, 0);
+      ctx.moveTo(0.6 * r, sy * 0.24 * r); ctx.lineTo(-0.05 * r, sy * 0.4 * r + Math.sin(a.t * 5 + sy) * 0.05 * r); ctx.lineTo(0.6 * r, sy * 0.48 * r); ctx.closePath();
+    }
+    ellipse(ctx, 0.95 * r, 0, 0.12 * r, 0.2 * r, 0);
+    ctx.fill();
   };
 
+  // A lamprey: a round maw set with a ring of hooked fangs
   RIG.leech = (ctx, r, P, a, e) => {
     ctx.beginPath(); circle(ctx, 0, 0, r); paint(ctx, P);
-    ctx.fillStyle = P.detail; ctx.beginPath(); circle(ctx, 0.45 * r, 0, 0.42 * r); ctx.fill();
+    ctx.fillStyle = P.detail; ctx.beginPath(); circle(ctx, 0.42 * r, 0, 0.48 * r); ctx.fill();
     ctx.fillStyle = P.outline || P.fill; ctx.beginPath();
-    for (let i = 0; i < 6; i++) { const an = (i / 6) * TAU + a.spin * 0.5; circle(ctx, 0.45 * r + Math.cos(an) * 0.28 * r, Math.sin(an) * 0.28 * r, 0.07 * r); }
+    for (let i = 0; i < 7; i++) {
+      const an = (i / 7) * TAU + a.spin * 0.5, R = 0.5 * r;
+      ctx.moveTo(0.42 * r + Math.cos(an - 0.24) * R * 0.86, Math.sin(an - 0.24) * R * 0.86);
+      ctx.lineTo(0.42 * r + Math.cos(an) * R * 0.42, Math.sin(an) * R * 0.42);
+      ctx.lineTo(0.42 * r + Math.cos(an + 0.24) * R * 0.86, Math.sin(an + 0.24) * R * 0.86);
+    }
     ctx.fill();
   };
 
@@ -298,19 +361,25 @@
     ctx.beginPath(); ctx.arc(0, 0, 1.38 * r, -sh, sh); ctx.stroke();
   };
 
+  // A shepherd in a fleece: a ragged sheepskin mantle over its shoulders, a deep hood; it raises the crook to call
   RIG.caller = (ctx, r, P, a, e) => {
+    const p = e.state === 'windup' ? V.ease.outCubic(attackProgress(e)) : 0;
     ctx.beginPath();
-    ctx.moveTo(1.1 * r, 0);
-    ctx.quadraticCurveTo(0.3 * r, -1.2 * r, -1.0 * r, -0.85 * r);
-    ctx.lineTo(-0.7 * r, 0);
-    ctx.lineTo(-1.0 * r, 0.85 * r);
-    ctx.quadraticCurveTo(0.3 * r, 1.2 * r, 1.1 * r, 0);
+    const n = 10;
+    for (let i = 0; i <= n; i++) {
+      const an = (i / n) * TAU, pa = ((i - 0.5) / n) * TAU;
+      const x = Math.cos(an) * 0.95 * r - 0.15 * r, y = Math.sin(an) * 0.95 * r;
+      if (i === 0) ctx.moveTo(x, y); else ctx.quadraticCurveTo(Math.cos(pa) * 1.3 * r - 0.15 * r, Math.sin(pa) * 1.3 * r, x, y);
+    }
     paint(ctx, P);
-    ctx.fillStyle = P.detail; ctx.beginPath(); circle(ctx, 0.35 * r, 0, 0.28 * r); ctx.fill();
-    ctx.fillStyle = P.outline || P.fill; ctx.beginPath();
-    const n = 3, rr = 1.55 * r;
-    for (let i = 0; i < n; i++) { const an = a.spin * 1.5 + (i * TAU) / n; circle(ctx, Math.cos(an) * rr, Math.sin(an) * rr, 0.17 * r); }
-    ctx.fill();
+    ctx.fillStyle = P.detail; ctx.beginPath(); ellipse(ctx, 0.35 * r, 0, 0.32 * r, 0.36 * r, 0); ctx.fill();
+    const ang = 0.5 - 0.42 * p, L = (1.35 + 0.35 * p) * r, hx = 0.1 * r, hy = 0.72 * r;
+    const ex = hx + Math.cos(ang) * L, ey = hy + Math.sin(ang) * L;
+    ctx.strokeStyle = P.outline || P.fill; ctx.lineWidth = 0.13 * r; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(ex, ey);
+    const nx = Math.sin(ang), ny = -Math.cos(ang), R = 0.3 * r, cx = ex + nx * R, cy = ey + ny * R, a0 = Math.atan2(-ny, -nx);
+    ctx.arc(cx, cy, R, a0, a0 + Math.PI * 1.25);
+    ctx.stroke();
   };
 
   RIG.shade = (ctx, r, P, a, e) => {

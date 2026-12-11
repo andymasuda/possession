@@ -214,9 +214,9 @@ function bomberDetonates(playerBody, at, opts) {
   check('walking at half speed, the archer fires no faster per world second', shots <= 3, 'shots in 4 world-s=' + shots + ' avg timeScale=' + (slowT / steps).toFixed(2));
 }
 
-// ---------------------------------------------------------------- the Quillback's fan of quills
+// ---------------------------------------------------------------- the Hydra's fan of quills
 {
-  // a Quillback looses at a host standing off-centre of the fan: only the quill that would hit is parried
+  // a Hydra looses at a host standing off-centre of the fan: only the quill that would hit is parried
   const s = setup('brute');
   const q = enemy(s, 'quillback', 150, 0);
   G.beginAttack(s, q, Math.PI);
@@ -240,7 +240,7 @@ function bomberDetonates(playerBody, at, opts) {
   check('quills expire near their 360 px range', maxD > 250 && maxD < 420, 'farthest=' + maxD.toFixed(0));
 }
 {
-  // as a Quillback host with Volley: five quills
+  // as a Hydra host with Volley: five quills
   const s = setup('quillback');
   s.run.perks.push('volley'); PZ.Run.recomputeMods(s.run); s.mods = s.run.mods;
   let n = 0;
