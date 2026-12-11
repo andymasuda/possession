@@ -212,16 +212,16 @@
     // boss bar
     // (written only when something changes: DOM writes every frame cost style and layout work)
     const bb = $('bossbar');
-    const B = hud.bb || (hud.bb = { name: bb.querySelector('.boss-name'), fill: bb.querySelector('.boss-fill'), track: bb.querySelector('.boss-track'), cores: bb.querySelector('.boss-cores'), shown: null, label: null, w: null });
+    const BB = hud.bb || (hud.bb = { name: bb.querySelector('.boss-name'), fill: bb.querySelector('.boss-fill'), track: bb.querySelector('.boss-track'), cores: bb.querySelector('.boss-cores'), shown: null, label: null, w: null });
     if (s.boss) {
-      if (B.shown !== true) { bb.classList.remove('hidden'); B.track.style.display = ''; B.cores.innerHTML = ''; B.shown = true; }
+      if (BB.shown !== true) { bb.classList.remove('hidden'); BB.track.style.display = ''; BB.cores.innerHTML = ''; BB.shown = true; }
       const label = (s.bossName || '') + PZ.Bosses.label(s);
-      if (label !== B.label) { B.name.textContent = label; B.label = label; }
+      if (label !== BB.label) { BB.name.textContent = label; BB.label = label; }
       let hp = 0, mx = 0;
       for (const u of s.bossUnits) { hp += Math.max(0, u.alive ? u.hp : 0); mx += u.maxHp; }
       const w = (100 * hp / Math.max(1, mx)).toFixed(1) + '%';
-      if (w !== B.w) { B.fill.style.width = w; B.w = w; }
-    } else if (B.shown !== false) { bb.classList.add('hidden'); B.shown = false; }
+      if (w !== BB.w) { BB.fill.style.width = w; BB.w = w; }
+    } else if (BB.shown !== false) { bb.classList.add('hidden'); BB.shown = false; }
     // hint
     let hint;
     if (s.startPhase) hint = 'Touch a husk to possess it';
