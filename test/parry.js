@@ -373,7 +373,7 @@ function masqueScene(perk, opts) {
   const s = setup('brute'), v0 = s.player.speed;
   const s2 = setup('brute'); grant(s2, 'lightstep');
   const host = G.makePlayerHost(s2, 'brute', 640, 400, null, null);
-  check('Light Step: hosts move 10% faster', Math.abs(host.speed / v0 - 1.1) < 1e-6, (host.speed / v0).toFixed(3) + 'x');
+  check('Light Step: hosts move 15% faster', Math.abs(host.speed / v0 - 1.15) < 1e-6, (host.speed / v0).toFixed(3) + 'x');
 }
 {
   // Hunger: +1 HP on waking, never past the body's max (it used to raise the max)

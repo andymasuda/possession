@@ -51,7 +51,7 @@
     { id: 'quick', name: 'Quickening', tag: 'carnage', rarity: 'common', desc: 'Host attacks recover 30% faster.', apply: (m) => { m.cdMul *= 0.7; } },
     { id: 'vamp', name: 'Gorge', tag: 'carnage', rarity: 'rare', desc: 'Every 3rd kill heals your host 1.', apply: (m) => { m.gorge = true; } },
     { id: 'bloom', name: 'Corpse Bloom', tag: 'carnage', rarity: 'rare', desc: 'Enemies you kill burst, dealing 1 damage around them.', apply: (m) => { m.corpseBloom = true; } },
-    { id: 'lightstep', name: 'Light Step', tag: 'carnage', rarity: 'common', desc: 'Hosts move 10% faster.', apply: (m) => { m.hostSpeedMul *= 1.1; } },
+    { id: 'lightstep', name: 'Light Step', tag: 'carnage', rarity: 'common', desc: 'Hosts move 15% faster.', apply: (m) => { m.hostSpeedMul *= 1.15; } },
     { id: 'juggernaut', name: 'Juggernaut', tag: 'carnage', rarity: 'common', desc: 'Your hits knock 50% harder, and any enemy you slam into a wall takes +1.', apply: (m) => { m.juggernaut = true; } },
     { id: 'executioner', name: 'Executioner', tag: 'carnage', rarity: 'common', desc: 'Your hits deal +1 to enemies below half HP.', apply: (m) => { m.executioner = true; } },
     { id: 'counter', name: 'Counter', tag: 'carnage', parry: true, rarity: 'common', desc: 'The strike your host readies with a parry deals +2.', apply: (m) => { m.counter = true; } },
