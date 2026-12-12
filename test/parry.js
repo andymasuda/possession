@@ -376,15 +376,15 @@ function masqueScene(perk, opts) {
   check('Light Step: hosts move 15% faster', Math.abs(host.speed / v0 - 1.15) < 1e-6, (host.speed / v0).toFixed(3) + 'x');
 }
 {
-  // Hunger: +1 HP on waking, never past the body's max (it used to raise the max)
+  // Hunger: every husk wakes at full HP, however faded (no extra max HP)
   const take = (perk, t) => {
     const s = setup('spirit'); if (perk) grant(s, 'hunger');
     const h = { id: 999, body: 'brute', elite: null, x: 640, y: 400, facing: 0, r: 16, t, max: 4, born: 0 };
     s.husks.push(h); G.possess(s, h); return s.player;
   };
-  const half = take(true, 2), halfBase = take(false, 2), fresh = take(true, 4);
-  check('Hunger: a half-faded husk wakes 1 HP stronger', half.hp === halfBase.hp + 1 && half.maxHp === halfBase.maxHp, half.hp + '/' + half.maxHp + ' vs ' + halfBase.hp + '/' + halfBase.maxHp);
-  check('  a fresh one stays at its max (no extra max HP)', fresh.hp === fresh.maxHp && fresh.maxHp === PZ.BODIES.brute.hp, fresh.hp + '/' + fresh.maxHp);
+  const faded = take(true, 0.4), fadedBase = take(false, 0.4), fresh = take(true, 4);
+  check('Hunger: a nearly faded husk wakes at full HP', faded.hp === faded.maxHp && fadedBase.hp < fadedBase.maxHp, faded.hp + '/' + faded.maxHp + ' vs ' + fadedBase.hp + '/' + fadedBase.maxHp + ' without');
+  check('  and gains no extra max HP', faded.maxHp === fadedBase.maxHp && fresh.maxHp === PZ.BODIES.brute.hp, faded.maxHp + ' / ' + fresh.maxHp);
 }
 {
   const r = parryBrute('spirit', ['spite']);

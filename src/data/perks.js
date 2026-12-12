@@ -14,7 +14,7 @@
   const PERKS = [
     // ---- Hopper: change bodies constantly ----
     { id: 'swift', name: 'Swift Possession', tag: 'hopper', rarity: 'rare', desc: 'Possession is instant and grants 1 s of grace.', apply: (m) => { m.swiftPossess = true; } },
-    { id: 'hunger', name: 'Hunger', tag: 'hopper', rarity: 'common', desc: 'Each new host wakes with +1 HP (never above its max).', apply: (m) => { m.hunger += 1; } },
+    { id: 'hunger', name: 'Hunger', tag: 'hopper', rarity: 'common', desc: 'Every husk you possess wakes at full HP, however faded.', apply: (m) => { m.hunger = true; } },
     { id: 'lingering', name: 'Lingering', tag: 'hopper', rarity: 'common', desc: 'Husks last 2 s longer.', apply: (m) => { m.huskTimeAdd += 2; } },
     { id: 'fresh', name: 'Fresh Start', tag: 'hopper', rarity: 'common', desc: 'Rot pauses for 6 s after each possession.', apply: (m) => { m.freshStart = true; } },
     { id: 'entrance', name: 'Grand Entrance', tag: 'hopper', rarity: 'common', desc: 'Possessing a husk sends out a shockwave: 1 damage, heavy knockback.', apply: (m) => { m.entrance = true; } },
@@ -109,7 +109,7 @@
   function freshMods() {
     return {
       huskTimeAdd: 0, spiritSpeedMul: 1, rotMul: 1, ejectInvuln: 0, dreadDelayAdd: 0,
-      rangeMul: 1, cdMul: 1, doorsAdd: 0, hostSpeedMul: 1, maxHpAdd: 0, extraElites: 0, hunger: 0,
+      rangeMul: 1, cdMul: 1, doorsAdd: 0, hostSpeedMul: 1, maxHpAdd: 0, extraElites: 0, hunger: false,
       swapCdMul: 1, swapCdFlat: 0,
       noSwap: false, ownHuskAdd: 0, foreignHuskSub: 0, // natures
       masque: false, standFast: false, misdirect: false, spite: false, counter: false, payload: false, // Masquerade, parry perks, blast form

@@ -538,7 +538,7 @@
     const e = makePlayerHost(s, husk.body, husk.x, husk.y, husk.elite, null);
     // a fading husk yields a weaker body
     e.hp = Math.max(1, Math.ceil(e.maxHp * huskVitality(husk)));
-    if (m.hunger) e.hp = Math.min(e.maxHp, e.hp + m.hunger); // Hunger: a fading husk wakes a little stronger
+    if (m.hunger) e.hp = e.maxHp; // Hunger: however faded the husk, it wakes whole
     e.facing = husk.facing;
     e.px = husk.x; e.py = husk.y;
     if (m.swiftPossess) {
