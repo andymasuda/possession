@@ -16,14 +16,187 @@
     ash: { name: 'Ash on Slate', fg: '#ece7de', bg: '#46423f' }, // deed: Last Gasp
     moss: { name: 'Moss on Loam', fg: '#c6d98a', bg: '#141a0f' }, // deed: Ascension
   };
+  // draw a square sprite at (x, y), D world units a side, cropped to the rect (0, 0)-(W, H): the part of a clip()
+  // a frame can have for free (the crop is in world space, so the camera's roll does not matter)
+  function blitIn(ctx, img, x, y, D, W, H) {
+    const x0 = Math.max(x, 0), y0 = Math.max(y, 0), x1 = Math.min(x + D, W), y1 = Math.min(y + D, H);
+    if (x1 <= x0 || y1 <= y0) return;
+    const k = img.width / D;
+    ctx.drawImage(img, (x0 - x) * k, (y0 - y) * k, (x1 - x0) * k, (y1 - y0) * k, x0, y0, x1 - x0, y1 - y0);
+  }
+  // Firefox draws every dashed stroke on the CPU and uploads it: a frame of telegraphs, halos and marked husks
+  // spends milliseconds there. So in Firefox the scene context lays dashes itself: it keeps a polyline copy of the
+  // path as it is built (arcs, curves and rects flattened finely enough not to show), and a dashed stroke() strokes
+  // the dashes of that copy as one plain path, then puts the real path back for any fill() that follows. What it
+  // cannot copy (arcTo, a Path2D, a transform changed part way through a path) is left to the browser's own dashes.
+  function emulateDashes(c) {
+    const N = {};
+    for (const k of ['beginPath', 'moveTo', 'lineTo', 'closePath', 'arc', 'ellipse', 'rect', 'roundRect', 'quadraticCurveTo', 'bezierCurveTo', 'arcTo', 'stroke', 'setLineDash',
+      'restore', 'setTransform', 'resetTransform', 'transform', 'translate', 'rotate', 'scale']) N[k] = c[k];
+    // the path as flat numbers: an op code, then its arguments (cheap to keep; flattened only for a dashed stroke)
+    const cmds = [];
+    let ok = true, tv = 0, tv0 = 0;
+    c.beginPath = function () { cmds.length = 0; ok = true; tv0 = tv; return N.beginPath.call(this); };
+    c.moveTo = function (x, y) { cmds.push(0, x, y); return N.moveTo.call(this, x, y); };
+    c.lineTo = function (x, y) { cmds.push(1, x, y); return N.lineTo.call(this, x, y); };
+    c.closePath = function () { cmds.push(2); return N.closePath.call(this); };
+    c.arc = function (x, y, r, a0, a1, ccw) { cmds.push(3, x, y, r, a0, a1, ccw ? 1 : 0); return N.arc.call(this, x, y, r, a0, a1, !!ccw); };
+    c.ellipse = function (x, y, rx, ry, rot, a0, a1, ccw) { cmds.push(4, x, y, rx, ry, rot, a0, a1, ccw ? 1 : 0); return N.ellipse.call(this, x, y, rx, ry, rot, a0, a1, !!ccw); };
+    c.rect = function (x, y, w, h) { cmds.push(5, x, y, w, h); return N.rect.call(this, x, y, w, h); };
+    c.roundRect = function (x, y, w, h, r) {
+      const rr = typeof r === 'number' ? r : Array.isArray(r) && r.length === 1 && typeof r[0] === 'number' ? r[0] : -1;
+      if (rr < 0 || !(w > 0) || !(h > 0)) ok = false; else cmds.push(6, x, y, w, h, rr);
+      return N.roundRect.call(this, x, y, w, h, r);
+    };
+    c.quadraticCurveTo = function (qx, qy, x, y) { cmds.push(7, qx, qy, x, y); return N.quadraticCurveTo.call(this, qx, qy, x, y); };
+    c.bezierCurveTo = function (ax, ay, bx, by, x, y) { cmds.push(8, ax, ay, bx, by, x, y); return N.bezierCurveTo.call(this, ax, ay, bx, by, x, y); };
+    c.arcTo = function (...a) { ok = false; return N.arcTo.apply(this, a); };
+    // the copy is in the coordinates the path was built in: a transform changed part way makes it no copy
+    for (const k of ['restore', 'setTransform', 'resetTransform', 'transform', 'translate', 'rotate', 'scale']) { const f = N[k]; c[k] = function (...a) { tv++; return f.apply(this, a); }; }
+    const ARGS = [2, 2, 0, 6, 8, 4, 5, 4, 6];
+    c.stroke = function (path) {
+      if (path !== undefined) return N.stroke.call(this, path);
+      const D0 = this.getLineDash();
+      if (!D0.length || !ok || tv !== tv0) return N.stroke.call(this);
+      const D = D0.length % 2 ? D0.concat(D0) : D0;
+      let per = 0; for (const d of D) per += d;
+      if (!(per > 0)) return N.stroke.call(this);
+      const off = ((this.lineDashOffset % per) + per) % per;
+      const subs = flattenPath(cmds);
+      N.beginPath.call(this);
+      for (const sp of subs) if (sp.length >= 4) dashLine(this, N, sp, sp.closed, D, off);
+      N.setLineDash.call(this, []);
+      N.stroke.call(this);
+      N.setLineDash.call(this, D0);
+      // the path as it was, for whatever is done with it next
+      N.beginPath.call(this);
+      for (let i = 0; i < cmds.length; ) {
+        const op = cmds[i], a = cmds;
+        switch (op) {
+          case 0: N.moveTo.call(this, a[i + 1], a[i + 2]); break;
+          case 1: N.lineTo.call(this, a[i + 1], a[i + 2]); break;
+          case 2: N.closePath.call(this); break;
+          case 3: N.arc.call(this, a[i + 1], a[i + 2], a[i + 3], a[i + 4], a[i + 5], !!a[i + 6]); break;
+          case 4: N.ellipse.call(this, a[i + 1], a[i + 2], a[i + 3], a[i + 4], a[i + 5], a[i + 6], a[i + 7], !!a[i + 8]); break;
+          case 5: N.rect.call(this, a[i + 1], a[i + 2], a[i + 3], a[i + 4]); break;
+          case 6: N.roundRect.call(this, a[i + 1], a[i + 2], a[i + 3], a[i + 4], a[i + 5]); break;
+          case 7: N.quadraticCurveTo.call(this, a[i + 1], a[i + 2], a[i + 3], a[i + 4]); break;
+          case 8: N.bezierCurveTo.call(this, a[i + 1], a[i + 2], a[i + 3], a[i + 4], a[i + 5], a[i + 6]); break;
+        }
+        i += 1 + ARGS[op];
+      }
+    };
+  }
+  // the recorded path as subpaths of flat points (each with .closed), arcs and curves flattened finely enough
+  // that a stroke along them cannot be told from the curve (the chord sags under a tenth of a unit)
+  function flattenPath(a) {
+    const subs = [];
+    let cur = null;
+    const start = (x, y) => { cur = [x, y]; cur.closed = false; subs.push(cur); };
+    const to = (x, y) => { if (!cur) start(x, y); else cur.push(x, y); };
+    const close = () => { if (cur) { cur.closed = true; const x = cur[0], y = cur[1]; start(x, y); } };
+    const curve = (cx, cy, rx, ry, rot, a0, a1, ccw) => {
+      let sw;
+      if (!ccw) sw = a1 - a0 >= TAU ? TAU : ((a1 - a0) % TAU + TAU) % TAU;
+      else sw = a0 - a1 >= TAU ? -TAU : -(((a0 - a1) % TAU + TAU) % TAU);
+      const st = Math.min(0.3, Math.sqrt(0.8 / Math.max(rx, ry, 0.01)));
+      const n = Math.max(1, Math.ceil(Math.abs(sw) / st)), cr = Math.cos(rot), sr = Math.sin(rot);
+      for (let i = 0; i <= n; i++) {
+        const t = a0 + (sw * i) / n, ex = Math.cos(t) * rx, ey = Math.sin(t) * ry;
+        to(cx + ex * cr - ey * sr, cy + ex * sr + ey * cr);
+      }
+    };
+    for (let i = 0; i < a.length; ) {
+      switch (a[i]) {
+        case 0: start(a[i + 1], a[i + 2]); i += 3; break;
+        case 1: to(a[i + 1], a[i + 2]); i += 3; break;
+        case 2: close(); i += 1; break;
+        case 3: curve(a[i + 1], a[i + 2], a[i + 3], a[i + 3], 0, a[i + 4], a[i + 5], a[i + 6]); i += 7; break;
+        case 4: curve(a[i + 1], a[i + 2], a[i + 3], a[i + 4], a[i + 5], a[i + 6], a[i + 7], a[i + 8]); i += 9; break;
+        case 5: { const x = a[i + 1], y = a[i + 2], w = a[i + 3], h = a[i + 4]; start(x, y); cur.push(x + w, y, x + w, y + h, x, y + h); close(); i += 5; break; }
+        case 6: { const P = loopRoundRect(a[i + 1], a[i + 2], a[i + 3], a[i + 4], a[i + 5]), m = P.length; start(P[m - 2], P[m - 1]); for (let k = 0; k < m - 2; k += 2) cur.push(P[k], P[k + 1]); cur.closed = true; /* from (x + r, y), as the browser lays it */ start(a[i + 1], a[i + 2]); i += 6; break; }
+        case 7: {
+          const qx = a[i + 1], qy = a[i + 2], x = a[i + 3], y = a[i + 4];
+          if (!cur) start(qx, qy);
+          const x0 = cur[cur.length - 2], y0 = cur[cur.length - 1];
+          for (let k = 1; k <= 12; k++) { const t = k / 12, u = 1 - t; to(u * u * x0 + 2 * u * t * qx + t * t * x, u * u * y0 + 2 * u * t * qy + t * t * y); }
+          i += 5; break;
+        }
+        case 8: {
+          const ax = a[i + 1], ay = a[i + 2], bx = a[i + 3], by = a[i + 4], x = a[i + 5], y = a[i + 6];
+          if (!cur) start(ax, ay);
+          const x0 = cur[cur.length - 2], y0 = cur[cur.length - 1];
+          for (let k = 1; k <= 16; k++) { const t = k / 16, u = 1 - t; to(u * u * u * x0 + 3 * u * u * t * ax + 3 * u * t * t * bx + t * t * t * x, u * u * u * y0 + 3 * u * u * t * ay + 3 * u * t * t * by + t * t * t * y); }
+          i += 7; break;
+        }
+        default: return subs;
+      }
+    }
+    return subs;
+  }
+  // one subpath's dashes (flat points; dash array D of even length, starting `off` into it), drawn with the
+  // context's own moveTo/lineTo (N): a dash that runs on past a vertex goes on as one line, joined like the browser's
+  function dashLine(c, N, P, closed, D, off) {
+    const n = P.length, segs = closed ? n / 2 : n / 2 - 1;
+    let idx = 0, o = off;
+    for (let g = 0; g < 2 * D.length && o >= D[idx]; g++) { o -= D[idx]; idx = (idx + 1) % D.length; }
+    let rem = Math.max(0, D[idx] - o), pen = false;
+    for (let k = 0; k < segs; k++) {
+      const x0 = P[2 * k], y0 = P[2 * k + 1], x1 = P[(2 * k + 2) % n], y1 = P[(2 * k + 3) % n];
+      const L = Math.hypot(x1 - x0, y1 - y0);
+      if (!(L > 0)) continue;
+      const ux = (x1 - x0) / L, uy = (y1 - y0) / L;
+      let d = 0;
+      // each step ends a dash or a gap exactly on its boundary, or ends the segment: nothing for a float to stall on
+      while (d < L) {
+        const fin = L - d >= rem, e = fin ? d + rem : L;
+        if (idx % 2 === 0 && e - d > 1e-6) {
+          if (!pen) { N.moveTo.call(c, x0 + ux * d, y0 + uy * d); pen = true; }
+          N.lineTo.call(c, x0 + ux * e, y0 + uy * e);
+        }
+        if (fin) { idx = (idx + 1) % D.length; rem = D[idx]; pen = false; } else rem -= L - d;
+        d = e;
+      }
+    }
+  }
+  // a closed outline (flat [x0, y0, x1, y1, ...]) as dash segments, laid from its first point the way setLineDash
+  // would lay them: dashed strokes are drawn on the CPU in Firefox, plain segments are not. `p` takes moveTo/lineTo:
+  // a context or a Path2D.
+  function dashLoop(p, P, on, off) {
+    const n = P.length;
+    let ph = 0; // distance into the current on+off period
+    for (let k = 0; k < n; k += 2) {
+      const x0 = P[k], y0 = P[k + 1], x1 = P[(k + 2) % n], y1 = P[(k + 3) % n];
+      const L = Math.hypot(x1 - x0, y1 - y0);
+      if (!(L > 0)) continue;
+      const ux = (x1 - x0) / L, uy = (y1 - y0) / L;
+      let d = 0;
+      // each step ends a dash or a gap exactly on its boundary (no drift for a float to stall on), or ends the side
+      while (d < L) {
+        const inOn = ph < on, rem = (inOn ? on : on + off) - ph, e = Math.min(L, d + rem);
+        if (inOn) { if (!(d === 0 && ph > 0)) p.moveTo(x0 + ux * d, y0 + uy * d); p.lineTo(x0 + ux * e, y0 + uy * e); } // a dash may turn the corner
+        if (d + rem <= L) ph = inOn ? on : 0; else ph += e - d;
+        d = e;
+      }
+    }
+  }
+  function dashRect(p, x, y, w, h, on, off) { dashLoop(p, [x, y, x + w, y, x + w, y + h, x, y + h], on, off); }
+  // the outline of a circle, or of a rounded rect, as a closed polyline
+  function loopCircle(x, y, r) { const P = [], n = 48; for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + (i / n) * TAU; P.push(x + Math.cos(a) * r, y + Math.sin(a) * r); } return P; }
+  function loopRoundRect(x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    const P = [], C = [[x + w - r, y + r, -Math.PI / 2], [x + w - r, y + h - r, 0], [x + r, y + h - r, Math.PI / 2], [x + r, y + r, Math.PI]];
+    for (const [cx, cy, a0] of C) for (let i = 0; i <= 6; i++) { const a = a0 + (i / 6) * (Math.PI / 2); P.push(cx + Math.cos(a) * r, cy + Math.sin(a) * r); }
+    return P;
+  }
   function hexToRgb(h) { const n = parseInt(h.slice(1), 16); return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; }
 
   class Renderer {
     constructor(glCanvas, settings) {
       this.glCanvas = glCanvas;
       this.settings = settings;
-      this.scene = document.createElement('canvas');
-      this.ctx = this.scene.getContext('2d', { alpha: false, willReadFrequently: false });
+      this.gecko = typeof navigator !== 'undefined' && /Firefox\//.test(navigator.userAgent);
+      this.newScene();
       this.post = new PZ.Post(glCanvas);
       if (!this.post.ok) {
         // fallback: plain 2D canvas, tinted
@@ -94,14 +267,58 @@
       return this[key];
     }
 
-    // The 2D scene is drawn at `dpr` scene px per CSS px; the post pass maps it onto the display canvas at
-    // the device's own resolution, so the dither stays crisp however coarse the scene is. The scene is 1-bit
-    // dithered in the end, so drawing it finer than the display (or than CSS px, on high-DPI screens) is
-    // mostly invisible work: the resolution setting trades it away. this.dpr = scene px per CSS px.
+    // ---- Firefox keeps the scene canvas on the GPU only while its own profile allows. Each frame it counts the
+    // draws: a frame fails when any draw falls back to the CPU, or when more than 66% of them are cache misses (a
+    // shape it has not drawn before, which in a game of moving bodies is most of them). Once 30% of frames fail it
+    // moves the canvas to the CPU for good, and every frame must then be read back for the WebGL pass: ~25 FPS at
+    // 1440p in place of the display's own rate. So, in Firefox:
+    //  - each frame is padded with one 1-px solid fill per two shapes drawn. A solid fill is an "uncached draw",
+    //    never a miss, so the ratio stays under the line however busy the frame (in an unseen corner, over black);
+    //  - if the canvas is moved to the CPU anyway (the JS side of a frame's drawing jumps from under a millisecond to
+    //    many), it is replaced by a fresh canvas, which starts on the GPU again. A few times a session at most.
+    // (No draw may stroke a zero-length arc, a zero-size ellipse, or a zero-length round-capped line either: those
+    // fall back to the CPU, and fail the frame.)
+    newScene() {
+      const old = this.scene;
+      this.scene = document.createElement('canvas');
+      if (old) { this.scene.width = old.width; this.scene.height = old.height; }
+      this.ctx = this.scene.getContext('2d', { alpha: false, willReadFrequently: false });
+      this.shapes = 0;
+      if (!this.gecko) return;
+      const c = this.ctx, self = this, fill = c.fill, stroke = c.stroke, fillText = c.fillText, strokeText = c.strokeText;
+      c.fill = function (a, b) { self.shapes++; return a === undefined ? fill.call(this) : fill.call(this, a, b); };
+      c.stroke = function (a) { self.shapes++; return a === undefined ? stroke.call(this) : stroke.call(this, a); };
+      c.fillText = function (t, x, y, w) { self.shapes++; return w === undefined ? fillText.call(this, t, x, y) : fillText.call(this, t, x, y, w); };
+      c.strokeText = function (t, x, y, w) { self.shapes++; return w === undefined ? strokeText.call(this, t, x, y) : strokeText.call(this, t, x, y, w); };
+      emulateDashes(c);
+    }
+    // the padding, last in a frame's drawing
+    padForProfile() {
+      if (!this.gecko) return;
+      const n = Math.ceil(this.shapes * 0.6) + 16, c = this.ctx;
+      c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.fillStyle = '#000';
+      for (let i = 0; i < n; i++) c.fillRect(0, 0, 1, 1);
+      this.shapes = 0;
+    }
+    // the watchdog: tJs = ms of JS spent drawing this frame
+    watchScene(tJs) {
+      if (!this.gecko || this.scene.width * this.scene.height < 1e6) return;
+      const w = this.wd || (this.wd = { slow: 0, fast: 0, swaps: 0, at: -1e9 });
+      if (tJs < 2) { w.fast = Math.min(w.fast + 1, 600); w.slow = 0; return; }
+      if (tJs > 6) w.slow++; else w.slow = 0;
+      // on the GPU it ran fast for a while; now 20 frames running are slow: it was moved to the CPU
+      if (w.slow >= 20 && w.fast >= 60 && w.swaps < 4 && this.time - w.at > 5) { w.swaps++; w.at = this.time; w.slow = w.fast = 0; this.newScene(); }
+    }
+
+    // The 2D scene is drawn at `dpr` scene px per CSS px; the post pass maps it onto the display canvas at the
+    // device's own resolution, so the dither stays crisp however coarse the scene is. Every frame the scene is
+    // uploaded into WebGL, and in some browsers (Firefox) that upload costs in proportion to its pixels: the Detail
+    // setting trades them away. sharp: the device's resolution. fast: 0.6 px per CSS px. auto: 1 px per CSS px,
+    // stepped coarser by the frame-rate governor (main.js) while frames run slow. this.dpr = scene px per CSS px.
     resize() {
       const dev = Math.min(2, window.devicePixelRatio || 1);
-      const res = this.settings.res || 'balanced';
-      const dpr = res === 'sharp' ? dev : res === 'fast' ? Math.min(dev, 0.75) : Math.min(dev, 1);
+      const res = this.settings.res;
+      const dpr = res === 'sharp' ? dev : res === 'fast' ? Math.min(dev, 0.6) : Math.min(dev, 1) * (this.autoScale || 1);
       this.dpr = dpr; this.devDpr = dev;
       const w = Math.floor(window.innerWidth * dpr), h = Math.floor(window.innerHeight * dpr);
       this.scene.width = w; this.scene.height = h;
@@ -111,6 +328,7 @@
       this.glCanvas.style.height = window.innerHeight + 'px';
       this.camera.resize(w, h, 1280, 800, dpr);
       this.arenaKey = null;
+      this.dirty = true; // a held menu frame must be drawn again at the new size
     }
 
     reset() {
@@ -118,6 +336,7 @@
       this.pendingPop.clear();
       this.lastHitDir.clear();
       this.fx.clear();
+      this.kingText = null; this.spikes = null; // no decree outlives its floor
     }
 
     // ------------------------------------------------------------------ caches
@@ -655,6 +874,12 @@
             fx.ring(ev.x, ev.y, 60, 0, 0.5, 3, 1);
             fx.burst(ev.x, ev.y, 20, 200, 0.6, 3, 0.5);
             break;
+          case 'knell': // Death Knell: a ring of sound out to its reach
+            A.knell();
+            fx.ring(ev.x, ev.y, 20, ev.r, 0.45, 3, 1);
+            fx.wave(ev.x, ev.y, ev.r * 2, 6, 0.5);
+            cam.addTrauma(0.15);
+            break;
           case 'portal':
             A.portal();
             fx.ring(ev.x, ev.y, 10, 200, 0.8, 4, 1);
@@ -700,6 +925,8 @@
             A.decree();
             this.kingText = { text: spaced(ev.title), t: 1.6 };
             cam.addTrauma(0.12);
+            // the first time his decrees reach the halls above, say what they are
+            if (ev.hall && !this.hallIntro && this.onBanner) { this.hallIntro = true; this.onBanner('THE KING DECREES', 'his word reaches these halls: step off the marked stones'); }
             break;
           case 'spikes':
             A.spikes();
@@ -895,7 +1122,12 @@
     }
 
     // ------------------------------------------------------------------ main render
+    // the perf overlay's breakdown: milliseconds of JS spent in each stage of the frame (this.prof set by main)
+    mark(k) { if (!this.prof) return; const t = performance.now(); this.prof[k] = (this.prof[k] || 0) + t - this.profT; this.profT = t; }
+
     render(s, alpha, dtReal, mode) {
+      if (this.prof) this.profT = performance.now();
+      const tJs0 = performance.now();
       this.time += dtReal;
       const ctx = this.ctx;
       const cam = this.camera;
@@ -929,12 +1161,13 @@
       // vignette follows time scale
       const vt = s && mode === 'play' ? V.clamp(1 - ts, 0, 1) : 0;
       this.vignette += (vt - this.vignette) * (1 - Math.exp(-dtReal * 6));
+      this.mark('setup');
 
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, W, H);
-      if (!s) { this.present(); return; }
+      if (!s) { this.padForProfile(); this.present(); return; }
 
       if (s.boss) cam.rot = 0; // boss floors shake hard: a rotated view turns every clip and blit into slow paths
       cam.apply(ctx);
@@ -946,18 +1179,19 @@
       const p = s.player;
       const plx = V.lerp(p.px, p.x, alpha), ply = V.lerp(p.py, p.y, alpha);
 
-      // ---- lights (clipped to the arena)
-      ctx.save();
-      ctx.beginPath(); ctx.rect(0, 0, s.arena.W, s.arena.H); ctx.clip();
+      // ---- lights, cropped to the arena. No clip() here or anywhere in a frame: in Firefox a clip (rotated by the
+      // camera's roll, or any curved one) is a mask, and a frame that changes masks costs a whole frame on its own.
+      // Outside the arena there is only black, so what needs keeping in is the light; shadows spill unseen.
+      const AW = s.arena.W, AH = s.arena.H;
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 0.2 + (this.tollFlash || 0) * 0.1;
       const LR = p.body === 'spirit' ? 280 : 340;
-      ctx.drawImage(this.lightSprite, plx - LR, ply - LR, LR * 2, LR * 2);
+      blitIn(ctx, this.lightSprite, plx - LR, ply - LR, LR * 2, AW, AH);
       if (s.portalOpen) {
         ctx.globalAlpha = 0.28 + 0.05 * Math.sin(this.time * 4);
-        ctx.drawImage(this.lightSprite, s.arena.portal.x - 220, s.arena.portal.y - 220, 440, 440);
+        blitIn(ctx, this.lightSprite, s.arena.portal.x - 220, s.arena.portal.y - 220, 440, AW, AH);
       }
-      for (const b of s.arena.bells) if (b.charge > 0) { ctx.globalAlpha = b.charge * 0.25; ctx.drawImage(this.lightSprite, b.x - 200, b.y - 200, 400, 400); }
+      for (const b of s.arena.bells) if (b.charge > 0) { ctx.globalAlpha = b.charge * 0.25; blitIn(ctx, this.lightSprite, b.x - 200, b.y - 200, 400, AW, AH); }
       // bolts carry a little light: the nearest few (a volley of thirty lit bolts is thirty blended sprites)
       ctx.globalAlpha = 0.16;
       const LN = this.lightNear || (this.lightNear = { d: new Float32Array(8), i: new Int32Array(8) });
@@ -971,14 +1205,14 @@
         while (j > 0 && LN.d[j - 1] > d) { LN.d[j] = LN.d[j - 1]; LN.i[j] = LN.i[j - 1]; j--; }
         LN.d[j] = d; LN.i[j] = i;
       }
-      for (let k2 = 0; k2 < ln; k2++) { const pr = s.projs[LN.i[k2]]; const x = V.lerp(pr.px, pr.x, alpha), y = V.lerp(pr.py, pr.y, alpha); ctx.drawImage(this.lightSmall, x - 60, y - 60, 120, 120); }
+      for (let k2 = 0; k2 < ln; k2++) { const pr = s.projs[LN.i[k2]]; const x = V.lerp(pr.px, pr.x, alpha), y = V.lerp(pr.py, pr.y, alpha); blitIn(ctx, this.lightSmall, x - 60, y - 60, 120, AW, AH); }
       ctx.globalAlpha = 1;
       // ---- floor (decals are already in it)
       ctx.drawImage(this.cacheFloor, 0, 0, this.cacheFloor.width / this.cacheScale, this.cacheFloor.height / this.cacheScale);
       ctx.globalCompositeOperation = 'source-over';
       // ---- shadows
       this.drawShadows(ctx, s, plx, ply);
-      ctx.restore();
+      this.mark('floor');
       // ---- arena border (double rule)
       ctx.strokeStyle = G(1); ctx.lineWidth = 2 * U;
       ctx.strokeRect(-U, -U, s.arena.W + 2 * U, s.arena.H + 2 * U);
@@ -996,17 +1230,23 @@
       this.drawDust(ctx, dtW, U);
       // ---- husks
       this.drawHusks(ctx, s, U);
+      this.mark('world');
       // ---- telegraphs
       this.drawTelegraphs(ctx, s, alpha, U);
       if (s.king && s.boss) this.drawKing(ctx, s, alpha, U);
+      else if (s.hall) { ctx.save(); this.drawDecrees(ctx, s.hall.decrees, U); ctx.restore(); }
       this.drawAimPreview(ctx, s, plx, ply, U);
+      this.mark('tele');
       // ---- entities
       this.drawEntities(ctx, s, alpha, dtW, dtP, U);
+      this.mark('ents');
       // ---- projectiles
       this.drawProjectiles(ctx, s, alpha, U);
+      this.mark('bolts');
       // ---- fx
       this.updateMotes(dtReal);
       this.fx.drawOver(ctx, U);
+      this.mark('fx');
       // ---- the light closes in while the Still is moving (drawn by the post pass: no full-screen fill here)
       const stillMoving = s && s.boss && s.act === 2 && s.bossUnits && s.bossUnits[1] && s.bossUnits[1].alive && !s.bossUnits[1].frozen && !(s.bossUnits[1].wakeIn > 0);
       if (stillMoving) {
@@ -1036,12 +1276,16 @@
       // ---- overlays
       this.drawOverlays(ctx, s, alpha, U);
       if (s.king && s.boss) this.drawKingTop(ctx, s, alpha, U);
+      else if (s.hall) this.drawNamed(ctx, s.player, alpha, U);
+      this.mark('over');
 
       if (this.tollFlash) this.tollFlash = Math.max(0, this.tollFlash - dtReal * 1.5);
       if (this.flashText) {
         this.flashText.t -= dtReal;
         if (this.flashText.t <= 0) this.flashText = null;
       }
+      this.padForProfile();
+      this.watchScene(performance.now() - tJs0);
       this.present();
     }
 
@@ -1080,7 +1324,7 @@
         wav[nw * 4 + 2] = w.r * cam.k() * f; wav[nw * 4 + 3] = w.amp * t * this.devDpr;
         nw++;
       }
-      const cell = Math.max(1, Math.round((this.settings.dither || 1) * Math.max(1, this.devDpr * 0.75)));
+      const cell = Math.max(1, Math.round(Math.max(1, this.devDpr * 0.75))); // the fine grain, always
       const period = 8 * cell;
       const ox = -cam.toScreenX(0) * f, oy = -cam.toScreenY(0) * f;
       if (!this._fg || this._pal !== this.settings.palette) { this._fg = hexToRgb(fgbg.fg); this._bg = hexToRgb(fgbg.bg); this._pal = this.settings.palette; }
@@ -1146,19 +1390,17 @@
           if (circ) ctx.arc(pit.x, pit.y, Math.max(1, pit.r - inset), 0, TAU);
           else ctx.roundRect(pit.x + inset, pit.y + inset, Math.max(1, pit.w - inset * 2), Math.max(1, pit.h - inset * 2), Math.max(2, 14 - inset * 0.3));
         };
-        ctx.save();
         shape(0);
         ctx.fillStyle = '#000'; ctx.fill();
-        ctx.clip();
-        // the well: concentric rims receding inward
+        // the well: concentric rims receding inward (inset by half a line at least: inside the pit, with no clip)
         const depth = circ ? pit.r : Math.min(pit.w, pit.h) / 2;
         for (let i = 0; i < 5; i++) {
           const ph = (i / 5 + t * 0.12) % 1;
-          shape(ph * depth * 0.9);
+          shape(0.7 * U + Math.round(ph * depth * 1.8) / 2); // half-unit steps: the same few rims recur (Firefox caches each shape it has drawn)
           ctx.strokeStyle = G(0.62 * (1 - ph)); ctx.lineWidth = 1.4 * U;
           ctx.stroke();
         }
-        // falling motes
+        // falling motes (those that would fall outside the pit's edge are not drawn)
         ctx.fillStyle = G(0.5);
         const R = circ ? pit.r : Math.max(pit.w, pit.h) * 0.6;
         for (let i = 0; i < 18; i++) {
@@ -1166,14 +1408,19 @@
           const rr = R * (1 - ph);
           const a = i * 2.39996 + ph * 4;
           const sz = (0.6 + 1.8 * (1 - ph)) * U * 1.5;
-          ctx.fillRect(cx + Math.cos(a) * rr - sz / 2, cy + Math.sin(a) * rr - sz / 2, sz, sz);
+          const mx = cx + Math.cos(a) * rr - sz / 2, my = cy + Math.sin(a) * rr - sz / 2;
+          if (circ ? rr + sz * 0.71 > pit.r : mx < pit.x || my < pit.y || mx + sz > pit.x + pit.w || my + sz > pit.y + pit.h) continue;
+          ctx.fillRect(mx, my, sz, sz);
         }
-        ctx.restore();
-        // lip: dashed bright edge so pits never read as pillars
-        shape(0);
-        ctx.setLineDash([7 * U, 4 * U]);
-        ctx.strokeStyle = G(1); ctx.lineWidth = 2.2 * U; ctx.stroke();
-        ctx.setLineDash([]);
+        // lip: dashed bright edge so pits never read as pillars (its dashes made once, while the zoom holds)
+        const lips = this.lips || (this.lips = new WeakMap());
+        let lip = lips.get(pit);
+        if (!lip || Math.abs(lip.U - U) > U * 0.02) {
+          const path = new Path2D();
+          dashLoop(path, circ ? loopCircle(pit.x, pit.y, pit.r) : loopRoundRect(pit.x, pit.y, pit.w, pit.h, 14), 7 * U, 4 * U);
+          lips.set(pit, (lip = { U, path }));
+        }
+        ctx.strokeStyle = G(1); ctx.lineWidth = 2.2 * U; ctx.stroke(lip.path);
       }
     }
 
@@ -1289,7 +1536,7 @@
         ctx.lineWidth = 2 * U;
         ctx.strokeStyle = G(0.95);
         if (!h.marked && !h.infinite) {
-          ctx.beginPath(); ctx.arc(h.x, h.y, h.r + 12, -Math.PI / 2, -Math.PI / 2 + TAU * vit); ctx.stroke();
+          if (vit > 0.002) { ctx.beginPath(); ctx.arc(h.x, h.y, h.r + 12, -Math.PI / 2, -Math.PI / 2 + TAU * vit); ctx.stroke(); } // (no zero-length arc: see the rot ring)
           // hp preview pips
           const mx = PZ.BODIES[h.body].hp;
           const hp = Math.max(1, Math.ceil(mx * vit));
@@ -1434,38 +1681,47 @@
     }
 
     // ------------------------------------------------------------------ the Bone King's hall
-    // Under the bodies: his decrees on the flagstones (all marked tiles of a decree in one path), the cracks
-    // his cleave leaves, the KNEEL wave, spikes as they erupt, and the crown once it falls.
-    drawKing(ctx, s, alpha, U) {
-      const K = s.king, B = PZ.Bosses.KING, T = B.tile, cols = B.cols, t = this.time;
-      ctx.save();
-      for (const d of K.decrees) {
+    // Decrees on the flagstones (all marked tiles of a decree in one path), the King's or act III's halls',
+    // and the spikes as they erupt.
+    drawDecrees(ctx, decrees, U) {
+      const B = PZ.Bosses.KING, T = B.tile, cols = B.cols, t = this.time;
+      for (const d of decrees) {
         const p = V.clamp(d.t / d.fuse, 0, 1), late = p > 0.75, ep = V.ease.outCubic(p);
         const ins = 8 + (1 - ep) * (T / 2 - 8);
-        ctx.beginPath();
-        for (let i = 0; i < d.tiles.length; i++) if (d.tiles[i]) { const x = (i % cols) * T, y = ((i / cols) | 0) * T; ctx.rect(x + ins, y + ins, T - ins * 2, T - ins * 2); }
-        ctx.fillStyle = this.hatchPattern(late); ctx.fill();
-        ctx.beginPath();
-        for (let i = 0; i < d.tiles.length; i++) if (d.tiles[i]) { const x = (i % cols) * T, y = ((i / cols) | 0) * T; ctx.rect(x + 5, y + 5, T - 10, T - 10); }
+        // tile by tile, and the dashes as plain segments: in Firefox a path wider than a quarter of the view, or
+        // any dashed one, is drawn on the CPU every frame (a decree spans half the hall)
+        ctx.fillStyle = this.hatchPattern(late);
+        for (let i = 0; i < d.tiles.length; i++) if (d.tiles[i]) { const x = (i % cols) * T, y = ((i / cols) | 0) * T; ctx.fillRect(x + ins, y + ins, T - ins * 2, T - ins * 2); }
         ctx.lineWidth = (late ? 3 : 1.6) * U; ctx.strokeStyle = G(late && Math.floor(t * 24) % 2 ? 1 : 0.8);
-        ctx.setLineDash(late ? [] : [7 * U, 5 * U]); ctx.stroke(); ctx.setLineDash([]);
+        for (let i = 0; i < d.tiles.length; i++) if (d.tiles[i]) {
+          const x = (i % cols) * T, y = ((i / cols) | 0) * T;
+          ctx.beginPath();
+          if (late) ctx.rect(x + 5, y + 5, T - 10, T - 10); else dashRect(ctx, x + 5, y + 5, T - 10, T - 10, 7 * U, 5 * U);
+          ctx.stroke();
+        }
       }
       // spikes: a moment of bone after a decree or a crack fires
       if (this.spikes && this.spikes.length) {
         ctx.fillStyle = G(1);
-        ctx.beginPath();
         for (let j = this.spikes.length - 1; j >= 0; j--) {
           const sp = this.spikes[j];
           sp.t -= this.dtReal;
           if (sp.t <= 0) { this.spikes.splice(j, 1); continue; }
           const h = Math.min(1, sp.t / 0.15);
+          ctx.beginPath(); // a burst at a time: one path across the hall would be drawn on the CPU in Firefox
           for (let i = 0; i < sp.pts.length; i += 3) {
             const x = sp.pts[i], y = sp.pts[i + 1], L = sp.pts[i + 2] * h;
             ctx.moveTo(x - L * 0.32, y); ctx.lineTo(x, y - L); ctx.lineTo(x + L * 0.32, y); ctx.closePath();
           }
+          ctx.fill();
         }
-        ctx.fill();
       }
+    }
+    // Under the bodies: his decrees, the cracks his cleave leaves, the KNEEL wave, and the crown once it falls.
+    drawKing(ctx, s, alpha, U) {
+      const K = s.king, B = PZ.Bosses.KING, t = this.time;
+      ctx.save();
+      this.drawDecrees(ctx, K.decrees, U);
       // cracks: a hatched scar along the cleave that widens, and the jagged split down its middle
       for (const c of K.cracks) {
         if (c.t < 0) continue;
@@ -1522,20 +1778,21 @@
       }
       (this.spikes || (this.spikes = [])).push({ pts, t: 0.45 });
     }
-    // over the bodies: what he names (his decree, KNEEL), and you, kneeling
+    // what he names (a decree, KNEEL), over `h`: the King in his hall, you in the halls above
+    drawNamed(ctx, h, alpha, U) {
+      if (!this.kingText) return;
+      this.kingText.t -= this.dtReal;
+      if (this.kingText.t <= 0) { this.kingText = null; return; }
+      if (!h || !h.alive) return;
+      const a = V.clamp(this.kingText.t * 2.5, 0, 1), x = V.lerp(h.px, h.x, alpha), y = V.lerp(h.py, h.y, alpha) - h.r - 34;
+      ctx.font = `bold ${18 * U}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.lineWidth = 5 * U; ctx.strokeStyle = '#000'; ctx.strokeText(this.kingText.text, x, y - (1 - a) * 8);
+      ctx.fillStyle = G(a); ctx.fillText(this.kingText.text, x, y - (1 - a) * 8);
+      ctx.textBaseline = 'alphabetic';
+    }
+    // over the bodies: what he names, and you, kneeling
     drawKingTop(ctx, s, alpha, U) {
-      const h = s.bossUnits && s.bossUnits[0];
-      if (this.kingText) {
-        this.kingText.t -= this.dtReal;
-        if (this.kingText.t <= 0) this.kingText = null;
-        else if (h && h.alive) {
-          const a = V.clamp(this.kingText.t * 2.5, 0, 1), x = V.lerp(h.px, h.x, alpha), y = V.lerp(h.py, h.y, alpha) - h.r - 34;
-          ctx.font = `bold ${18 * U}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.lineWidth = 5 * U; ctx.strokeStyle = '#000'; ctx.strokeText(this.kingText.text, x, y - (1 - a) * 8);
-          ctx.fillStyle = G(a); ctx.fillText(this.kingText.text, x, y - (1 - a) * 8);
-          ctx.textBaseline = 'alphabetic';
-        }
-      }
+      this.drawNamed(ctx, s.bossUnits && s.bossUnits[0], alpha, U);
       if (s.kneelT > 0 && s.player.alive) {
         // pressed to the floor: a ring bearing down and four bars
         const p = s.player, x = V.lerp(p.px, p.x, alpha), y = V.lerp(p.py, p.y, alpha), k = V.clamp(s.kneelT / PZ.Bosses.KING.wave.root, 0, 1);
@@ -1654,11 +1911,6 @@
       PZ.Rigs.draw(ctx, a, e, P, U);
       // a royal body (the court, or you in one of them) wears a little crown: only it can wound the King
       if (e.royal) PZ.Rigs.drawCrown(ctx, a.x, a.y - e.r - (e.isPlayer ? 32 : 14) + Math.sin(t * 3 + e.id) * 1.5, 15, G(1), G(0), 1.5 * U);
-      // soul inside the player's host
-      if (e.isPlayer && e.body !== 'spirit') {
-        const soulR = Math.max(4, e.r * 0.32) * (1 + 0.12 * Math.sin(t * 8));
-        PZ.Rigs.drawSoul(ctx, a.x + Math.cos(a.facing.y) * a.off.y * 0.5, a.y, soulR, t, flash ? G(0) : G(1));
-      }
       if (e.asleep && !e.isPlayer) {
         ctx.fillStyle = G(0.6);
         for (let i = 0; i < 3; i++) { const ph = (t * 0.6 + i / 3) % 1; const sz = (2 + i) * U; ctx.fillRect(a.x + e.r * 0.6 + ph * 10, a.y - e.r - 6 - ph * 16, sz, sz); }
@@ -1718,11 +1970,15 @@
             // rot ring
             const interval = s.bal.rotInterval / (s.bal.rotMul * s.mods.rotMul);
             const pr = e.rotPause > 0 ? 0 : V.clamp(e.rot / interval, 0, 1);
-            ctx.strokeStyle = G(0.6 + (this.rotPulse || 0) * 0.4); ctx.lineWidth = 1.5 * U;
-            ctx.beginPath(); ctx.arc(x, y, e.r + 9, -Math.PI / 2, -Math.PI / 2 + TAU * pr); ctx.stroke();
+            // (an empty ring is not drawn at all: Firefox's GPU canvas falls back to a slow path, for every frame it is
+            // in, when it strokes a zero-length arc, a zero-size ellipse, or a zero-length round-capped line)
+            if (pr > 0.002) {
+              ctx.strokeStyle = G(0.6 + (this.rotPulse || 0) * 0.4); ctx.lineWidth = 1.5 * U;
+              ctx.beginPath(); ctx.arc(x, y, e.r + 9, -Math.PI / 2, -Math.PI / 2 + TAU * pr); ctx.stroke();
+            }
             this.pips(ctx, x, y - e.r - 16, e.hp, e.maxHp, U, 1);
             if (e.parryT > 0) {
-              const k = V.clamp(e.parryT / s.bal.parryWindow, 0, 1);
+              const k = V.clamp(e.parryT / (e.parryMax || s.bal.parryWindow), 0, 1);
               ctx.strokeStyle = G(1); ctx.lineWidth = 3 * U;
               ctx.beginPath(); ctx.arc(x, y, e.r + 6 + 10 * k, 0, TAU); ctx.stroke();
             } else if (e.parryRec > 0) {
@@ -1731,7 +1987,7 @@
             }
           } else if (e.parryT > 0) {
             // parry live: a hard ring that tightens as the window closes
-            const k = V.clamp(e.parryT / s.bal.parryWindow, 0, 1);
+            const k = V.clamp(e.parryT / (e.parryMax || s.bal.parryWindow), 0, 1);
             ctx.strokeStyle = G(1); ctx.lineWidth = 3 * U;
             ctx.beginPath(); ctx.arc(x, y, e.r + 6 + 10 * k, 0, TAU); ctx.stroke();
           } else if (e.parryRec > 0) {
@@ -1740,7 +1996,7 @@
             ctx.setLineDash([3 * U, 4 * U]);
             ctx.beginPath(); ctx.arc(x, y, e.r + 8, 0, TAU); ctx.stroke();
             ctx.setLineDash([]);
-          } else if (e.invuln > 0) {
+          } else if (e.invuln > 0 && e.invuln / (e.invulnMax || 1) > 0.002) {
             ctx.strokeStyle = G(1); ctx.lineWidth = 1.5 * U;
             ctx.beginPath(); ctx.arc(x, y, e.r + 12, -Math.PI / 2, -Math.PI / 2 + TAU * V.clamp(e.invuln / (e.invulnMax || 1), 0, 1)); ctx.stroke();
           }

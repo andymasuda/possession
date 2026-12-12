@@ -16,6 +16,8 @@ const V = PZ.V;
 const POLICY = require('./policy');
 // tuning: BAL_<key>=<json> overrides any balance number (BAL_windupMulByAct=[0,1,0.75,0.5])
 for (const k in process.env) if (k.startsWith('BAL_') && k.slice(4) in PZ.BALANCE_BASE) PZ.BALANCE_BASE[k.slice(4)] = JSON.parse(process.env[k]);
+// KING_<key>=<json> overrides the Bone King's numbers (KING_crawl='{"speed":140,"revive":0.3}')
+for (const k in process.env) if (k.startsWith('KING_') && k.slice(5) in PZ.Bosses.KING) PZ.Bosses.KING[k.slice(5)] = JSON.parse(process.env[k]);
 // same overrides as the ?parry...= URL params, from the environment (parryHost=false node test/sim.js)
 for (const k in process.env) if (/^parry[A-Za-z]+$/.test(k) && k in PZ.BALANCE_BASE) { const v = process.env[k]; PZ.BALANCE_BASE[k] = v === 'true' ? true : v === 'false' ? false : parseFloat(v); }
 
@@ -56,12 +58,12 @@ function telegraphThreat(s, e, p) {
   return null;
 }
 // the Bone King: where to stand off his decrees (the nearest stone no decree has marked)
-function safeStone(s, p) {
-  const K = s.king, B = PZ.Bosses.KING;
+function safeStone(s, p, decrees) {
+  const B = PZ.Bosses.KING;
   let bx = p.x, by = p.y, bd = 1e9;
   for (let i = 0; i < B.cols * B.rows; i++) {
     let marked = false;
-    for (const d of K.decrees) if (d.tiles[i]) { marked = true; break; }
+    for (const d of decrees) if (d.tiles[i]) { marked = true; break; }
     if (marked) continue;
     const x = (i % B.cols + 0.5) * B.tile, y = (((i / B.cols) | 0) + 0.5) * B.tile, dd = V.dist(x, y, p.x, p.y);
     if (dd < bd) { bd = dd; bx = x; by = y; }
@@ -160,14 +162,18 @@ function makeBot(s) {
       inp.attack = false;
     }
 
-    // the King's floor: off a decreed stone once you have read it; away from a crack before it bursts
-    if (K) {
-      for (const d of K.decrees) {
+    // decrees (the King's, or act III's halls): off a decreed stone once you have read it
+    const decrees = K ? K.decrees : s.hall ? s.hall.decrees : null;
+    if (decrees) {
+      for (const d of decrees) {
         if (d.t < REACT || !d.tiles[PZ.Bosses.tileOf(p.x, p.y)]) continue;
-        const st = safeStone(s, p);
+        const st = safeStone(s, p, decrees);
         mx = st.x - p.x; my = st.y - p.y; moving = true; dodging = true; inp.attack = false;
         break;
       }
+    }
+    // the King's floor: away from a crack before it bursts
+    if (K) {
       for (const c of K.cracks) {
         if (c.t < REACT * 0.5 || !V.circleInCapsule(p.x, p.y, p.r + 14, c.x0, c.y0, c.x1, c.y1, c.w)) continue;
         const dx = c.x1 - c.x0, dy = c.y1 - c.y0, L = Math.hypot(dx, dy) || 1;
@@ -189,7 +195,7 @@ function makeBot(s) {
     }
     // BOTPARRY=1: parry blows that are about to land and bolts that are about to arrive (perfect reflexes)
     if (process.env.BOTPARRY && (p.body === 'spirit' || (s.bal.parryHost && p.state === 'move')) && !s.startPhase) {
-      const W = s.bal.parryWindow * 0.6;
+      const W = s.bal.parryWindow * s.mods.parryWindowMul * 0.6;
       for (const e of s.entities) {
         if (!e.alive || e.isPlayer || !e.atk || e.state !== 'windup') continue;
         if (!telegraphThreat(s, e, p)) continue;
@@ -269,11 +275,12 @@ function playRun(seed, tier, opts) {
     if (id) PZ.Run.takePerk(run, id); else run.essence += run.bal.skipDraftEssence;
   };
   // STARTFLOOR=N: draft a build for floors 1..N-1 (relics on boss floors), then begin at floor N in a fresh host
+  // STARTDRAFTS=k: k drafts per regular floor instead of 1 (a build stronger than it should be by then)
   if (process.env.STARTFLOOR) {
-    const N = parseInt(process.env.STARTFLOOR, 10);
+    const N = parseInt(process.env.STARTFLOOR, 10), K = parseInt(process.env.STARTDRAFTS || '1', 10);
     for (let fl = 1; fl < N; fl++) {
       run.floor = fl;
-      takeDraft(PZ.Run.isBossFloor(fl) ? 'relic' : 'draft');
+      if (PZ.Run.isBossFloor(fl)) takeDraft('relic'); else for (let k = 0; k < K; k++) takeDraft('draft');
       run.chain.push(rng.pick(PZ.ROSTER));
     }
     run.floor = N;
@@ -284,6 +291,8 @@ function playRun(seed, tier, opts) {
   const log = { floors: [], hash: 0 };
   let guard = 0;
   while (!run.outcome && guard++ < 40) {
+    // what a build looks like when it walks into each act (perks, relics)
+    if ((run.floor === 5 || run.floor === 9) && !log['in' + run.floor]) { log['in' + run.floor] = 1; const B = BUILDIN[run.floor] || (BUILDIN[run.floor] = { n: 0, perks: 0, relics: 0, res: 0 }); B.n++; B.perks += run.perks.length; B.relics += run.relics.length; B.res += Object.keys(PZ.buildMods(run.perks, run.relics, run.curses, run.nature).resonant).length; }
     const type = PZ.Run.isBossFloor(run.floor) ? 'boss' : run.nextType;
     if (type === 'shrine') {
       pol.shrine(run, PZ.Run.makeShrine(run));
@@ -327,7 +336,7 @@ function playRun(seed, tier, opts) {
               Df[key] = (Df[key] || 0) + ev.amount;
             }
           }
-          if (ev.type === 'multikill' || ev.type === 'leap' || ev.type === 'reflect' || ev.type === 'echo' || ev.type === 'mark' || ev.type === 'reaper' || (ev.type === 'blast' && ev.player)) EVC[ev.type] = (EVC[ev.type] || 0) + 1;
+          if (ev.type === 'multikill' || ev.type === 'leap' || ev.type === 'reflect' || ev.type === 'echo' || ev.type === 'mark' || ev.type === 'reaper' || ev.type === 'knell' || (ev.type === 'blast' && ev.player)) EVC[ev.type] = (EVC[ev.type] || 0) + 1;
           if (ev.type === 'multikill' && ev.n > maxCombo) maxCombo = ev.n;
         }
         s.events.length = 0;
@@ -370,6 +379,8 @@ function playRun(seed, tier, opts) {
 }
 
 const FS = {};
+const BUILDIN = {};
+const ACTS = { 1: { reach: 0, clear: 0 }, 2: { reach: 0, clear: 0 }, 3: { reach: 0, clear: 0 } };
 const EJ = { n: 0, nearSum: 0, none: 0, pending: null, recSum: 0, rec: 0, deaths: 0, hitsTaken: 0, rot: 0 };
 // determinism check
 {
@@ -414,6 +425,11 @@ for (let i = 0; i < RUNS; i++) {
   catch (err) { errCount++; errSamples.add('CRASH ' + err.stack.split('\n').slice(0, 3).join(' | ')); continue; }
   const { run, errors, log } = res;
   for (const e of errors) { errCount++; errSamples.add(e); }
+  // per act: runs that entered it, and runs that beat its boss (acts skipped by STARTFLOOR don't count)
+  for (let a = 1; a <= 3; a++) {
+    if (4 * a < parseInt(process.env.STARTFLOOR || '1', 10)) continue;
+    if (run.outcome === 'victory' || run.deathFloor >= 4 * a - 3) { ACTS[a].reach++; if (run.outcome === 'victory' || run.deathFloor > 4 * a) ACTS[a].clear++; }
+  }
   if (run.outcome === 'victory') wins++;
   else {
     deaths[run.deathFloor] = (deaths[run.deathFloor] || 0) + 1;
@@ -427,6 +443,9 @@ for (let i = 0; i < RUNS; i++) {
 const secs = ((Date.now() - t0) / 1000).toFixed(1);
 console.log(`\n${RUNS} runs at Grave ${TIER}${process.env.NATURE ? ' as ' + process.env.NATURE : ''} in ${secs}s`);
 console.log('wins:', wins, `(${(100 * wins / RUNS).toFixed(1)}%)`, ' timeouts:', timeouts);
+console.log('per act (cleared / entered):', [1, 2, 3].filter((a) => ACTS[a].reach).map((a) => `act ${a} ${ACTS[a].clear}/${ACTS[a].reach} (${(100 * ACTS[a].clear / ACTS[a].reach).toFixed(1)}%)`).join('  '));
+for (const f in BUILDIN) { const B = BUILDIN[f]; console.log(`  build entering floor ${f}: ${(B.perks / B.n).toFixed(1)} perks, ${(B.relics / B.n).toFixed(1)} relics, ${(B.res / B.n).toFixed(2)} resonances (${B.n} runs)`); }
+console.log('ACTS ' + JSON.stringify({ ACTS, BUILDIN, wins, runs: RUNS }));
 console.log('death floor histogram:');
 for (let f = 1; f <= 12; f++) if (deaths[f]) console.log(`  floor ${String(f).padStart(2)}: ${'#'.repeat(Math.ceil(deaths[f] * 60 / RUNS))} ${deaths[f]}`);
 const avgFloor = Object.entries(deaths).reduce((a, [f, n]) => a + f * n, 0) / Math.max(1, RUNS - wins);

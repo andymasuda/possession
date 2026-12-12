@@ -75,23 +75,25 @@
   const RELICS = [
     { id: 'legion', name: 'Legion', tag: 'relic', rarity: 'relic', desc: 'Q (or middle-click) uses your previous host\'s attack.', apply: (m) => { m.legion = true; } },
     { id: 'mirror', name: 'Mirror', tag: 'relic', rarity: 'relic', desc: 'Husks from your own kills never fade.', apply: (m) => { m.mirror = true; } },
-    { id: 'blackbell', name: 'Black Bell', tag: 'relic', rarity: 'relic', desc: 'Shades can be slain and possessed.', apply: (m) => { m.blackBell = true; } },
-    { id: 'thorns', name: 'Crown of Thorns', tag: 'relic', rarity: 'relic', desc: 'When your host is hurt, nearby enemies take 1.', apply: (m) => { m.thorns = true; } },
+    { id: 'knell', name: 'Death Knell', tag: 'relic', rarity: 'relic', desc: 'Every third kill in a row (each within 3 s of the last) tolls a knell: enemies near you are stunned for 1.5 s, and your next hit on each deals +2.', apply: (m) => { m.knell = true; } },
+    { id: 'thorns', name: 'Crown of Thorns', tag: 'relic', rarity: 'relic', desc: 'When your host is hurt, nearby enemies take 2 and are thrown back.', apply: (m) => { m.thorns = true; } },
     { id: 'heart', name: 'Ossuary Heart', tag: 'relic', rarity: 'relic', desc: 'Every host gains +1 max HP.', apply: (m) => { m.maxHpAdd += 1; } },
     { id: 'eternal', name: 'Eternal Flame', tag: 'relic', rarity: 'relic', desc: 'Once per run, survive a killing blow as a spirit.', apply: (m) => { m.eternal = true; } },
     { id: 'echo', name: 'Echo', tag: 'relic', rarity: 'relic', desc: 'Every attack you make repeats as a ghost 0.3 s later, dealing 1 damage.', apply: (m) => { m.echo = true; } },
-    { id: 'lantern', name: 'Grave Lantern', tag: 'relic', rarity: 'relic', desc: 'Husks near you fade at half speed.', apply: (m) => { m.lantern = true; } },
-    { id: 'tongue', name: 'Black Tongue', tag: 'relic', rarity: 'relic', desc: 'Bolts you parry back pierce everything in their path and deal +1.', apply: (m) => { m.blackTongue = true; } },
+    { id: 'lantern', name: 'Grave Lantern', tag: 'relic', rarity: 'relic', desc: 'Husks within reach of you never fade.', apply: (m) => { m.lantern = true; } },
+    { id: 'clock', name: 'Stopped Clock', tag: 'relic', rarity: 'relic', parry: true, desc: 'Your parries stay open 60% longer.', apply: (m) => { m.parryWindowMul *= 1.6; } },
+    { id: 'tongue', name: 'Black Tongue', tag: 'relic', rarity: 'relic', desc: 'Every bolt you turn back pierces and deals +1: parried, riposted, or caught on a Warden\'s shield, which spits it back.', apply: (m) => { m.blackTongue = true; } },
   ];
 
   const CURSES = [
-    { id: 'brittle', name: 'Brittle', tag: 'curse', rarity: 'curse', desc: 'Spirit moves 30% slower.', apply: (m) => { m.spiritSpeedMul *= 0.7; } },
-    { id: 'hungryrot', name: 'Hungry Rot', tag: 'curse', rarity: 'curse', desc: 'Rot works 50% faster.', apply: (m) => { m.rotMul *= 1.5; } },
+    { id: 'brittle', name: 'Brittle', tag: 'curse', rarity: 'curse', desc: 'Spirit moves 15% slower.', apply: (m) => { m.spiritSpeedMul *= 0.85; } },
+    { id: 'hungryrot', name: 'Hungry Rot', tag: 'curse', rarity: 'curse', desc: 'Rot works 25% faster.', apply: (m) => { m.rotMul *= 1.25; } },
     { id: 'marked', name: 'Marked', tag: 'curse', rarity: 'curse', desc: '+1 elite on every floor.', apply: (m) => { m.extraElites += 1; } },
-    { id: 'thinveil', name: 'Thin Veil', tag: 'curse', rarity: 'curse', desc: 'Husks fade 1 s sooner.', apply: (m) => { m.huskTimeAdd -= 1; } },
-    { id: 'heavy', name: 'Heavy', tag: 'curse', rarity: 'curse', desc: 'Hosts move 15% slower.', apply: (m) => { m.hostSpeedMul *= 0.85; } },
-    { id: 'hollowbones', name: 'Hollow Bones', tag: 'curse', rarity: 'curse', desc: 'Every host has 1 less max HP (never below 1).', apply: (m) => { m.maxHpAdd -= 1; } },
-    { id: 'baresoul', name: 'Bare Soul', tag: 'curse', rarity: 'curse', desc: 'Your grace after being ejected is halved.', apply: (m) => { m.ejectGraceMul *= 0.5; } },
+    { id: 'thinveil', name: 'Thin Veil', tag: 'curse', rarity: 'curse', desc: 'Husks fade 0.5 s sooner.', apply: (m) => { m.huskTimeAdd -= 0.5; } },
+    { id: 'heavy', name: 'Heavy', tag: 'curse', rarity: 'curse', desc: 'Hosts move 10% slower.', apply: (m) => { m.hostSpeedMul *= 0.9; } },
+    { id: 'hollowbones', name: 'Hollow Bones', tag: 'curse', rarity: 'curse', desc: 'Hosts born with 3 HP or more have 1 less max HP.', apply: (m) => { m.hollowBones = true; } },
+    { id: 'leaden', name: 'Leaden Hand', tag: 'curse', rarity: 'curse', desc: 'A parry takes twice as long to come back (a caught blow still refunds it).', apply: (m) => { m.parryCdMul *= 2; } },
+    { id: 'baresoul', name: 'Bare Soul', tag: 'curse', rarity: 'curse', desc: 'Your grace after being ejected is 30% shorter.', apply: (m) => { m.ejectGraceMul *= 0.7; } },
   ];
 
   // Three perks of one archetype awaken its resonance (applied after everything else).
@@ -111,7 +113,7 @@
       swapCdMul: 1, swapCdFlat: 0,
       noSwap: false, ownHuskAdd: 0, foreignHuskSub: 0, // natures
       slip: false, standFast: false, misdirect: false, spite: false, counter: false, payload: false, // parry perks, blast form
-      lantern: false, blackTongue: false, ejectGraceMul: 1,
+      lantern: false, blackTongue: false, ejectGraceMul: 1, hollowBones: false, parryWindowMul: 1, parryCdMul: 1,
       swiftPossess: false, freshStart: false, entrance: false, freshBlood: false,
       grudge: false, bulwark: false, secondSkin: false, ossify: false, retaliate: false,
       discord: false, haunt: false, lure: false, chainHusk: false, provoke: false, ventriloquy: false,
@@ -119,7 +121,7 @@
       momentum: false, gorge: false, corpseBloom: false, juggernaut: false, executioner: false, overkill: false,
       cleave: false, riposte: false, gore: false, skewer: false, volley: false, ricochet: false, shrapnel: false, mercies: false,
       robber: false, tithe: false,
-      legion: false, mirror: false, blackBell: false, thorns: false, eternal: false, echo: false,
+      legion: false, mirror: false, knell: false, thorns: false, eternal: false, echo: false,
       marionette: false, poltergeist: false, reaper: false,
       tags: {}, resonant: {},
     };

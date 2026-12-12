@@ -313,7 +313,7 @@ function parryBrute(body, ids) {
   s.husks.push({ id: 8, body: 'rat', elite: null, x: 1100, y: 400, facing: 0, r: 11, t: 2.5, max: 2.5, born: 0 });
   run(s, () => null, () => s.t > 1, 900);
   const near = s.husks.find((h) => h.id === 7), far = s.husks.find((h) => h.id === 8);
-  check('Grave Lantern: husks near you fade at half speed', near && far && near.t > far.t + 0.4, 'near=' + (near ? near.t.toFixed(2) : '-') + ' far=' + (far ? far.t.toFixed(2) : '-'));
+  check('Grave Lantern: husks within reach of you do not fade; far ones do', near && far && near.t === 2.5 && far.t < 1.6, 'near=' + (near ? near.t.toFixed(2) : '-') + ' far=' + (far ? far.t.toFixed(2) : '-'));
 }
 {
   const s = setup('spirit'); grant(s, 'tongue');
@@ -329,15 +329,85 @@ function parryBrute(body, ids) {
   check('Black Tongue: a parried bolt pierces the archer and both rats behind it', !ar.alive && !r1.alive && !r2.alive, 'archer=' + ar.alive + ' rat1=' + r1.alive + ' rat2=' + r2.alive);
 }
 {
-  const s = setup('rat'); grant(s, 'hollowbones');
-  const s2 = setup('brute'); grant(s2, 'hollowbones');
-  const h1 = G.makeEntity(s, 'rat', 0, 0, 'enemy'); h1.alive = false;
-  check('Hollow Bones: a brute host has 4 max HP, a rat never drops below 1', PZ.BODIES.brute.hp + s2.mods.maxHpAdd === 4 && Math.max(1, PZ.BODIES.rat.hp + s.mods.maxHpAdd) === 1);
+  // Black Tongue + a Warden host: its shield spits back the bolts it blocks
+  const shieldShot = (relic, dx) => {
+    const s = setup('warden'); if (relic) grant(s, 'tongue');
+    s.player.facing = 0;
+    const ar = enemy(s, 'archer', dx, 0, 'armored');
+    G.beginAttack(s, ar, dx > 0 ? Math.PI : 0);
+    const evs = run(s, () => { if (s.projs.length && !ar.stunT) ar.stunT = 99; const p = s.player; return { ax: p.x + 100, ay: p.y }; }, () => s.t > 2, 900);
+    return { s, ar, evs };
+  };
+  const a = shieldShot(true, 300);
+  check('Black Tongue: a Warden host\'s shield spits a frontal bolt back into the archer', a.s.player.hp === a.s.player.maxHp && has(a.evs, 'block') && a.ar.hp < a.ar.maxHp, 'you ' + a.s.player.hp + '/' + a.s.player.maxHp + ' archer ' + a.ar.hp + '/' + a.ar.maxHp);
+  const b = shieldShot(false, 300);
+  check('  without the Tongue the shield only blocks it', b.s.player.hp === b.s.player.maxHp && b.ar.hp === b.ar.maxHp, 'you ' + b.s.player.hp + ' archer ' + b.ar.hp);
+  const c = shieldShot(true, -300);
+  check('  and a bolt from behind still lands', c.s.player.hp < c.s.player.maxHp && c.ar.hp === c.ar.maxHp, 'you ' + c.s.player.hp + ' archer ' + c.ar.hp);
+}
+{
+  // Black Tongue + Riposte: a riposted bolt pierces the archer and the rats behind it
+  const ripo = (relic) => {
+    const s = setup('brute'); grant(s, 'riposte'); if (relic) grant(s, 'tongue');
+    const ar = enemy(s, 'archer', 300, 0); const r1 = enemy(s, 'rat', 360, 4); const r2 = enemy(s, 'rat', 420, -4);
+    r1.stunT = r2.stunT = 99;
+    G.beginAttack(s, ar, Math.PI);
+    let pressed = false;
+    run(s, () => {
+      if (s.projs.length && !ar.stunT) ar.stunT = 99;
+      const pr = s.projs.find((q) => q.team === 'enemy');
+      if (!pressed && pr && Math.abs(pr.x - s.player.x) < 170) { pressed = true; return { attack: true, ax: 940, ay: 400 }; }
+      return { ax: 940, ay: 400 };
+    }, () => pressed && s.t > 2.5, 1200);
+    return [ar.alive, r1.alive, r2.alive];
+  };
+  const w = ripo(true), wo = ripo(false);
+  check('Black Tongue: a riposted bolt pierces the archer and both rats behind it', !w[0] && !w[1] && !w[2], 'with ' + w + ' / without ' + wo);
+  check('  without the Tongue it stops at the first', !wo[0] && wo[1] && wo[2], 'without ' + wo);
+}
+{
+  // Death Knell: the third kill in a chain stuns every enemy near you, and cuts their wind-ups short
+  const s = setup('brute'); grant(s, 'knell');
+  const near = enemy(s, 'hound', 200, 0), far = enemy(s, 'hound', 560, 0);
+  const boss = G.makeEntity(s, 'mother', 640, 200, 'enemy'); G.computeAtk(s, boss);
+  G.beginAttack(s, near, Math.PI); G.beginAttack(s, far, Math.PI);
+  const rats = [1, 2, 3].map((i) => enemy(s, 'rat', -100, i * 30));
+  const evs = [];
+  G.kill(s, rats[0], s.player); G.kill(s, rats[1], s.player);
+  run(s, null, () => true, 1, evs);
+  check('Death Knell: two kills do not toll', !has(evs, 'knell') && near.state === 'windup');
+  G.kill(s, rats[2], s.player);
+  run(s, null, () => true, 1, evs);
+  check('  the third tolls: an enemy near you is stunned, marked, and its wind-up cut short', has(evs, 'knell') && near.state === 'move' && near.stunT > 1.4 && near.painMark, 'state=' + near.state + ' stun=' + (near.stunT || 0).toFixed(2) + ' marked=' + near.painMark);
+  check('  one beyond its reach is not, and neither is a boss', far.state === 'windup' && !(boss.stunT > 0), 'far=' + far.state + ' boss stun=' + boss.stunT);
+}
+{
+  // a broken chain starts over
+  const s = setup('brute'); grant(s, 'knell');
+  const rats = [1, 2, 3].map((i) => enemy(s, 'rat', -100, i * 30));
+  const evs = [];
+  G.kill(s, rats[0], s.player); G.kill(s, rats[1], s.player);
+  const t0 = s.t;
+  run(s, () => ({ wait: true }), () => s.t > t0 + PZ.BALANCE_BASE.knellWindow + 0.3, 3000, evs);
+  G.kill(s, rats[2], s.player);
+  run(s, null, () => true, 1, evs);
+  check('  kills spaced wider than the chain window do not toll', !has(evs, 'knell'));
+}
+{
+  // Hollow Bones takes 1 max HP from hosts born with 3 or more; small bodies are spared
+  const hosts = {};
+  for (const b of ['brute', 'hound', 'rat']) {
+    const s = setup('spirit'); grant(s, 'hollowbones');
+    const hk = { id: 99, body: b, elite: null, x: 640, y: 400, facing: 0, r: PZ.BODIES[b].r, t: 9, max: 9, born: 0 };
+    s.husks.push(hk); G.possess(s, hk);
+    hosts[b] = s.player.maxHp;
+  }
+  check('Hollow Bones: a brute host has 4 max HP; a hound keeps 2 and a rat 1', hosts.brute === 4 && hosts.hound === 2 && hosts.rat === 1, JSON.stringify(hosts));
 }
 {
   const s = setup('bomber'); grant(s, 'baresoul');
   run(s, (s, i) => (i === 3 ? { attack: true } : null), () => s.player.body === 'spirit' || s.t > 2, 900);
-  check('Bare Soul: ejection grace is halved', s.player.body === 'spirit' && s.player.invuln <= PZ.BALANCE_BASE.ejectInvuln * 0.5 + 1e-6, 'invuln=' + s.player.invuln.toFixed(2));
+  check('Bare Soul: ejection grace is 30% shorter', s.player.body === 'spirit' && s.player.invuln <= PZ.BALANCE_BASE.ejectInvuln * 0.7 + 1e-6 && s.player.invuln > PZ.BALANCE_BASE.ejectInvuln * 0.5, 'invuln=' + s.player.invuln.toFixed(2));
 }
 {
   const s = setup('brute');
@@ -350,6 +420,26 @@ function parryBrute(body, ids) {
   const h = s.husks.find((x) => x.body === 'hound' && x.elite === 'fleeting');
   check('Fleeting: its husk lasts at most 1 s', h && h.t <= 1, 'husk t=' + (h ? h.t : '-'));
   check('  and Brood-laden never appears in act 1', PZ.eliteKeys(1).indexOf('broodladen') < 0 && PZ.eliteKeys(2).indexOf('broodladen') >= 0);
+}
+
+{
+  // Stopped Clock: a parry 0.17 s before impact is too early without it, in time with it
+  const at = 0.17;
+  const tryIt = (relic) => {
+    const s = setup('spirit'); if (relic) grant(s, 'clock');
+    const b = enemy(s, 'bomber', 55, 0);
+    G.beginAttack(s, b, Math.PI);
+    let pressed = false;
+    const evs = run(s, () => { if (!pressed && b.state === 'windup' && remaining(b) <= at) { pressed = true; return { parry: true }; } }, () => !b.alive && s.t > 1.8, 900);
+    return !s.outcome && has(evs, 'deflect');
+  };
+  check('Stopped Clock: a parry 0.17 s early is caught with it, and too early without', tryIt(true) && !tryIt(false));
+}
+{
+  // Leaden Hand: a whiffed parry takes twice as long to come back
+  const s = setup('spirit'); grant(s, 'leaden');
+  run(s, (s, i) => (i === 40 ? { parry: true } : null), () => s.parryCd > 0, 120);
+  check('Leaden Hand: the parry cooldown is doubled', Math.abs(s.parryCd - PZ.BALANCE_BASE.parryCooldown * 2) < 0.05, 'cd=' + s.parryCd.toFixed(2));
 }
 
 summary('parry scenarios');

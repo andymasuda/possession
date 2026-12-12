@@ -99,6 +99,19 @@ const strike = (s, h, n) => G.damage(s, h, n || 2, s.player, 0, -1, 0, { atk: tr
   }, () => h.hp < hp0 || s.t > 8, 3000, evs);
   check('parrying his lance sends it home through his ward, for 3', has(evs, 'reflect') && hp0 - h.hp === 3, 'hp ' + hp0 + ' -> ' + h.hp);
 }
+{
+  // Black Tongue: a Warden host's shield blocks his lance, but never spits it home through his ward
+  const s = kingFloor('warden');
+  PZ.Run.takePerk(s.run, 'tongue'); s.mods = s.run.mods;
+  const h = king(s);
+  quiet(s);
+  s.king.n = 1; h.cd = 0;
+  const hp0 = h.hp, php0 = s.player.hp;
+  const evs = [];
+  run(s, () => { const p = s.player; p.x = p.px = 640; p.y = p.py = 520; return { wait: true, ax: 640, ay: 100 }; }, () => has(evs, 'block') || s.t > 6, 3000, evs);
+  run(s, () => ({ wait: true, ax: 640, ay: 100 }), () => true, 60, evs);
+  check('Black Tongue: a Warden\'s shield blocks his lance but does not send it home', has(evs, 'block') && !has(evs, 'reflect') && s.player.hp === php0 && h.hp === hp0, 'you ' + php0 + ' -> ' + s.player.hp + ', king ' + hp0 + ' -> ' + h.hp);
+}
 // ---------------------------------------------------------------- decrees
 {
   const s = kingFloor();
@@ -282,7 +295,7 @@ const strike = (s, h, n) => G.damage(s, h, n || 2, s.player, 0, -1, 0, { atk: tr
   const grid0 = s.arena.gridWalk;
   // the beast just west of a pillar, you just east of it: it charges straight through
   h.x = h.px = pil.x - 200; h.y = h.py = pil.y; h.cd = 0; h.state = 'move';
-  s.king.n = 2; // n % 3 === 0 next: a charge
+  s.king.n = 1; // n % 3 === 2 next: a charge
   const p = s.player;
   const evs = [];
   run(s, () => { p.invuln = 1; p.x = p.px = pil.x + 160; p.y = p.py = pil.y; return { wait: true }; }, () => has(evs, 'pillarbreak') || s.t > 4, 2000, evs);
@@ -307,6 +320,8 @@ function toCrawl() {
   const s = toCrawl();
   const h = king(s);
   check('its last wound does not kill it: it crawls for the crown', h.alive && s.king.crawl && h.hp === 1);
+  const c = s.king.crown, p = s.player;
+  check('  and the crown rolls out past it, away from you', V.dist(c.tx, c.ty, p.x, p.y) > V.dist(h.x, h.y, p.x, p.y) && c.t < c.roll, 'crown->you ' + V.dist(c.tx, c.ty, p.x, p.y).toFixed(0) + ' beast->you ' + V.dist(h.x, h.y, p.x, p.y).toFixed(0));
   strike(s, h, 1);
   const evs = run(s, null, () => true, 1);
   check('  any blow now ends it, and the way opens', !h.alive && s.portalOpen, 'alive=' + h.alive + ' portal=' + s.portalOpen);
@@ -330,7 +345,7 @@ function toCrawl() {
   h.x = h.px = c.x - 120; h.y = h.py = c.y;
   const evs = [];
   run(s, () => { p.invuln = 1; p.x = 80; p.y = 760; return { wait: true }; }, () => has(evs, 'crownrise') || s.t > 8, 3000, evs);
-  check('it reaches the crown first: it rises once more, at a fifth of its HP', has(evs, 'crownrise') && h.alive && h.hp === Math.round(h.maxHp * 0.2) && !s.king.crawl, 'hp=' + h.hp);
+  check('it reaches the crown first: it rises once more, at ' + K.crawl.revive * 100 + '% of its HP', has(evs, 'crownrise') && h.alive && h.hp === Math.round(h.maxHp * K.crawl.revive) && !s.king.crawl, 'hp=' + h.hp);
   h.hp = 1;
   strike(s, h, 2);
   check('  only once: its next last wound kills it', !h.alive);

@@ -83,7 +83,7 @@
     const srcTeam = src ? src.team : opts.team || 'world';
 
 
-    if (t.def.unkillable && !(m.blackBell && t.body === 'shade')) {
+    if (t.def.unkillable) {
       ev(s, 'clang', { x: t.x, y: t.y, id: t.id });
       return false;
     }
@@ -189,10 +189,11 @@
     });
     if (t.isPlayer) s.stats.damageTaken += amount;
 
-    if (t.isPlayer && m.thorns && src) {
-      for (const o of s.entities) if (o.alive && o.team === 'enemy' && V.dist(o.x, o.y, t.x, t.y) < 110 + o.r) {
+    // Crown of Thorns: a host's wound hurts everything close to it, and throws it back
+    if (t.isPlayer && m.thorns && src && t.body !== 'spirit') {
+      for (const o of s.entities) if (o.alive && o.team === 'enemy' && V.dist(o.x, o.y, t.x, t.y) < 120 + o.r) {
         const a = Math.atan2(o.y - t.y, o.x - t.x);
-        damage(s, o, 1, t, Math.cos(a), Math.sin(a), 120);
+        damage(s, o, 2, t, Math.cos(a), Math.sin(a), 260);
       }
     }
     // a boss with forms still to come cannot be killed past them in one blow
@@ -277,7 +278,7 @@
       ev(s, 'multikill', { x: e.x, y: e.y, n: combo });
       if (m.tithe && !e.summoned) { s.stats.essence += 1; ev(s, 'essence', { x: e.x, y: e.y, amount: 1 }); } // summons pay nothing: no farms
     }
-    if ((e.body !== 'shade' || m.blackBell) && !e.def.boss) {
+    if (e.body !== 'shade' && !e.def.boss) {
       const h = makeHusk(s, e, src);
       if (byEnemy && m.ventriloquy) { h.t *= 2; h.max *= 2; }
     }
@@ -294,6 +295,7 @@
       ev(s, 'reaper', { id: pl.id, x: pl.x, y: pl.y });
     }
     if (e.body !== 'shade') s.stats.kills++;
+    if (byPlayer && m.knell) knellCount(s);
     if (src && src.alive && src.def.healOnKill) { src.hp = Math.min(src.maxHp, src.hp + src.def.healOnKill); ev(s, 'heal', { id: src.id, x: src.x, y: src.y }); }
     if (src && src.isPlayer && m.gorge) {
       s.gorgeCount++;
@@ -357,7 +359,7 @@
     const e = makeEntity(s, body, x, y, 'player');
     e.isPlayer = true;
     const m = s.mods;
-    e.maxHp = Math.max(1, B[body].hp + m.maxHpAdd + m.hunger);
+    e.maxHp = Math.max(1, B[body].hp - (m.hollowBones && B[body].hp >= 3 ? 1 : 0) + m.maxHpAdd + m.hunger); // Hollow Bones spares the small
     e.hp = e.maxHp;
     e.speed = B[body].speed * m.hostSpeedMul * s.bal.hostSpeedMul;
     e.parryT = 0; e.parryRec = 0; e.parryLeft = s.bal.parryCharges;
@@ -401,7 +403,7 @@
   // blastKnock > 0: an explosion. No damage gets through, but its push still does, and nothing reels.
   function deflect(s, p, src, dirx, diry, blastKnock) {
     const b = s.bal;
-    const lead = b.parryWindow - p.parryT; // world seconds from click to impact
+    const lead = (p.parryMax || b.parryWindow) - p.parryT; // world seconds from click to impact
     p.parryHit = true; p.parryT = 0; // a caught blow ends the parry: move freely again
     p.invuln = Math.max(p.invuln, b.parryInvuln); p.invulnMax = p.invuln;
     if (b.parryCharges) p.parryLeft--;
@@ -443,6 +445,23 @@
     if (!src.def.heavy) { src.kx += Math.cos(a) * 340; src.ky += Math.sin(a) * 340; src.knockT = 0.22; }
     const dmg = host ? b.parryHostDamage : b.parryDamage;
     if (dmg > 0) damage(s, src, dmg, p, Math.cos(a), Math.sin(a), 0, { cause: 'a parry' });
+  }
+
+  // Death Knell: every few kills of yours in one unbroken chain toll a knell that stuns and marks everything near you
+  function knellCount(s) {
+    const b = s.bal;
+    s.knellN = s.t - (s.knellLast === undefined ? -99 : s.knellLast) <= b.knellWindow ? (s.knellN || 0) + 1 : 1;
+    s.knellLast = s.t;
+    if (s.knellN % b.knellEvery) return;
+    const p = s.player;
+    for (let i = 0, n = s.entities.length; i < n; i++) {
+      const o = s.entities[i];
+      if (!o.alive || o.team !== 'enemy' || o.def.boss || V.dist(o.x, o.y, p.x, p.y) > b.knellRadius + o.r) continue;
+      o.state = 'move'; o.st = 0; o.cd = Math.max(o.cd, b.knellStun);
+      o.stunT = Math.max(o.stunT || 0, b.knellStun);
+      if (!o.def.unkillable && !o.painMark) { o.painMark = true; ev(s, 'mark', { id: o.id, x: o.x, y: o.y }); } // and your next hit on it deals +2
+    }
+    ev(s, 'knell', { x: p.x, y: p.y, r: b.knellRadius });
   }
 
   // A boss reels from a parried blow too: the blow ends, and so does whatever it would have chained next
@@ -655,7 +674,7 @@
       if (n >= 6) return null;
     } else {
       let n = 0;
-      for (const o of s.entities) if (o.alive && o.team === 'ally') n++;
+      for (const o of s.entities) if (o.alive && o.team === 'ally' && o.body !== 'shade') n++;
       if (n >= 3) return null;
     }
     const r = makeEntity(s, 'rat', x, y, team);
@@ -676,6 +695,7 @@
       const sp = Math.max(520, Math.sqrt(pr.vx * pr.vx + pr.vy * pr.vy) * 1.25);
       pr.vx = Math.cos(e.adir) * sp; pr.vy = Math.sin(e.adir) * sp;
       pr.life = 2; pr.dmg = Math.max(pr.dmg, 1) + 1;
+      if (s.mods.blackTongue) { pr.dmg += 1; pr.pierce = true; pr.hits = null; } // Black Tongue
       claimBolt(s, pr, e.id);
       ev(s, 'reflect', { x: pr.x, y: pr.y, ang: e.adir });
     }
@@ -825,6 +845,7 @@
       PZ.Bosses.setup(s, rng.fork('boss'));
     } else {
       populate(s, rng.fork('pop'), type);
+      if (act === 3 && type !== 'ossuary') PZ.Bosses.hallSetup(s); // the King's decrees reach act III's halls
       const rv = run.revenant, at = rv && PZ.Meta.revenantFloor(rv);
       if (rv && rv.pending && (type === 'combat' || type === 'elite') && floor >= at && floor <= at + 2) spawnRevenant(s, rv, rng.fork('revenant'));
     }
@@ -999,6 +1020,7 @@
         knockMove(s, e, wdt);
       }
       if (s.boss) PZ.Bosses.update(s, wdt);
+      else if (s.hall && !s.startPhase) PZ.Bosses.hallUpdate(s, wdt);
       parryCues(s);
       if (s.echoes.length) updateEchoes(s);
       updateProjectiles(s, wdt);
@@ -1139,8 +1161,8 @@
       tooStill(s, p);
     } else if (wantParry && free && !(s.possessT > 0) && !(s.parryCd > 0) && !parrying && canParry(s, p)) {
       s.consumed.parry = true;
-      p.parryT = s.bal.parryWindow; p.parryHit = false;
-      s.parryCd = s.bal.parryCooldown;
+      p.parryT = p.parryMax = s.bal.parryWindow * s.mods.parryWindowMul; p.parryHit = false; // Stopped Clock: wider
+      s.parryCd = s.bal.parryCooldown * s.mods.parryCdMul; // Leaden Hand: slower to come back
       if (s.run) (s.run.parry || (s.run.parry = { press: 0, ok: 0, lead: 0 })).press++;
       ev(s, 'parry', { x: p.x, y: p.y, id: p.id, ang: aimAng });
     }
@@ -1225,6 +1247,21 @@
               ev(s, 'reflect', { x: pr.x, y: pr.y, ang });
               break;
             }
+            // Black Tongue: a Warden host's shield spits back the bolts it blocks (never a boss's)
+            if (t.isPlayer && s.mods.blackTongue && t.def.shield && t.state !== 'strike' && pr.team === 'enemy' && !pr.blade &&
+                Math.abs(V.angDiff(t.facing, Math.atan2(pr.y - t.y, pr.x - t.x))) < t.def.shield) {
+              const owner = entityById(s, pr.ownerId, true);
+              if (!(owner && owner.def.boss)) {
+                const ang = owner ? Math.atan2(owner.y - pr.y, owner.x - pr.x) : Math.atan2(-pr.vy, -pr.vx);
+                const v = Math.max(520, sp * 1.4);
+                pr.vx = Math.cos(ang) * v; pr.vy = Math.sin(ang) * v;
+                pr.life = 2; pr.dmg = Math.max(pr.dmg, 1) + 2; pr.pierce = true; pr.hits = null;
+                claimBolt(s, pr, t.id);
+                ev(s, 'block', { x: t.x + Math.cos(ang) * t.r, y: t.y + Math.sin(ang) * t.r, ang, id: t.id });
+                ev(s, 'reflect', { x: pr.x, y: pr.y, ang });
+                break;
+              }
+            }
 
             if (pr.pierce) { if ((pr.hits || (pr.hits = [])).indexOf(t.id) >= 0) continue; pr.hits.push(t.id); }
             const src = entityById(s, pr.ownerId) || projSrc(pr);
@@ -1247,11 +1284,26 @@
     for (let i = s.husks.length - 1; i >= 0; i--) {
       const h = s.husks[i];
       if (h.infinite || h.marked) continue;
-      // Grave Lantern: husks near you fade at half speed
+      // Grave Lantern: husks within reach of you do not fade
       const pl = s.player;
-      h.t -= s.mods.lantern && pl && pl.alive && V.dist(h.x, h.y, pl.x, pl.y) < 140 ? wdt * 0.5 : wdt;
+      if (s.mods.lantern && pl && pl.alive && V.dist(h.x, h.y, pl.x, pl.y) < s.bal.lanternRadius) continue;
+      h.t -= wdt;
       if (h.t <= 0) { s.husks.splice(i, 1); ev(s, 'huskfade', { x: h.x, y: h.y, body: h.body, facing: h.facing, r: h.r }); }
     }
+  }
+
+  // a Shade rises: an ally beside you, or a hunter on the edge farthest from you
+  function spawnShade(s, ally) {
+    const W = s.arena.W, H = s.arena.H, p = s.player;
+    const cands = [[W / 2, 20], [W / 2, H - 20], [20, H / 2], [W - 20, H / 2], [20, 20], [W - 20, 20], [20, H - 20], [W - 20, H - 20]];
+    let best = cands[0], bd = -1;
+    for (const c of cands) { const d = V.dist(c[0], c[1], p.x, p.y); if (d > bd) { bd = d; best = c; } }
+    const at = ally ? [V.clamp(p.x, 40, W - 40), V.clamp(p.y, 40, H - 40)] : best;
+    const e = makeEntity(s, 'shade', at[0], at[1], ally ? 'ally' : 'enemy');
+    e.speed = s.bal.shadeSpeed;
+    computeAtk(s, e);
+    ev(s, 'shade', { x: e.x, y: e.y, id: e.id, ally });
+    return e;
   }
 
   function updateDread(s, wdt) {
@@ -1266,19 +1318,7 @@
       s.nextShadeT += s.bal.shadeInterval;
       let n = 0;
       for (const e of s.entities) if (e.alive && e.body === 'shade') n++;
-      if (n < (s.boss ? 2 : 4)) {
-        const W = s.arena.W, H = s.arena.H;
-        const p = s.player;
-        // spawn on the edge farthest from the player
-        const cands = [[W / 2, 20], [W / 2, H - 20], [20, H / 2], [W - 20, H / 2], [20, 20], [W - 20, 20], [20, H - 20], [W - 20, H - 20]];
-        let best = cands[0], bd = -1;
-        for (const c of cands) { const d = V.dist(c[0], c[1], p.x, p.y); if (d > bd) { bd = d; best = c; } }
-        const e = makeEntity(s, 'shade', best[0], best[1], 'enemy');
-        e.speed = s.bal.shadeSpeed;
-        if (s.mods.blackBell) { e.maxHp = 2; e.hp = 2; }
-        computeAtk(s, e);
-        ev(s, 'shade', { x: e.x, y: e.y, id: e.id });
-      }
+      if (n < 4) spawnShade(s, false);
     }
   }
 

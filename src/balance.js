@@ -68,8 +68,8 @@
     budgetActAdd: [0, 0, 0, 0], // extra enemy budget by act (more enemies mostly meant more essence, not more danger)
     eliteBudgetMul: 1.35,
     ossuaryBudgetMul: 0.6,
-    windupMulByAct: [0, 1.0, 0.75, 0.62],
-    eliteChanceByAct: [0, 0.0, 0.25, 0.45],
+    windupMulByAct: [0, 1.0, 0.75, 0.58],
+    eliteChanceByAct: [0, 0.0, 0.25, 0.55],
     extraElites: 0,
     eliteCost: 2, // elites consume extra budget: fewer, tougher enemies
     formCall: 0.3, // each owned form perk makes bodies it fits this much likelier to spawn (max 2 counted per body)
@@ -112,6 +112,20 @@
     // bosses
     bossExtraPattern: false,
     finalHpMul: 1, // the Bone King's HP multiplier (Grave 10 raises it)
+    kingWindupMul: 0.85, // the Bone King's wind-ups (the other bosses keep act I's 1.0; Grave 5 shortens this too)
+
+    // relics
+    lanternRadius: 160, // Grave Lantern: husks this close to you do not fade
+    knellEvery: 3, // Death Knell: every 3rd kill of yours in one chain tolls...
+    knellWindow: 3, // ...a chain: each kill within this many world seconds of the last
+    knellRadius: 360, // ...stunning and marking (+2 on your next hit) every enemy this close to you (never a boss)...
+    knellStun: 1.5, // ...for this long (world seconds)
+
+    // act III's halls: the Bone King's decrees reach them (world seconds; the fuse is his, 1.25 s)
+    hallDecreeFirst: 6,
+    hallDecreeEvery: 9,
+    hallDecreeDmg: 1,
+    hallDecreeKinds: { hunt: 4, cross: 4, rows: 1, checker: 1 },
 
     // hazards
     bellInterval: 6,
@@ -124,7 +138,7 @@
     { name: 'Grave 2', desc: 'Rot works 25% faster.', apply: (b) => { b.rotMul *= 1.25; } },
     { name: 'Grave 3', desc: 'Husks last 1.8 s.', apply: (b) => { b.huskTime = 1.8; } },
     { name: 'Grave 4', desc: 'Only 2 starting husks.', apply: (b) => { b.startHusks = 2; } },
-    { name: 'Grave 5', desc: 'Wind-ups are 15% shorter.', apply: (b) => { b.windupMulByAct = b.windupMulByAct.map((v) => v * 0.85); } },
+    { name: 'Grave 5', desc: 'Wind-ups are 15% shorter.', apply: (b) => { b.windupMulByAct = b.windupMulByAct.map((v) => v * 0.85); b.kingWindupMul *= 0.85; } },
     { name: 'Grave 6', desc: 'Dread tolls at 30 s.', apply: (b) => { b.dreadDelay = 30; } },
     { name: 'Grave 7', desc: 'Shrines cost +50%. Drafts offer 2.', apply: (b) => { b.shrinePerk = 9; b.shrineReroll = 3; b.shrineMend = 5; b.shrinePurge = 9; b.draftSize = 2; } },
     { name: 'Grave 8', desc: 'Bosses gain a new pattern.', apply: (b) => { b.bossExtraPattern = true; } },

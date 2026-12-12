@@ -138,8 +138,41 @@
       document.getElementById('fps').classList.toggle('hidden', !st.fps && !PERF);
       document.getElementById('fps').classList.toggle('perf', PERF);
       PZ.Audio.setVolume(st.volume);
-      if (this.renderer && this.renderer.res !== st.res) { this.renderer.res = st.res; this.renderer.resize(); } // detail: the scene's resolution
+      PZ.Music.setVolume(st.music);
+      if (st.res !== 'sharp' && st.res !== 'fast') st.res = 'auto'; // (older saves said 'balanced')
+      const r = this.renderer;
+      if (r) {
+        if (r.res !== st.res) { r.res = st.res; r.autoScale = 1; this.gov = null; r.resize(); } // detail: the scene's resolution
+        r.dirty = true; // a palette change shows on a held menu frame
+      }
       UI.save(this.store);
+    },
+
+    // Auto detail: while frames run slow in play (under 50 a second, two seconds running), the scene is drawn a
+    // step coarser; the dither hides most of it. Now and then it tries a step finer again, and if that runs slow
+    // it steps back and waits twice as long before the next try (a 60 Hz display never shows its headroom).
+    govern(dt, mode) {
+      const r = this.renderer, LV = [1, 0.85, 0.72, 0.6, 0.5];
+      if (this.store.settings.res !== 'auto' || mode !== 'play' || this.transitioning || document.hidden) { if (this.gov) this.gov.acc = this.gov.n = 0; return; }
+      const g = this.gov || (this.gov = { acc: 0, n: 0, slow: 0, good: 0, level: 0, wait: 20, next: 20, probing: false });
+      if (dt > 0.25) { g.acc = g.n = 0; return; } // a hitch (a cache rebuilt, a tab switch), not a frame rate
+      g.acc += dt; g.n++;
+      if (g.acc < 1) return;
+      const fps = g.n / g.acc; g.acc = g.n = 0;
+      let to = g.level;
+      if (fps < 50) {
+        g.good = 0;
+        if (++g.slow >= (g.probing ? 1 : 2) && g.level < LV.length - 1) {
+          to = g.level + 1; g.slow = 0;
+          if (g.probing) { g.wait = Math.min(160, g.wait * 2); g.probing = false; }
+          g.next = g.wait;
+        }
+      } else {
+        g.slow = 0;
+        if (g.probing && ++g.good >= 5) g.probing = false;
+        if (g.level > 0 && !g.probing && --g.next <= 0) { to = g.level - 1; g.probing = true; g.good = 0; g.next = g.wait; }
+      }
+      if (to !== g.level) { g.level = to; r.autoScale = LV[to]; r.resize(); }
     },
 
     // ---- transitions: dissolve to the background color, swap, dissolve back
@@ -418,10 +451,26 @@
         PZ.Audio.uiSound('resonance');
         this.bannerAt = performance.now();
       }
+      // Behind a menu the world is frozen: once the dim has settled, the last frame stays on screen and the scene
+      // is not drawn again (each frame would cost a full upload into WebGL for no change). Under the build peek,
+      // which covers it all, it stops at once. A resize or a palette change draws it again.
+      const still = mode !== 'play' && mode !== 'title' && !this.transitioning;
+      const covered = still && UI.peekOpen();
+      const hold = still && !r.dirty && (covered || Math.abs(dimT - r.dim) < 0.004) ? (covered ? 2 : 1) : 0;
       const tDraw = performance.now();
-      r.render(s, alpha, dt, mode);
+      if (!hold || r.held !== hold) { r.render(s, alpha, dt, mode); r.dirty = false; }
+      else r.postMs = 0;
+      r.held = hold;
       this.drawMs = performance.now() - tDraw;
+      this.govern(dt, mode);
       PZ.Audio.setTimeScale(mode === 'play' && s ? s.timeScale : 1, mode === 'play' && !!s && !s.outcome);
+      // the score follows the floor: its clock is world time, its layers the state of the fight
+      const live = (this.state === 'play' || this.state === 'pause') && this.s ? this.s : null;
+      PZ.Music.update(dt, {
+        state: this.state, act: live && live.act, bossFloor: !!(live && live.boss), boss: !!(live && live.boss && !PZ.Bosses.allDead(live)), ts: live ? live.timeScale : 1,
+        spirit: !!(live && live.player && live.player.body === 'spirit'), attackers: live ? live.attackers : 0,
+        tolled: !!(live && live.dreadTolled), outcome: live ? live.outcome : null,
+      });
       const ms = performance.now() - t0;
       this.perf(dt, ms, s);
     },
@@ -433,6 +482,7 @@
       const P = this.pf || (this.pf = { sim: 0, steps: 0, draw: 0, post: 0, cpu: 0, worst: 0 });
       P.sim += this.simMs || 0; P.steps += this.simSteps || 0; P.draw += (this.drawMs || 0) - (this.renderer.postMs || 0); P.post += this.renderer.postMs || 0; P.cpu += ms;
       P.worst = Math.max(P.worst, dt * 1000);
+      if (PERF) this.renderer.prof = this.renderer.prof || {}; else this.renderer.prof = null;
       this.simMs = 0; this.simSteps = 0;
       if (this.fpsAcc > 0.5) {
         const n = this.fpsN, f = Math.round(n / this.fpsAcc);
@@ -441,9 +491,11 @@
           let parts = 0;
           for (const q of r.fx.parts) if (q.on) parts++;
           fps.textContent = `${f} FPS · worst ${P.worst.toFixed(0)} ms\n` +
-            `cpu ${(P.cpu / n).toFixed(1)} ms: sim ${(P.sim / n).toFixed(1)} (${(P.steps / n).toFixed(1)} steps) · draw ${((P.draw - P.post) / n).toFixed(1)} · post ${(P.post / n).toFixed(1)}\n` +
-            `scene ${r.scene.width}×${r.scene.height} → ${r.glCanvas.width}×${r.glCanvas.height}` +
-            (s ? `\nents ${s.entities.length} · bolts ${s.projs.length} · fx ${parts}` : '');
+            `cpu ${(P.cpu / n).toFixed(1)} ms: sim ${(P.sim / n).toFixed(1)} (${(P.steps / n).toFixed(1)} steps) · draw ${(P.draw / n).toFixed(1)} · post ${(P.post / n).toFixed(1)}\n` +
+            `scene ${r.scene.width}×${r.scene.height} → ${r.glCanvas.width}×${r.glCanvas.height} · detail ${this.store.settings.res}${this.store.settings.res === 'auto' ? ' ×' + (r.autoScale || 1) : ''}${r.held ? ' · held' : ''}` +
+            (s ? `\nents ${s.entities.length} · bolts ${s.projs.length} · fx ${parts} · voices ${PZ.Audio.voices}` : '') +
+            (r.prof ? '\n' + Object.entries(r.prof).map(([k, v]) => k + ' ' + (v / n).toFixed(1)).join(' · ') : '');
+          if (r.prof) for (const k in r.prof) r.prof[k] = 0;
         } else if (this.store.settings.fps) fps.textContent = f + ' FPS';
         this.fpsAcc = 0; this.fpsN = 0;
         this.pf = null;

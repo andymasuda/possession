@@ -30,7 +30,6 @@
       // floating text: damage numbers, multi-kill callouts (real time)
       this.nums = pool(48, () => ({ x: 0, y: 0, vx: 0, text: '', size: 12, life: 0, max: 1, g: 1, boxed: false, rise: 24 }));
       this.cur = { p: { i: 0 }, s: { i: 0 }, r: { i: 0 }, g: { i: 0 }, v: { i: 0 }, w: { i: 0 }, n: { i: 0 } };
-      this.fonts = [];
       this.reduceMotion = false;
     }
 
@@ -213,7 +212,9 @@
         }
         if (g.kind === 'line') {
           ctx.strokeStyle = G(lum); ctx.lineWidth = g.R * 2 * (1 - t * 0.5); ctx.lineCap = 'round';
-          ctx.beginPath(); ctx.moveTo(g.x, g.y); ctx.lineTo(g.r0, g.half); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(g.x, g.y);
+          if (g.x === g.r0 && g.y === g.half) { ctx.arc(g.x, g.y, ctx.lineWidth / 2, 0, TAU); ctx.fillStyle = G(lum); ctx.fill(); } // a dot, not a zero-length round-capped line (Firefox's slow path)
+          else { ctx.lineTo(g.r0, g.half); ctx.stroke(); }
           continue;
         }
         if (g.kind === 'smear') {
@@ -285,48 +286,80 @@
     for (let k = 0; k < NKEY; k++) {
       const a = cnt[k], b = end[k];
       if (a === b) continue;
-      ctx.beginPath();
       if (k < 32) {
+        // squares as solid fillRects: a path of them is new geometry every frame, which Firefox rasterizes on the
+        // CPU; a solid rect is a plain quad on the GPU in every browser
+        ctx.fillStyle = G(k / 31);
         for (let j = a; j < b; j++) {
           const p = P[order[j]], t = p.life / p.max;
           const s = p.size * (p.kind === 2 ? 1 : 0.5 + 0.5 * t);
-          ctx.rect(p.x - s / 2, p.y - s / 2, s, s);
+          ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s);
         }
-        ctx.fillStyle = G(k / 31); ctx.fill();
       } else {
+        ctx.beginPath();
         for (let j = a; j < b; j++) { const p = P[order[j]]; ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035); }
         ctx.strokeStyle = G(((k - 32) >> 4) / 31); ctx.lineWidth = ((k - 32) & 15) / 2; ctx.stroke();
       }
     }
   };
 
-  // Damage numbers / callouts: pop in with overshoot, rise, dissolve
+  // Damage numbers / callouts: pop in with overshoot, rise, dissolve. Each is a sprite made once per text and size,
+  // then scaled and faded with globalAlpha: text drawn straight into the scene at a new size or shade every frame
+  // is re-rasterized every frame in Firefox (strokeText most of all), and a burst of kills is a burst of numbers.
+  // A sprite holds two layers, side by side: the outline (black, filled through) and the face (white). The face
+  // over the outline at alpha lum is the old G(lum) face on a black outline, exactly.
+  FX.prototype.numSprite = function (text, px, ow, boxed) {
+    const key = text + '|' + px + '|' + ow + (boxed ? 'b' : '');
+    const cache = this.numCache || (this.numCache = new Map());
+    let sp = cache.get(key);
+    if (sp) { cache.delete(key); cache.set(key, sp); return sp; } // most recent last
+    const font = `800 ${px}px ${PZ.FONT}`, pad = Math.ceil(px * 0.3 + ow) + 2;
+    const c = document.createElement('canvas'), g = c.getContext('2d');
+    g.font = font;
+    const tw = Math.ceil(g.measureText(text).width), w = tw + pad * 2, h = Math.ceil(px * 1.3) + pad * 2;
+    c.width = boxed ? w : w * 2; c.height = h;
+    g.font = font; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    if (boxed) { g.fillStyle = '#000'; g.fillText(text, w / 2, h / 2 + px * 0.04); }
+    else {
+      g.strokeStyle = '#000'; g.fillStyle = '#000'; g.lineWidth = ow;
+      g.strokeText(text, w / 2, h / 2); g.fillText(text, w / 2, h / 2);
+      g.fillStyle = '#fff'; g.fillText(text, w + w / 2, h / 2);
+    }
+    sp = { c, w, h, tw, px };
+    cache.set(key, sp);
+    if (cache.size > 96) cache.delete(cache.keys().next().value);
+    return sp;
+  };
   FX.prototype.drawNums = function (ctx, U) {
     const G = PZ.Rigs.G;
-    const FONT = PZ.FONT;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    let lastFont = null;
+    let m = null, k = 1, smooth = false;
     for (const n of this.nums) {
       if (!n.on) continue;
+      if (!m) { m = ctx.getTransform(); k = Math.hypot(m.a, m.b) || 1; smooth = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = true; }
       const t = 1 - n.life / n.max;
       const pop = t < 0.14 ? 0.4 + 0.9 * V.ease.outBack(t / 0.14) : 1.3 - 0.3 * Math.min(1, (t - 0.14) / 0.2);
       const y = n.y - n.rise * V.ease.outCubic(Math.min(1, t * 1.6));
       const lum = n.g * (t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3);
-      const sz = Math.round(n.size * pop * U * 2) / 2; // half-px steps: font strings are cached and reused
-      const fk = sz * 2 | 0;
-      const font = this.fonts[fk] || (this.fonts[fk] = `800 ${sz}px ${FONT}`);
-      if (lastFont !== font) { ctx.font = font; lastFont = font; }
+      // the sprite is made at the size the number peaks at (scene px), and drawn scaled down from it
+      const px = Math.max(6, Math.round(n.size * 1.3 * U * k));
+      // the outline: 3.5 css px once the pop settles (at 1.0 of the 1.3 the sprite is made at)
+      const sp = this.numSprite(n.text, px, Math.round(3.5 * 1.3 * U * k * 2) / 2, n.boxed);
+      const f = (n.size * pop * U) / px; // world units per sprite px
+      const dw = sp.w * f, dh = sp.h * f, dx = n.x - dw / 2, dy = y - dh / 2;
       if (n.boxed) {
-        const w = ctx.measureText(n.text).width + sz * 0.5;
+        const sz = n.size * pop * U, w = sp.tw * f + sz * 0.5;
         ctx.fillStyle = G(lum); ctx.fillRect(n.x - w / 2, y - sz * 0.62, w, sz * 1.2);
-        ctx.fillStyle = '#000'; ctx.fillText(n.text, n.x, y + sz * 0.04);
+        ctx.drawImage(sp.c, 0, 0, sp.w, sp.h, dx, dy, dw, dh);
       } else {
-        ctx.strokeStyle = '#000'; ctx.lineWidth = 3.5 * U; ctx.strokeText(n.text, n.x, y);
-        ctx.fillStyle = G(lum); ctx.fillText(n.text, n.x, y);
+        ctx.drawImage(sp.c, 0, 0, sp.w, sp.h, dx, dy, dw, dh);
+        if (lum > 0.004) {
+          ctx.globalAlpha = Math.min(1, lum);
+          ctx.drawImage(sp.c, sp.w, 0, sp.w, sp.h, dx, dy, dw, dh);
+          ctx.globalAlpha = 1;
+        }
       }
     }
-    ctx.textBaseline = 'alphabetic';
+    if (m) ctx.imageSmoothingEnabled = smooth;
   };
 
   PZ.FX = FX;

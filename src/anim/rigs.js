@@ -5,6 +5,7 @@
   const PZ = (globalThis.PZ = globalThis.PZ || {});
   const V = PZ.V;
   const TAU = Math.PI * 2;
+  const BOMB_NECK = 0.38; // the bomber's neck leans this far right of straight up (rad)
 
   const GRAY = [];
   for (let i = 0; i <= 255; i++) GRAY.push('rgb(' + i + ',' + i + ',' + i + ')');
@@ -15,7 +16,7 @@
     rat: [6, 0.42, -1.05, 0.9, 0.06, 0.16],
     hound: [4, 0.4, -1.2, 0.88, 0.12, 0.2],
     lancer: [5, 0.38, -0.55, 0.86, 0.05, 0.5],
-    bomber: [4, 0.32, -0.85, 0.82, 0.18, 0.12],
+    bomber: [5, 0.26, -0.8, 0.7, 0.55, 0.1], // a stiff fuse cord: it sways a little, never wags
     phantom: [6, 0.5, -0.6, 0.93, 0.03, 0.7],
     leech: [4, 0.78, -0.55, 0.8, 0.15, 0.82],
     spirit: [9, 0.85, 0, 0.88, 0.0, 1],
@@ -89,9 +90,13 @@
       const c = CHAINS[e.body];
       const fa = a.facing.y;
       const ca = Math.cos(fa), sa = Math.sin(fa);
-      const rx = x + ca * c[2] * r, ry = y + sa * c[2] * r;
+      let rx = x + ca * c[2] * r, ry = y + sa * c[2] * r;
       let dx = -ca, dy = -sa;
-      if (e.body === 'bomber') { dx = -ca * 0.5; dy = -0.85; } // fuse curls upward
+      if (e.body === 'bomber') { // the fuse leaves the bomb's neck (upright on screen) and curls up and away from its heading
+        rx = x + Math.cos(a.axis) * a.off.y + Math.sin(BOMB_NECK) * 1.2 * r;
+        ry = y + a.bob + Math.sin(a.axis) * a.off.y - Math.cos(BOMB_NECK) * 1.2 * r;
+        dx = 0.45 - ca * 0.2; dy = -0.88;
+      }
       a.chain.update(dt, rx, ry, dx, dy, c[3], c[4]);
     }
     a.spin += dt * (e.state === 'windup' ? 6 : 1.2);
@@ -119,6 +124,49 @@
       ctx.lineTo(c.x[i], c.y[i]);
       ctx.stroke();
     }
+  }
+
+  // The bomber's fuse: a thick rope with its twist marked along it, burning down toward the bomb as it
+  // winds up (the spark rides the burning end, brighter and wilder as it nears the powder)
+  function drawFuse(ctx, a, P, r, col) {
+    const c = a.chain, n = c.n;
+    let L = 0; for (let i = 1; i < n; i++) L += Math.hypot(c.x[i] - c.x[i - 1], c.y[i] - c.y[i - 1]);
+    const keep = L * (1 - 0.8 * a.swell);
+    // walk the cord to the burning end
+    ctx.strokeStyle = col; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = 0.26 * r;
+    ctx.beginPath(); ctx.moveTo(c.x[0], c.y[0]);
+    let ex = c.x[0], ey = c.y[0], run = 0, dx = 0, dy = -1;
+    for (let i = 1; i < n && run < keep; i++) {
+      const sx = c.x[i] - c.x[i - 1], sy = c.y[i] - c.y[i - 1], d = Math.hypot(sx, sy) || 1e-6;
+      const u = Math.min(1, (keep - run) / d);
+      ex = c.x[i - 1] + sx * u; ey = c.y[i - 1] + sy * u; dx = sx / d; dy = sy / d;
+      ctx.lineTo(ex, ey); run += d;
+    }
+    ctx.stroke();
+    // the twist: short slanted marks along the cord
+    if (P.detail) {
+      ctx.strokeStyle = P.detail; ctx.lineWidth = 0.05 * r; ctx.beginPath();
+      let acc = 0;
+      for (let i = 1; i < n; i++) {
+        const sx = c.x[i] - c.x[i - 1], sy = c.y[i] - c.y[i - 1], d = Math.hypot(sx, sy) || 1e-6, ux = sx / d, uy = sy / d;
+        for (let s = 0.12 * r + Math.ceil((acc - 0.12 * r) / (0.26 * r)) * 0.26 * r - acc; s < d; s += 0.26 * r) { // marks every 0.26 r along the whole cord
+          if (acc + s > keep - 0.1 * r) break;
+          const px = c.x[i - 1] + ux * s, py = c.y[i - 1] + uy * s, w = 0.117 * r;
+          ctx.moveTo(px - uy * w - ux * w * 0.7, py + ux * w - uy * w * 0.7); ctx.lineTo(px + uy * w + ux * w * 0.7, py - ux * w + uy * w * 0.7);
+        }
+        acc += d;
+      }
+      ctx.stroke();
+    }
+    // the spark: a flickering star of rays, its center a hot dot
+    const hot = a.swell, rays = 5, R = r * (0.2 + 0.18 * hot) * 1.35;
+    ctx.strokeStyle = col; ctx.lineWidth = 0.0675 * r * (1 + hot); ctx.beginPath();
+    for (let k = 0; k < rays; k++) {
+      const an = a.t * (3 + 9 * hot) + (k / rays) * TAU, len = R * (0.55 + 0.45 * Math.abs(Math.sin(a.t * 37 + k * 2.1)));
+      ctx.moveTo(ex + Math.cos(an) * R * 0.25, ey + Math.sin(an) * R * 0.25); ctx.lineTo(ex + Math.cos(an) * len, ey + Math.sin(an) * len);
+    }
+    ctx.stroke();
+    ctx.fillStyle = col; ctx.beginPath(); circle(ctx, ex + dx * 0.02 * r, ey + dy * 0.02 * r, r * (0.09 + 0.05 * hot + 0.03 * Math.sin(a.t * 45)) * 1.35); ctx.fill();
   }
 
   // ---------------------------------------------------------------- rigs (local space, facing +x)
@@ -208,24 +256,44 @@
     ctx.fill();
   };
 
-  // A skull packed with powder: hollow eyes, a grin, the fuse out of its crown; it cracks as it swells
+  // A powder bomb: a ball with a raised neck, a glint, and a glaring skull emblem. The whole bomb stays
+  // upright on screen (only the fuse sways); iron doesn't stretch: as the fuse burns down it cracks and
+  // rattles, rigid, on the spot.
   RIG.bomber = (ctx, r, P, a, e) => {
-    const sw = 1 + a.swell * 0.28 + (a.swell > 0.6 ? Math.sin(a.t * 60) * 0.05 : 0);
-    ctx.beginPath(); circle(ctx, -0.08 * r * sw, 0, r * sw); ctx.roundRect(0.3 * r * sw, -0.52 * r, 0.82 * r * sw, 1.04 * r, 0.3 * r); paint(ctx, P);
-    ctx.fillStyle = P.detail;
-    ctx.beginPath();
-    ellipse(ctx, 0.38 * r * sw, -0.4 * r, 0.27 * r, 0.24 * r, 0); ellipse(ctx, 0.38 * r * sw, 0.4 * r, 0.27 * r, 0.24 * r, 0);
-    ctx.moveTo(0.62 * r * sw, 0); ctx.lineTo(0.8 * r * sw, -0.11 * r); ctx.lineTo(0.8 * r * sw, 0.11 * r); ctx.closePath();
-    for (let i = -1; i <= 1; i++) ctx.rect(0.95 * r * sw, i * 0.26 * r - 0.04 * r, 0.17 * r * sw, 0.08 * r);
+    ctx.rotate(-(a.facing.y + a.lean.y));
+    if (a.swell > 0.35) { const k = (a.swell - 0.35) / 0.65; ctx.translate(Math.sin(a.t * 71) * 0.06 * r * k, Math.sin(a.t * 57 + 1.3) * 0.06 * r * k); ctx.rotate(Math.sin(a.t * 43) * 0.08 * k); }
+    // the neck (under the ball's rim), then the ball
+    ctx.save(); ctx.rotate(BOMB_NECK);
+    ctx.beginPath(); ctx.roundRect(-0.27 * r, -1.2 * r, 0.54 * r, 0.44 * r, 0.07 * r); paint(ctx, P);
+    ctx.restore();
+    ctx.beginPath(); circle(ctx, 0, 0, r); paint(ctx, P);
+    ctx.strokeStyle = P.fill === G(1) ? G(0.6) : G(0.5); ctx.lineWidth = 0.1 * r; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(0, 0, 0.76 * r, Math.PI + 0.5, Math.PI + 1.05); ctx.stroke();
+    // the skull: cranium and jaw in the detail ink, the sockets, nose and teeth notches cut back to the ball
+    const ink = P.detail, hole = P.fill, s = 1.05;
+    ctx.save(); ctx.translate(0, 0.04 * r); ctx.scale(s, s);
+    ctx.fillStyle = ink; ctx.beginPath();
+    circle(ctx, 0, -0.08 * r, 0.5 * r);
+    ctx.roundRect(-0.3 * r, 0.14 * r, 0.6 * r, 0.38 * r, 0.12 * r);
     ctx.fill();
+    ctx.fillStyle = hole; ctx.beginPath();
+    for (const sx of [-1, 1]) { // slanted, glaring sockets
+      ctx.moveTo(sx * 0.05 * r, 0); ctx.lineTo(sx * 0.38 * r, -0.2 * r);
+      ctx.quadraticCurveTo(sx * 0.4 * r, 0.14 * r, sx * 0.21 * r, 0.15 * r);
+      ctx.quadraticCurveTo(sx * 0.05 * r, 0.14 * r, sx * 0.05 * r, 0);
+    }
+    ctx.moveTo(0, 0.17 * r); ctx.lineTo(-0.06 * r, 0.28 * r); ctx.lineTo(0.06 * r, 0.28 * r); ctx.closePath();
+    for (const x of [-0.1, 0.1]) ctx.rect(x * r - 0.03 * r, 0.38 * r, 0.06 * r, 0.16 * r);
+    ctx.fill();
+    ctx.restore();
     if (a.swell > 0.15) {
       ctx.strokeStyle = P.detail; ctx.lineWidth = 0.08 * r; ctx.lineCap = 'round';
       ctx.beginPath();
       for (let i = 0; i < 3; i++) {
         const an = Math.PI + (i - 1) * 0.9, k = a.swell;
-        ctx.moveTo(Math.cos(an) * 1.0 * r * sw, Math.sin(an) * 1.0 * r * sw);
-        ctx.lineTo(Math.cos(an + 0.2) * (1 - 0.3 * k) * r * sw, Math.sin(an + 0.2) * (1 - 0.3 * k) * r * sw);
-        ctx.lineTo(Math.cos(an - 0.1) * (1 - 0.6 * k) * r * sw, Math.sin(an - 0.1) * (1 - 0.6 * k) * r * sw);
+        ctx.moveTo(Math.cos(an) * 1.0 * r, Math.sin(an) * 1.0 * r);
+        ctx.lineTo(Math.cos(an + 0.2) * (1 - 0.3 * k) * r, Math.sin(an + 0.2) * (1 - 0.3 * k) * r);
+        ctx.lineTo(Math.cos(an - 0.1) * (1 - 0.6 * k) * r, Math.sin(an - 0.1) * (1 - 0.6 * k) * r);
       }
       ctx.stroke();
     }
@@ -640,13 +708,8 @@
         for (let i = ch.n - 1; i >= 0; i--) ctx.lineTo(ch.x[i], ch.y[i] + (1 - i / ch.n) * r * 0.2);
         ctx.fill();
       } else {
-        drawChain(ctx, a, P, c[5] * r * 1.2, c[5] * r * 0.3, col);
-        if (body === 'bomber') {
-          const ch = a.chain, k = ch.n - 1;
-          const fl = 0.5 + 0.5 * Math.sin(a.t * 40);
-          ctx.fillStyle = P.outline || P.fill;
-          ctx.beginPath(); circle(ctx, ch.x[k], ch.y[k], r * (0.22 + 0.12 * fl + a.swell * 0.25)); ctx.fill();
-        }
+        if (body === 'bomber') drawFuse(ctx, a, P, r, col);
+        else drawChain(ctx, a, P, c[5] * r * 1.2, c[5] * r * 0.3, col);
       }
     }
 
@@ -659,7 +722,7 @@
     const ax = a.axis;
     const s = a.stretch.y;
     ctx.rotate(ax);
-    ctx.scale(s, 1 / Math.max(0.6, s));
+    if (body !== 'bomber') ctx.scale(s, 1 / Math.max(0.6, s)); // bone doesn't stretch
     ctx.translate(a.off.y, 0);
     ctx.rotate(-ax);
     ctx.rotate(a.facing.y + a.lean.y);

@@ -148,4 +148,31 @@ const stunned = (r) => has(r.evs, 'deflect') && !r.hurt && r.stun >= 0.9 && r.st
   check('host-only perks (Ossify, Grudge) do not apply to allies', hp0 - foe.hp === 1, 'took ' + (hp0 - foe.hp));
 }
 
+// ---------------------------------------------------------------- act III: the King's decrees reach the halls
+function hallFloor(floor, type) {
+  const r = PZ.Run.newRun('hall-scn', 0);
+  r.floor = floor; r.nextType = type;
+  r.carry = { body: 'brute', hp: 5, maxHp: 5, elite: null, rot: 0 };
+  const s = PZ.Run.beginFloor(r);
+  s.startPhase = false;
+  return s;
+}
+{
+  check('hall decrees: on act III combat and elite floors, not on ossuaries, bosses or earlier acts',
+    !!hallFloor(10, 'combat').hall && !!hallFloor(9, 'elite').hall && !hallFloor(11, 'ossuary').hall && !hallFloor(12, 'boss').hall && !hallFloor(7, 'combat').hall);
+  const s = hallFloor(10, 'combat');
+  for (const e of s.entities) if (!e.isPlayer) e.alive = false; // nobody else on the floor
+  const p = s.player; p.x = p.px = 640; p.y = p.py = 400; p.invuln = 0; p.noRot = true;
+  const evs = [];
+  // stand still: the world (and the fuse) waits
+  run(s, () => ({ wait: false }), () => s.realT > 10, 1200, evs);
+  check('  standing still, no decree comes (world time is frozen)', !has(evs, 'decree') && p.hp === 5, 'decrees=' + evs.filter((e) => e.type === 'decree').length);
+  // let the world run: the first decree is named after hallDecreeFirst s, and its stones erupt after the fuse
+  run(s, () => ({ wait: true }), () => has(evs, 'spikes') || s.t > 12, 3000, evs);
+  const d = evs.find((e) => e.type === 'decree');
+  check('  a decree is named, then its stones erupt', d && d.hall && has(evs, 'spikes'), d ? d.kind : 'none');
+  const marked = d && ['hunt', 'cross'].indexOf(d.kind) >= 0; // these always take your stone
+  if (marked) check('  standing on its stone costs your host 1 HP', p.hp === 4, 'hp=' + p.hp);
+}
+
 summary('boss and ally scenarios');

@@ -17,7 +17,7 @@
       if (!AC) return;
       const ctx = (this.ctx = new AC());
       this.master = ctx.createGain();
-      const comp = ctx.createDynamicsCompressor();
+      const comp = (this.comp = ctx.createDynamicsCompressor()); // music joins here, after the sound volume
       comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 5; comp.attack.value = 0.002; comp.release.value = 0.15;
       this.master.connect(comp); comp.connect(ctx.destination);
       // world bus: muffled by frozen time
@@ -44,9 +44,12 @@
       this.setVolume(vol === undefined ? this.vol : vol);
     },
 
+    // the volume sliders are an audio taper: half way is 15% of full (what sounded right), and the ear
+    // hears equal steps either side of it. Music uses it too.
+    taper(v) { return Math.pow(Math.max(0, Math.min(1, v)), 2.737); },
     setVolume(v) {
       this.vol = v;
-      if (this.ok) this.master.gain.setTargetAtTime(v * 0.9, this.ctx.currentTime, 0.05);
+      if (this.ok) this.master.gain.setTargetAtTime(this.taper(v) * 0.9, this.ctx.currentTime, 0.05);
     },
 
     // ts: world time scale (0..1); playing: whether a floor is live (drone only then)
@@ -186,6 +189,7 @@
       this.bell(98, 0.18 * v, 3, this.master, 0.05);
       this.bell(103.6, 0.12 * v, 3, this.master, 0.06);
     },
+    knell() { if (this.gate('knell', 0.3)) { this.bell(165, 0.2, 2.2, null); this.noise(0.04, 'bandpass', 1400, 1400, 2, 0.12, null); } }, // Death Knell: a smaller bell than the Dread's
     toll() { if (this.gate('toll', 1)) { this.bell(110, 0.28, 4.5, this.master); this.noise(0.05, 'bandpass', 1800, 1800, 2, 0.15, this.master); } },
     bellPulse() { if (this.gate('bellp', 0.2)) this.bell(330, 0.1, 1.4, null); },
     portal() {

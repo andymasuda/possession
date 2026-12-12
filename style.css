@@ -242,6 +242,14 @@ body { cursor: crosshair; }
 .seg button { font-family: var(--mono); font-size: 11px; letter-spacing: .2em; background: var(--bg); color: var(--fg); border: 1px solid var(--fg); padding: 7px 12px; cursor: pointer; text-transform: uppercase; }
 .seg button + button { border-left: none; }
 .seg button.on { background: var(--fg); color: var(--bg); }
+.vol { display: flex; align-items: center; gap: 12px; }
+.vol span { font-size: 11px; letter-spacing: .2em; text-transform: uppercase; min-width: 4.5ch; text-align: right; }
+/* two colors: a hollow track that fills as it rises, a solid upright handle */
+.vol input { -webkit-appearance: none; appearance: none; width: 180px; height: 14px; margin: 0; padding: 2px; box-sizing: border-box; cursor: pointer; border: 1px solid var(--fg); background: linear-gradient(to right, var(--fg) var(--p, 50%), var(--bg) var(--p, 50%)) content-box; }
+.vol input:focus-visible { outline: 1px dashed var(--fg); outline-offset: 3px; }
+.vol input::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 10px; height: 22px; background: var(--fg); border: 2px solid var(--bg); outline: 1px solid var(--fg); cursor: grab; }
+.vol input::-moz-range-thumb { width: 10px; height: 22px; background: var(--fg); border: 2px solid var(--bg); outline: 1px solid var(--fg); border-radius: 0; box-sizing: border-box; cursor: grab; }
+.vol input::-moz-range-track { background: transparent; border: none; }
 
 /* codex */
 .codex { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; width: min(900px, 92vw); max-height: 60vh; overflow: auto; padding: 4px; }

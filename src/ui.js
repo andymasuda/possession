@@ -11,7 +11,7 @@
   function defaults() {
     return {
       v: VERSION,
-      settings: { palette: 'ink', shake: 1, reduceMotion: false, dither: 1, fps: false, volume: 0.7, res: 'balanced' },
+      settings: { palette: 'ink', shake: 1, reduceMotion: false, fps: false, volume: 0.5, music: 0.5, taper: true, res: 'auto' },
       unlocked: 0, records: {}, codex: { bodies: {}, perks: {}, elites: {}, foes: {} }, runs: 0,
       // meta: deeds done/progress, rewards opened, best Grave won per nature, the waiting revenant,
       // your record in each body, bosses met and slain by act
@@ -30,6 +30,10 @@
       // v1 → v2: relics you have already met stay open when deed locks arrive
       for (const r of PZ.RELICS || []) if (out.codex.perks[r.id]) out.meta.open[r.id] = true;
     }
+    // Black Bell was replaced by Death Knell (the Opposite Hours reward): whoever had the Bell opens the Knell
+    if (out.meta.open.blackbell || out.codex.perks.blackbell) out.meta.open.knell = true;
+    // the volume sliders became an audio taper (half way = the old 15%): old levels start over at half
+    if (d.settings && !d.settings.taper) Object.assign(out.settings, { volume: 0.5, music: 0.5, taper: true });
     out.v = VERSION;
     return out;
   }
@@ -407,7 +411,7 @@
       const desc = t === 'boss' ? PZ.Bosses.SUBTITLES[act] : R.desc;
       h += `<button class="door ${t === 'boss' ? 'boss' : ''}" data-i="${i}" style="animation-delay:${i * 110}ms"><div class="d-glyph">${R.g}</div><div class="d-name">${esc(name)}</div><div class="d-desc">${esc(desc)}</div></button>`;
     });
-    setScreen(`<div class="scr"><h2>Floor ${next}${PZ.Run.isBossFloor(next) ? '' : ' · choose a door'}</h2><div class="sub dim">act ${ROMAN[act]} · ◆ ${run.essence}</div><div class="row">${h}</div></div>`);
+    setScreen(`<div class="scr"><h2>Floor ${next}${PZ.Run.isBossFloor(next) ? '' : ' · choose a door'}</h2><div class="sub"><span class="dim">act ${ROMAN[act]} · ◆ ${run.essence} essence</span></div><div class="row">${h}</div></div>`);
     screen().querySelectorAll('.door').forEach(tilt);
     screen().onclick = (ev) => { const d = ev.target.closest('.door'); if (d) onPick(types[parseInt(d.dataset.i, 10)]); };
     keys((ev) => { const n = parseInt(ev.key, 10); if (n >= 1 && n <= types.length) { onPick(types[n - 1]); return true; } if (ev.key === 'Enter' && types.length === 1) { onPick(types[0]); return true; } });
@@ -616,18 +620,32 @@
         return `<button class="sw ${st.palette === k ? 'on' : ''}" data-pal="${k}" title="${p.name}" style="background:${p.bg};border-color:${p.fg}"><i style="background:${p.fg};clip-path:polygon(0 0,100% 0,0 100%)"></i></button>`;
       }).join('');
       const seg = (key, opts) => `<div class="seg">${opts.map(([v, l]) => `<button data-set="${key}" data-v="${v}" class="${String(st[key]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+      const pct = (v) => (v > 0 ? Math.round(v * 100) + '%' : 'off');
+      const slider = (key) => `<div class="vol"><input type="range" data-vol="${key}" min="0" max="1" step="0.05" value="${st[key]}" style="--p:${st[key] * 100}%" aria-label="${key}"><span>${pct(st[key])}</span></div>`;
       setScreen(`<div class="scr deep"><h2>Settings</h2><div class="set">
         <div class="line"><span>Palette</span><div class="swatches">${sw}</div></div>
         <div class="line"><span>${esc(PZ.PALETTES[st.palette].name)}</span><span class="dim">two colors, always</span></div>
-        <div class="line"><span>Sound</span>${seg('volume', [[0, 'off'], [0.35, 'low'], [0.7, 'med'], [1, 'full']])}</div>
+        <div class="line"><span>Sound</span>${slider('volume')}</div>
+        <div class="line"><span>Music</span>${slider('music')}</div>
         <div class="line"><span>Screen shake</span>${seg('shake', [[0, 'off'], [0.5, 'low'], [1, 'full']])}</div>
         <div class="line"><span>Reduce motion</span>${seg('reduceMotion', [[false, 'off'], [true, 'on']])}</div>
-        <div class="line"><span>Dither grain</span>${seg('dither', [[1, 'fine'], [2, 'medium'], [3, 'coarse']])}</div>
-        <div class="line"><span>Detail</span>${seg('res', [['sharp', 'sharp'], ['balanced', 'balanced'], ['fast', 'fast']])}</div>
+        <div class="line"><span>Detail</span>${seg('res', [['auto', 'auto'], ['sharp', 'sharp'], ['fast', 'fast']])}</div>
         <div class="line"><span>FPS counter</span>${seg('fps', [[false, 'off'], [true, 'on']])}</div>
       </div><button class="btn" data-a="back">Back</button></div>`);
     };
     render();
+    // the volume sliders: heard live while dragging, saved on release (a sound blip lets you judge the level)
+    screen().oninput = (ev) => {
+      const t = ev.target; if (!t.dataset || !t.dataset.vol) return;
+      const v = parseFloat(t.value); st[t.dataset.vol] = v;
+      t.style.setProperty('--p', v * 100 + '%'); t.nextElementSibling.textContent = v > 0 ? Math.round(v * 100) + '%' : 'off';
+      if (t.dataset.vol === 'volume') PZ.Audio.setVolume(v); else PZ.Music.setVolume(v);
+    };
+    screen().onchange = (ev) => {
+      const t = ev.target; if (!t.dataset || !t.dataset.vol) return;
+      app.applySettings();
+      if (t.dataset.vol === 'volume' && PZ.Audio.ok) PZ.Audio.mark();
+    };
     screen().onclick = (ev) => {
       const t = ev.target.closest('button'); if (!t) return;
       if (t.dataset.pal) { st.palette = t.dataset.pal; app.applySettings(); render(); }

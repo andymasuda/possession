@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · bomber variants</title>
+<style>
+  body { background: #111; color: #e8e0cc; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 24px; }
+  h1 { letter-spacing: .3em; font-size: 15px; margin: 0 0 4px; }
+  .note { opacity: .7; font-size: 12px; margin: 0 0 18px; max-width: 900px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 16px; }
+  .card { border: 1px solid #333; padding: 10px; width: 300px; }
+  .card h2 { font-size: 13px; letter-spacing: .15em; margin: 0 0 2px; }
+  .card p { margin: 0 0 8px; opacity: .75; font-size: 12px; min-height: 54px; }
+  canvas { display: block; background: #1a1a1a; margin-bottom: 6px; }
+  .lbl { font-size: 11px; opacity: .55; margin: 2px 0 8px; }
+  .zooms { display: flex; gap: 6px; }
+  button { background: none; color: inherit; border: 1px solid #e8e0cc; font: inherit; padding: 4px 10px; margin: 0 4px; cursor: pointer; }
+  button.on { background: #e8e0cc; color: #1a1a1a; }
+</style>
+</head>
+<body>
+<h1>BOMBER · VARIANTS</h1>
+<p class="note">Each card shows the same animation loop: it idles, then winds up to detonate (the fuse burns down and it rattles), then rests.
+Top left: enemy colours. Top right: as your host. Bottom: actual game size, mixed in with a rat, an archer, a hound and a brute. Judge by the bottom one.</p>
+<p class="note">Enemy body colour:
+  <button data-dark="0" class="on">Light (the game's rule: enemies are light, your host is dark)</button>
+  <button data-dark="1">Dark (like your references)</button></p>
+<div class="grid" id="grid"></div>
+
+<script src="../src/vec.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script>
+(function () {
+  const TAU = Math.PI * 2;
+  // Ink & Bone: grey v maps between the background and the foreground, as the post pass does
+  const BG = [0x1a, 0x1a, 0x1a], FG = [0xe8, 0xe0, 0xcc];
+  const G = (v) => 'rgb(' + BG.map((b, i) => Math.round(b + (FG[i] - b) * v)).join(',') + ')';
+  const circle = (ctx, x, y, r) => { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, TAU); };
+  const ellipse = (ctx, x, y, rx, ry, rot) => { ctx.moveTo(x + rx * Math.cos(rot), y + rx * Math.sin(rot)); ctx.ellipse(x, y, rx, ry, rot, 0, TAU); };
+  const paint = (ctx, P) => { if (P.fill) { ctx.fillStyle = P.fill; ctx.fill(); } if (P.outline) { ctx.strokeStyle = P.outline; ctx.lineWidth = P.lw; ctx.stroke(); } };
+
+  // the game's fuse, with the cord width as a parameter
+  function drawFuse(ctx, c, a, P, r, col, w) {
+    const n = c.n;
+    let L = 0; for (let i = 1; i < n; i++) L += Math.hypot(c.x[i] - c.x[i - 1], c.y[i] - c.y[i - 1]);
+    const keep = L * (1 - 0.8 * a.swell);
+    ctx.strokeStyle = col; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = w * r;
+    ctx.beginPath(); ctx.moveTo(c.x[0], c.y[0]);
+    let ex = c.x[0], ey = c.y[0], run = 0, dx = 0, dy = -1;
+    for (let i = 1; i < n && run < keep; i++) {
+      const sx = c.x[i] - c.x[i - 1], sy = c.y[i] - c.y[i - 1], d = Math.hypot(sx, sy) || 1e-6;
+      const u = Math.min(1, (keep - run) / d);
+      ex = c.x[i - 1] + sx * u; ey = c.y[i - 1] + sy * u; dx = sx / d; dy = sy / d;
+      ctx.lineTo(ex, ey); run += d;
+    }
+    ctx.stroke();
+    if (P.detail && w > 0.15) { // twist marks scale with the cord
+      ctx.strokeStyle = P.detail; ctx.lineWidth = 0.05 * r; ctx.beginPath();
+      let acc = 0;
+      for (let i = 1; i < n; i++) {
+        const sx = c.x[i] - c.x[i - 1], sy = c.y[i] - c.y[i - 1], d = Math.hypot(sx, sy) || 1e-6, ux = sx / d, uy = sy / d;
+        for (let s = 0.12 * r + Math.ceil((acc - 0.12 * r) / (0.26 * r)) * 0.26 * r - acc; s < d; s += 0.26 * r) {
+          if (acc + s > keep - 0.1 * r) break;
+          const px = c.x[i - 1] + ux * s, py = c.y[i - 1] + uy * s, ww = w * 0.45 * r;
+          ctx.moveTo(px - uy * ww - ux * ww * 0.7, py + ux * ww - uy * ww * 0.7); ctx.lineTo(px + uy * ww + ux * ww * 0.7, py - ux * ww + uy * ww * 0.7);
+        }
+        acc += d;
+      }
+      ctx.stroke();
+    } else if (P.detail) {
+      ctx.strokeStyle = P.detail; ctx.lineWidth = 0.035 * r; ctx.beginPath();
+      let acc = 0;
+      for (let i = 1; i < n; i++) {
+        const sx = c.x[i] - c.x[i - 1], sy = c.y[i] - c.y[i - 1], d = Math.hypot(sx, sy) || 1e-6, ux = sx / d, uy = sy / d;
+        for (let s = 0.1 * r + Math.ceil((acc - 0.1 * r) / (0.2 * r)) * 0.2 * r - acc; s < d; s += 0.2 * r) {
+          if (acc + s > keep - 0.08 * r) break;
+          const px = c.x[i - 1] + ux * s, py = c.y[i - 1] + uy * s, ww = 0.055 * r;
+          ctx.moveTo(px - uy * ww - ux * ww * 0.7, py + ux * ww - uy * ww * 0.7); ctx.lineTo(px + uy * ww + ux * ww * 0.7, py - ux * ww + uy * ww * 0.7);
+        }
+        acc += d;
+      }
+      ctx.stroke();
+    }
+    const hot = a.swell, rays = 5, k = w > 0.15 ? 1.35 : 1, R = r * (0.2 + 0.18 * hot) * k;
+    ctx.strokeStyle = col; ctx.lineWidth = 0.05 * r * (1 + hot) * k; ctx.beginPath();
+    for (let q = 0; q < rays; q++) {
+      const an = a.t * (3 + 9 * hot) + (q / rays) * TAU, len = R * (0.55 + 0.45 * Math.abs(Math.sin(a.t * 37 + q * 2.1)));
+      ctx.moveTo(ex + Math.cos(an) * R * 0.25, ey + Math.sin(an) * R * 0.25); ctx.lineTo(ex + Math.cos(an) * len, ey + Math.sin(an) * len);
+    }
+    ctx.stroke();
+    ctx.fillStyle = col; ctx.beginPath(); circle(ctx, ex + dx * 0.02 * r, ey + dy * 0.02 * r, r * (0.09 + 0.05 * hot + 0.03 * Math.sin(a.t * 45)) * k); ctx.fill();
+  }
+
+  function rattle(ctx, a, r) {
+    if (a.swell > 0.35) { const k = (a.swell - 0.35) / 0.65; ctx.translate(Math.sin(a.t * 71) * 0.06 * r * k, Math.sin(a.t * 57 + 1.3) * 0.06 * r * k); ctx.rotate(Math.sin(a.t * 43) * 0.08 * k); }
+  }
+  function cracks(ctx, a, r, P, cx, R) {
+    if (a.swell <= 0.15) return;
+    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.08 * r; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < 3; i++) {
+      const an = Math.PI + (i - 1) * 0.9, k = a.swell;
+      ctx.moveTo(cx + Math.cos(an) * R, Math.sin(an) * R);
+      ctx.lineTo(cx + Math.cos(an + 0.2) * (1 - 0.3 * k) * R, Math.sin(an + 0.2) * (1 - 0.3 * k) * R);
+      ctx.lineTo(cx + Math.cos(an - 0.1) * (1 - 0.6 * k) * R, Math.sin(an - 0.1) * (1 - 0.6 * k) * R);
+    }
+    ctx.stroke();
+  }
+  function skull(ctx, r, P) {
+    ctx.beginPath(); circle(ctx, -0.08 * r, 0, r); ctx.roundRect(0.3 * r, -0.52 * r, 0.82 * r, 1.04 * r, 0.3 * r); paint(ctx, P);
+    ctx.fillStyle = P.detail; ctx.beginPath();
+    ellipse(ctx, 0.38 * r, -0.4 * r, 0.27 * r, 0.24 * r, 0); ellipse(ctx, 0.38 * r, 0.4 * r, 0.27 * r, 0.24 * r, 0);
+    ctx.moveTo(0.62 * r, 0); ctx.lineTo(0.8 * r, -0.11 * r); ctx.lineTo(0.8 * r, 0.11 * r); ctx.closePath();
+    for (let i = -1; i <= 1; i++) ctx.rect(0.95 * r, i * 0.26 * r - 0.04 * r, 0.17 * r, 0.08 * r);
+    ctx.fill();
+  }
+  // the iron nub the fuse comes out of, drawn upright on screen at (x, y)
+  function cap(ctx, r, P, x, y) {
+    ctx.beginPath(); ctx.roundRect(x - 0.24 * r, y - 0.2 * r, 0.48 * r, 0.34 * r, 0.06 * r); paint(ctx, P);
+    ctx.fillStyle = P.detail; ctx.fillRect(x - 0.24 * r, y - 0.03 * r, 0.48 * r, 0.06 * r);
+  }
+  // a skull face on a ball: two sockets and a stitched grin, in a frame where +x is "front"
+  function face(ctx, r, P, s, fx) {
+    ctx.fillStyle = P.detail; ctx.beginPath();
+    ellipse(ctx, fx, -0.3 * r * s, 0.22 * r * s, 0.2 * r * s, 0); ellipse(ctx, fx, 0.3 * r * s, 0.22 * r * s, 0.2 * r * s, 0);
+    ctx.fill();
+    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.08 * r * s; ctx.lineCap = 'round'; ctx.beginPath();
+    ctx.moveTo(fx + 0.42 * r * s, -0.34 * r * s); ctx.quadraticCurveTo(fx + 0.6 * r * s, 0, fx + 0.42 * r * s, 0.34 * r * s);
+    for (let i = -1; i <= 1; i++) { const y = i * 0.17 * r * s; ctx.moveTo(fx + 0.43 * r * s, y); ctx.lineTo(fx + 0.6 * r * s, y); }
+    ctx.stroke();
+  }
+
+  // ---- pirate bombs: a ball with a raised neck on top and a skull emblem upright on its face
+  const NECK = 0.38; // the neck leans right a little, like the references
+  function ball(ctx, r, P) {
+    ctx.save(); ctx.rotate(NECK);
+    ctx.beginPath(); ctx.roundRect(-0.27 * r, -1.2 * r, 0.54 * r, 0.44 * r, 0.07 * r); paint(ctx, P);
+    ctx.restore();
+    ctx.beginPath(); circle(ctx, 0, 0, r); paint(ctx, P);
+    ctx.strokeStyle = P.glint; ctx.lineWidth = 0.1 * r; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.arc(0, 0, 0.76 * r, Math.PI + 0.5, Math.PI + 1.05); ctx.stroke();
+  }
+  function skullEmblem(ctx, r, ink, hole, s, oy, eyes) {
+    ctx.save(); ctx.translate(0, oy * r); ctx.scale(s, s);
+    ctx.fillStyle = ink; ctx.beginPath();
+    circle(ctx, 0, -0.08 * r, 0.5 * r);
+    ctx.roundRect(-0.3 * r, 0.14 * r, 0.6 * r, 0.38 * r, 0.12 * r);
+    ctx.fill();
+    ctx.fillStyle = hole; ctx.beginPath();
+    if (eyes === 'angry') {
+      for (const sx of [-1, 1]) {
+        ctx.moveTo(sx * 0.05 * r, 0.0 * r); ctx.lineTo(sx * 0.38 * r, -0.2 * r);
+        ctx.quadraticCurveTo(sx * 0.4 * r, 0.14 * r, sx * 0.21 * r, 0.15 * r);
+        ctx.quadraticCurveTo(sx * 0.05 * r, 0.14 * r, sx * 0.05 * r, 0.0 * r);
+      }
+    } else {
+      ellipse(ctx, -0.2 * r, -0.02 * r, 0.15 * r, 0.17 * r, 0); ellipse(ctx, 0.2 * r, -0.02 * r, 0.15 * r, 0.17 * r, 0);
+    }
+    ctx.moveTo(0, 0.17 * r); ctx.lineTo(-0.06 * r, 0.28 * r); ctx.lineTo(0.06 * r, 0.28 * r); ctx.closePath();
+    ctx.fill();
+    for (const x of [-0.1, 0.1]) ctx.fillRect(x * r - 0.03 * r, 0.38 * r, 0.06 * r, 0.16 * r); // teeth notches
+    ctx.restore();
+  }
+  function crossbones(ctx, r, ink, oy) {
+    ctx.save(); ctx.translate(0, oy * r); ctx.fillStyle = ink;
+    for (const sg of [-1, 1]) {
+      ctx.save(); ctx.rotate(sg * 0.5); ctx.beginPath();
+      ctx.roundRect(-0.52 * r, -0.07 * r, 1.04 * r, 0.14 * r, 0.07 * r);
+      for (const x of [-0.55, 0.55]) { circle(ctx, x * r, -0.08 * r, 0.1 * r); circle(ctx, x * r, 0.08 * r, 0.1 * r); }
+      ctx.fill(); ctx.restore();
+    }
+    ctx.restore();
+  }
+  // the whole bomb is upright on screen: only the fuse sways, and it rattles as the fuse burns down
+  function pirate(opts) {
+    return function (ctx, r, P, a, e, rot) {
+      ctx.rotate(-rot); rattle(ctx, a, r);
+      ball(ctx, r, P);
+      if (opts.bones) { crossbones(ctx, r, P.detail, 0.46); skullEmblem(ctx, r, P.detail, P.fill, 0.74, -0.2, opts.eyes); }
+      else skullEmblem(ctx, r, P.detail, P.fill, 1.05, 0.04, opts.eyes);
+      cracks(ctx, a, r, P, 0, r);
+    };
+  }
+
+  const VARIANTS = [
+    { id: 'A', name: 'A · In the game now', desc: 'Drawn by the game\'s own code (src/anim/rigs.js).', game: true },
+    { id: 'F', name: 'F · Bomb, round-eyed skull', desc: 'Like your third reference: a ball, a neck on top, a rope fuse, and a big skull emblem with round sockets.', anchor: 'neck', fuseW: 0.26, body: pirate({ eyes: 'round' }) },
+    { id: 'G', name: 'G · Bomb, angry skull', desc: 'Like your second reference: the same bomb, but the skull glares with slanted eyes.', anchor: 'neck', fuseW: 0.26, body: pirate({ eyes: 'angry' }) },
+    { id: 'H', name: 'H · Bomb, skull & crossbones', desc: 'Like your first reference: a smaller skull over crossed bones. Busier: check it at game size.', anchor: 'neck', fuseW: 0.26, body: pirate({ eyes: 'round', bones: true }) },
+  ];
+
+  const DEFS = {
+    bomber: { r: 15, speed: 165, spring: { f: 3, z: 0.3, r: 1 } },
+    rat: { r: 11, speed: 265, spring: { f: 6, z: 0.6, r: 2 } },
+    hound: { r: 14, speed: 225, spring: { f: 4.5, z: 0.45, r: 1.5 } },
+    archer: { r: 13, speed: 175, spring: { f: 3.5, z: 0.5, r: 1 } },
+    brute: { r: 22, speed: 128, spring: { f: 2.2, z: 0.35, r: 0.5 } },
+  };
+
+  function makeEnt(body, x, y, facing, opts) {
+    const d = DEFS[body];
+    const e = { id: Math.random(), body, r: d.r, speed: d.speed, def: { spring: d.spring }, x, y, vx: 0, vy: 0, facing, adir: facing, state: 'move', st: 0, atk: { windup: 1 }, dist: 0, tx: x, ty: y, clock: Math.random() * 2, opts: opts || {} };
+    e.anim = PZ.Rigs.createAnim(e);
+    e.anim.fuse = new PZ.Chain(5, 0.26 * d.r, x, y);
+    return e;
+  }
+
+  // the loop: idle (or wander) 2.2 s, wind up 1 s, rest 0.8 s
+  function step(e, dt, bounds) {
+    e.clock += dt;
+    const isB = e.body === 'bomber';
+    const cyc = 4.0, ph = e.clock % cyc;
+    if (isB && ph > 2.2 && ph < 3.2) {
+      if (e.state !== 'windup') { e.state = 'windup'; e.st = 0; e.adir = e.facing; }
+      e.st += dt; e.vx = e.vy = 0;
+    } else {
+      e.state = 'move';
+      if (e.opts.still) {
+        e.vx = e.vy = 0;
+        if (ph < dt * 1.5) e.facing += Math.PI / 4; // turn a little each loop
+      } else {
+        if (Math.hypot(e.tx - e.x, e.ty - e.y) < 12) { e.tx = bounds.x0 + Math.random() * (bounds.x1 - bounds.x0); e.ty = bounds.y0 + Math.random() * (bounds.y1 - bounds.y0); }
+        const dx = e.tx - e.x, dy = e.ty - e.y, d = Math.hypot(dx, dy) || 1, sp = e.speed * 0.45;
+        e.vx += (dx / d * sp - e.vx) * Math.min(1, dt * 6); e.vy += (dy / d * sp - e.vy) * Math.min(1, dt * 6);
+        e.x += e.vx * dt; e.y += e.vy * dt; e.dist += Math.hypot(e.vx, e.vy) * dt;
+        e.facing = Math.atan2(e.vy, e.vx);
+      }
+    }
+    const a = e.anim;
+    PZ.Rigs.updateAnim(a, e, e.x, e.y, dt);
+    const fa = a.facing.y, ca = Math.cos(fa), sa = Math.sin(fa), r = e.r;
+    if (e.variant && e.variant.anchor === 'neck') a.fuse.update(dt, e.x + Math.sin(NECK) * 1.2 * r, e.y - Math.cos(NECK) * 1.2 * r, 0.45 - ca * 0.2, -0.88, 0.7, 0.55);
+    else if (e.variant && e.variant.anchor === 'top') a.fuse.update(dt, e.x, e.y - 0.98 * r, -ca * 0.4, -0.92, 0.7, 0.55);
+    else if (e.variant && e.variant.anchor === 'back') {
+      let dx = -ca, dy = -sa * 0.8 - 0.45; const m = Math.hypot(dx, dy) || 1;
+      a.fuse.update(dt, e.x - ca * 1.15 * r, e.y - sa * 1.15 * r, dx / m, dy / m, 0.7, 0.55);
+    }
+  }
+
+  function drawEnt(ctx, e, P) {
+    const a = e.anim, v = e.variant;
+    if (e.body !== 'bomber' || !v || v.game) { PZ.Rigs.draw(ctx, a, e, P, P.U); return; }
+    const r = a.r;
+    drawFuse(ctx, a.fuse, a, P, r, P.outline || P.fill, v.fuseW);
+    ctx.save();
+    ctx.translate(a.x + a.rx.y, a.y + (a.bob || 0) + a.ry.y);
+    const ax = a.axis; ctx.rotate(ax); ctx.translate(a.off.y, 0); ctx.rotate(-ax);
+    const rot = a.facing.y + a.lean.y; ctx.rotate(rot);
+    ctx.scale(a.pop.y, a.pop.y);
+    ctx.lineJoin = 'round';
+    v.body(ctx, r, P, a, e, rot);
+    ctx.restore();
+  }
+
+  const GAME = 1.4; // world units -> CSS px at a typical full-screen window
+  const U = 1 / GAME; // the game draws outlines in screen pixels
+  let darkEnemy = location.hash === '#dark';
+  if (darkEnemy) document.querySelectorAll('[data-dark]').forEach((q) => q.classList.toggle('on', q.dataset.dark === '1'));
+  const enemyP = () => darkEnemy ? { fill: G(0.1), detail: G(1), outline: G(1), lw: 2 * U, glint: G(0.5), U } : { fill: G(1), detail: G(0), outline: null, lw: 2 * U, glint: G(0.6), U };
+  document.querySelectorAll('[data-dark]').forEach((b) => b.onclick = () => { darkEnemy = b.dataset.dark === '1'; document.querySelectorAll('[data-dark]').forEach((q) => q.classList.toggle('on', q === b)); });
+  const hostP = () => ({ fill: G(0), detail: G(1), outline: G(1), lw: 2.4 * U, glint: G(0.5), U });
+
+  const scenes = [];
+  const grid = document.getElementById('grid');
+  for (const v of VARIANTS) {
+    const card = document.createElement('div'); card.className = 'card';
+    card.innerHTML = '<h2>' + v.name + '</h2><p>' + v.desc + '</p>';
+    const zr = document.createElement('div'); zr.className = 'zooms';
+    const mk = (w, h) => { const c = document.createElement('canvas'); const d = window.devicePixelRatio || 1; c.width = w * d; c.height = h * d; c.style.width = w + 'px'; c.style.height = h + 'px'; return c; };
+    const z1 = mk(147, 175), z2 = mk(147, 175), g = mk(300, 190);
+    zr.append(z1, z2); card.append(zr);
+    const l1 = document.createElement('div'); l1.className = 'lbl'; l1.textContent = 'enemy · host  (zoomed ×3)'; card.append(l1);
+    card.append(g);
+    const l2 = document.createElement('div'); l2.className = 'lbl'; l2.textContent = 'game size'; card.append(l2);
+    grid.append(card);
+
+    const ZW = 147 / 5; // zoom: 5 CSS px per world unit -> 29 units across... centred bomber
+    const zb1 = makeEnt('bomber', 0, 0, 0.6, { still: true }); zb1.variant = v; zb1.clock = 0;
+    const zb2 = makeEnt('bomber', 0, 0, 2.2, { still: true }); zb2.variant = v; zb2.clock = 0;
+    const bounds = { x0: 25, x1: 300 / GAME - 25, y0: 30, y1: 190 / GAME - 20 };
+    const ents = [];
+    for (const [b, n] of [['bomber', 2], ['rat', 1], ['archer', 1], ['hound', 1], ['brute', 1]]) for (let i = 0; i < n; i++) {
+      const e = makeEnt(b, bounds.x0 + Math.random() * (bounds.x1 - bounds.x0), bounds.y0 + Math.random() * (bounds.y1 - bounds.y0), Math.random() * TAU);
+      if (b === 'bomber') { e.variant = v; e.clock = i * 2; }
+      ents.push(e);
+    }
+    scenes.push({ z1, z2, g, zb1, zb2, ents, bounds });
+  }
+
+  function frame(ctx, c, scale, cx, cy) {
+    const d = window.devicePixelRatio || 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = G(0); ctx.fillRect(0, 0, c.width, c.height);
+    ctx.setTransform(d * scale, 0, 0, d * scale, cx * d, cy * d);
+  }
+
+  let last = performance.now();
+  function tick(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    for (const s of scenes) {
+      step(s.zb1, dt, null); step(s.zb2, dt, null);
+      for (const e of s.ents) step(e, dt, s.bounds);
+      for (let i = 0; i < s.ents.length; i++) for (let j = i + 1; j < s.ents.length; j++) { // keep bodies apart
+        const p = s.ents[i], q = s.ents[j], dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1, m = p.r + q.r + 8;
+        if (d < m) { const k = (m - d) / d * 0.5; p.x -= dx * k; p.y -= dy * k; q.x += dx * k; q.y += dy * k; }
+      }
+      const Z = 3;
+      let ctx = s.z1.getContext('2d'); frame(ctx, s.z1, Z, 73, 112); drawEnt(ctx, s.zb1, { ...enemyP(), lw: 2 * U, U });
+      ctx = s.z2.getContext('2d'); frame(ctx, s.z2, Z, 73, 112); drawEnt(ctx, s.zb2, hostP());
+      ctx = s.g.getContext('2d'); frame(ctx, s.g, GAME, 0, 0);
+      const order = s.ents.slice().sort((p, q) => p.y - q.y);
+      for (const e of order) drawEnt(ctx, e, e.body === 'bomber' ? enemyP() : { fill: G(1), detail: G(0), outline: null, lw: 2 * U, U });
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

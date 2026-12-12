@@ -6,14 +6,15 @@ const PZ = globalThis.PZ;
 
 // Prior strength of each gift (floors gained when granted from the start, from PERKTEST). Curses negative.
 const PRIOR = {
-  heart: 3.3, ward: 2.9, haunt: 2.8, mirror: 2.7, calm: 2.6, eternal: 2.6, freshblood: 2.4, discord: 2.1, echo: 2.1,
+  heart: 3.3, thorns: 2.8, lantern: 2.7, ward: 2.9, haunt: 2.8, mirror: 2.7, calm: 2.6, eternal: 2.6, freshblood: 2.4, discord: 2.1, echo: 2.1,
   lingering: 2.0, hunger: 2.0, secondskin: 2.0, mercies: 1.9, ecto: 1.8, afterimage: 1.8, provoke: 1.8, fresh: 1.6,
   ossify: 1.5, embalm: 1.5, wraith: 1.4, swift: 1.4, restless: 1.3, lure: 1.3, reach: 1.2, riposte: 1.2, ventriloquy: 1.2,
-  gore: 1.2, momentum: 1.2, shrapnel: 1.1, bulwark: 1.1, thorns: 1.0, grudge: 0.9, bloom: 0.9, pain: 0.9, chain: 0.85,
+  gore: 1.2, momentum: 1.2, shrapnel: 1.1, bulwark: 1.1, grudge: 0.9, bloom: 0.9, pain: 0.9, chain: 0.85,
   cleave: 0.8, quick: 0.8, beldeaf: 0.8, entrance: 0.7, overkill: 0.7, tithe: 0.6, juggernaut: 0.55, carto: 0.45,
-  vamp: 0.4, executioner: 0.4, retaliate: 0.35, robber: 0.35, blackbell: 0.3, legion: 0, skewer: 0.2, ricochet: 0.3,
-  volley: 0.4, standfast: 1.0, slip: 0.8, misdirect: 0.75, counter: 0.7, spite: 0.2, payload: 0.1, lantern: 0.7, tongue: 0.25,
-  heavy: -0.2, marked: -0.3, baresoul: -0.3, thinveil: -0.4, hollowbones: -0.7, hungryrot: -1.2, brittle: -1.5,
+  vamp: 0.4, executioner: 0.4, retaliate: 0.35, robber: 0.35, legion: 0, skewer: 0.2, ricochet: 0.3,
+  volley: 0.4, knell: 0.5, standfast: 1.0, slip: 0.8, misdirect: 0.75, counter: 0.7, spite: 0.2, payload: 0.1,
+  // curses, softened (2026-12): all mild for the bot now; kept negative, so a bargain is still weighed as a cost
+  baresoul: -0.2, leaden: -0.1, heavy: -0.4, marked: -0.3, thinveil: -0.5, hollowbones: -0.3, hungryrot: -0.3, brittle: -0.7,
 };
 const parrying = () => !!process.env.BOTPARRY;
 
@@ -22,7 +23,9 @@ function value(run, id) {
   const p = PZ.PERK_BY_ID[id];
   let v = PRIOR[id] !== undefined ? PRIOR[id] : p.rarity === 'rare' ? 1.2 : 0.8;
   if (p.parry && !parrying()) v = 0.05; // useless to a bot that never parries
-  if (id === 'tongue' && !parrying()) v = 0.05;
+  if (id === 'leaden' && parrying()) v = -0.5; // and a slow parry hurts only one that does
+  // Black Tongue: worth what turns bolts back for you (parries, Riposte, a Warden's shield)
+  if (id === 'tongue') v = 0.3 + (parrying() ? 1.0 : 0) + (run.perks.indexOf('riposte') >= 0 ? 1.5 : 0) + (run.carry && run.carry.body === 'warden' ? 1.0 : 0);
   const ri = PZ.Run.resonanceInfo(run, id);
   if (ri && !ri.awake) v += ri.completes ? 3 : ri.have === 1 ? 0.8 : 0.3; // resonances are the big payoffs
   if (p.kind) v *= PZ.Run.synergyWeight(run, p) >= 2 ? 1.3 : 0.6; // forms only matter in fitting bodies

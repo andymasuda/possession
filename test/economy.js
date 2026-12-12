@@ -106,4 +106,20 @@ const { PZ, G, setup, enemy, run, check, summary } = require('./harness');
   check('the Ossuary Mother\'s rats leave husks but pay no essence', rats.length > 0 && s.stats.essence === e0 && s.husks.length >= rats.length, 'rats=' + rats.length + ' essence +' + (s.stats.essence - e0));
 }
 
+{
+  // saves: whoever unlocked Black Bell (since replaced) finds Death Knell open
+  const store = { 'possession.v1': JSON.stringify({ v: 2, meta: { open: { blackbell: true } }, codex: { perks: {} } }) };
+  globalThis.localStorage = { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } };
+  globalThis.document = globalThis.document || { getElementById: () => null };
+  require('vm').runInThisContext(require('fs').readFileSync(require('path').join(__dirname, '..', 'src/ui.js'), 'utf8'), { filename: 'src/ui.js' });
+  const d = PZ.UI.load();
+  check('save migration: an unlocked Black Bell opens Death Knell', d.meta.open.knell === true && PZ.Meta.isOpen({ unlocks: d.meta.open }, 'knell'));
+  // the volume sliders became a taper: old levels start over at half; once moved, they stay put
+  store['possession.v1'] = JSON.stringify({ v: 2, settings: { volume: 1, music: 0.25 } });
+  const d2 = PZ.UI.load();
+  store['possession.v1'] = JSON.stringify({ v: 2, settings: { volume: 0.8, music: 0.3, taper: true } });
+  const d3 = PZ.UI.load();
+  check('save migration: old volumes reset to the new half-way, tapered ones kept', d2.settings.volume === 0.5 && d2.settings.music === 0.5 && d3.settings.volume === 0.8 && d3.settings.music === 0.3, JSON.stringify([d2.settings, d3.settings]));
+}
+
 summary('economy scenarios');

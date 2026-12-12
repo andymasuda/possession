@@ -225,11 +225,11 @@
     raise: 1.2, // world s before a kneeling royal rises to fill the standing court
     tile: 160, cols: 8, rows: 5, // the flagstones his decrees use
     fuse: 1.25, // world s from a decree's marking to its spikes
-    decreeEvery: [0, 5.0, 8.0],
-    levyEvery: 11, levyCap: 3, levyBodies: ['rat', 'hound', 'rat', 'leech'],
+    decreeEvery: [0, 5.0, 6.5, 7.0], // by form; the beast's are always SEIZE THEM, and come without a cast
+    levyEvery: 11, levyCap: 3, levyCapBeast: 4, levyBodies: ['rat', 'hound', 'rat', 'leech'],
     wave: { speed: 250, band: 48, root: 1.0 },
     crack: { fuse: 0.6, w: 30 },
-    crawl: { speed: 90, revive: 0.2 },
+    crawl: { speed: 120, revive: 0.3, away: 260, roll: 0.7 }, // at its last wound the crown rolls `away` from you, past it
     maxProjs: 60, // shards, blades and storms never flood the floor
   };
   const FORM_LINES = {
@@ -242,7 +242,7 @@
   const FORM_NAMES = ['', 'enthroned', 'risen', 'unthroned'];
 
   function kingAtk(s, name) {
-    const wm = s.bal.windupMulByAct[1], D = Math.PI / 180;
+    const wm = s.bal.kingWindupMul, D = Math.PI / 180;
     switch (name) {
       case 'lance': return { kind: 'shot', count: 1, projSpeed: 560, projR: 13, range: 1100, windup: 0.95 * wm, strike: 0.05, recover: 0.45, cd: 1.5, dmg: 2, knock: 300, lead: 0.25, turn: 3.2 };
       case 'kneel': return { kind: 'cast', windup: 1.0 * wm, strike: 0.1, recover: 0.5, cd: 0.6 };
@@ -337,8 +337,9 @@
     const c = V.clamp(Math.floor(x / KING.tile), 0, KING.cols - 1), r = V.clamp(Math.floor(y / KING.tile), 0, KING.rows - 1);
     return r * KING.cols + c;
   }
-  function decree(s, kind) {
-    const K = s.king, p = s.player;
+  // mark flagstones on `list` (the King's hall, or the halls above it in act III)
+  function makeDecree(s, list, kind, hall) {
+    const p = s.player;
     const tiles = new Uint8Array(KING.cols * KING.rows);
     const pt = tileOf(p.x, p.y), pc = pt % KING.cols, pr = (pt / KING.cols) | 0;
     const par = s.rng.chance(0.5) ? 1 : 0;
@@ -352,23 +353,44 @@
         tiles[r * KING.cols + c] = on ? 1 : 0;
       }
     }
-    K.decrees.push({ tiles, t: 0, fuse: KING.fuse, kind });
-    PZ.Game.ev(s, 'decree', { kind, title: DECREES[kind] });
+    list.push({ tiles, t: 0, fuse: KING.fuse, kind });
+    PZ.Game.ev(s, 'decree', { kind, title: DECREES[kind], hall: !!hall });
   }
-  function hazardsUpdate(s, wdt) {
-    const G = PZ.Game, K = s.king;
-    for (let i = K.decrees.length - 1; i >= 0; i--) {
-      const d = K.decrees[i];
+  function decree(s, kind) { makeDecree(s, s.king.decrees, kind); }
+  // a decree's fuse burns down in world time; then bone erupts and wounds whoever stands on its stones
+  function fireDecrees(s, list, wdt, dmg) {
+    const G = PZ.Game;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const d = list[i];
       d.t += wdt;
       if (d.t < d.fuse) continue;
-      K.decrees.splice(i, 1);
+      list.splice(i, 1);
       G.ev(s, 'spikes', { tiles: d.tiles });
       for (let j = 0, n = s.entities.length; j < n; j++) {
         const e = s.entities[j];
         if (!e.alive || e.def.boss || !d.tiles[tileOf(e.x, e.y)]) continue;
-        G.damage(s, e, 2, null, 0, -1, 140, { team: 'enemy', cause: 'a decree' });
+        G.damage(s, e, dmg, null, 0, -1, 140, { team: 'enemy', cause: 'a decree' });
       }
     }
+  }
+  // Act III's ordinary floors: the King's decrees reach the halls above his. Now and then flagstones are
+  // marked and erupt, for everyone standing on them (his subjects too).
+  function hallSetup(s) {
+    s.hall = { decrees: [], t: s.bal.hallDecreeFirst };
+  }
+  function hallUpdate(s, wdt) {
+    const H = s.hall;
+    fireDecrees(s, H.decrees, wdt, s.bal.hallDecreeDmg);
+    if (!s.player.alive) return;
+    H.t -= wdt;
+    if (H.t > 0) return;
+    H.t = s.bal.hallDecreeEvery;
+    const kinds = s.bal.hallDecreeKinds;
+    makeDecree(s, H.decrees, s.rng.weighted(Object.keys(kinds), (k) => kinds[k]), true);
+  }
+  function hazardsUpdate(s, wdt) {
+    const G = PZ.Game, K = s.king;
+    fireDecrees(s, K.decrees, wdt, 2);
     for (let i = K.cracks.length - 1; i >= 0; i--) {
       const c = K.cracks[i];
       c.t += wdt;
@@ -418,8 +440,9 @@
     K.levyT = KING.levyEvery;
     let n = 0;
     for (const e of s.entities) if (e.alive && e.levy) n++;
+    const cap = K.form >= 3 ? KING.levyCapBeast : KING.levyCap;
     const far = s.arena.spawnCells.filter((c) => c.y > 300 && V.dist(c.x, c.y, p.x, p.y) > 360);
-    for (let i = 0; i < 2 && n < KING.levyCap && far.length; i++, n++) {
+    for (let i = 0; i < 2 && n < cap && far.length; i++, n++) {
       const c = s.rng.pick(far);
       const e = G.makeEntity(s, s.rng.pick(KING.levyBodies), c.x, c.y, 'enemy');
       G.computeAtk(s, e);
@@ -529,7 +552,7 @@
     swapBody(s, h, 'kingBeast');
     h.poise = undefined; h.noReel = false; h.vulnT = 0;
     h.hpFloor = 0; h.lastStand = true; // its last wound does not kill it: it crawls
-    K.decrees.length = 0;
+    K.decrees.length = 0; K.decreeT = 3;
     K.crown = { x: h.x, y: h.y, x0: h.x, y0: h.y, tx: s.arena.W / 2, ty: s.arena.H / 2 + 30, t: 0, roll: 1.2, worn: false };
     G.ev(s, 'crownfall', { x: h.x, y: h.y });
     levyUpdate(s, 0, true);
@@ -542,6 +565,17 @@
     K.crawl = true;
     h.scriptMove = true; h.state = 'move'; h.st = 0; h.vulnT = 0;
     if (!K.crown) K.crown = { x: s.arena.W / 2, y: s.arena.H / 2 + 30, t: 9, roll: 1, worn: false };
+    // it calls its crown: the crown rolls out past it, away from you, so you must chase it down or outrun it
+    // (of 16 spots around it, the one farthest from you, kept inside the hall)
+    const p = s.player, c = K.crown;
+    c.x0 = c.x; c.y0 = c.y; c.t = 0; c.roll = KING.crawl.roll;
+    let bd = -1;
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * V.TAU;
+      const x = V.clamp(h.x + Math.cos(a) * KING.crawl.away, 90, s.arena.W - 90), y = V.clamp(h.y + Math.sin(a) * KING.crawl.away, 140, s.arena.H - 90);
+      const d = V.dist(x, y, p.x, p.y);
+      if (d > bd) { bd = d; c.tx = x; c.ty = y; }
+    }
     phaseTurn(s, h, 4, 'IT CRAWLS FOR THE CROWN', 'strike it, or reach the crown first');
   }
   function crawlUpdate(s, h, wdt) {
@@ -588,6 +622,8 @@
       K.crown.x = V.lerp(K.crown.x0, K.crown.tx, k); K.crown.y = V.lerp(K.crown.y0, K.crown.ty, k);
     }
     if (K.crawl) { crawlUpdate(s, h, wdt); return; }
+    // the beast still decrees: SEIZE THEM, with no cast to warn of it (the marked stones are warning enough)
+    if (K.form === 3 && K.decreeT <= 0) { K.decreeT = KING.decreeEvery[3]; decree(s, 'hunt'); }
     // choose and begin his next pattern (the generic AI only moves him)
     if (h.state !== 'move' || h.cd > 0 || h.stunT > 0 || !p.alive) return;
     const d = V.dist(p.x, p.y, h.x, h.y) - p.r - h.r;
@@ -602,10 +638,10 @@
       if (d < 170) { h.poise = 3; h.noReel = true; kingBegin(s, h, 'cut'); return; } // the sentence
       kingBegin(s, h, d > 300 && K.n % 3 ? 'thrust' : 'blades');
     } else {
-      if (K.n % 4 === 0) { kingBegin(s, h, 'storm'); return; } // the shriek, near or far: it breaks up a maul-trade
+      if (K.n % 3 === 0) { kingBegin(s, h, 'storm'); return; } // the shriek, near or far: it breaks up a maul-trade
       if (d < 100) { kingBegin(s, h, 'maul'); return; }
-      if (K.n % 3 === 0 || d >= 360) { kingBegin(s, h, 'charge'); return; }
-      h.pounces = s.bal.bossExtraPattern ? 3 : 2;
+      if (K.n % 3 === 2 || d >= 360) { kingBegin(s, h, 'charge'); return; }
+      h.pounces = s.bal.bossExtraPattern ? 4 : 3;
       kingBegin(s, h, 'pounce');
     }
   }
@@ -729,5 +765,5 @@
     }
   }
 
-  PZ.Bosses = { setup, update, updateStill, allDead, onBossDeath, parried, crawl, label, hint, tileOf, NAMES, SUBTITLES, DESCS, GRAB, BLINK, KING, DECREES };
+  PZ.Bosses = { setup, update, updateStill, allDead, onBossDeath, parried, crawl, label, hint, tileOf, hallSetup, hallUpdate, NAMES, SUBTITLES, DESCS, GRAB, BLINK, KING, DECREES };
 })();

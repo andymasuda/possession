@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · music audition</title>
+<style>
+  body { background: #1a1a1a; color: #e8e0cc; font: 14px/1.6 "Cascadia Mono", Consolas, monospace; max-width: 760px; margin: 40px auto; padding: 0 20px; }
+  h1 { letter-spacing: .3em; font-size: 16px; } h2 { font-size: 13px; letter-spacing: .2em; margin-top: 28px; opacity: .8; }
+  button { background: none; color: inherit; border: 1px solid #e8e0cc; font: inherit; padding: 6px 14px; margin: 4px 6px 4px 0; cursor: pointer; }
+  button.on { background: #e8e0cc; color: #1a1a1a; }
+  .row { margin: 12px 0; } label { display: inline-block; min-width: 150px; }
+  input[type=range] { width: 240px; vertical-align: middle; accent-color: #e8e0cc; }
+  .note { opacity: .7; font-size: 12px; } pre { opacity: .85; font-size: 12px; margin: 0; white-space: pre-wrap; }
+  #levels label { min-width: 90px; }
+</style>
+</head>
+<body>
+<h1>POSSESSION · MUSIC AUDITION</h1>
+<p class="note">Hear the music in each state without playing. The mixing is the game's own. Open this through the local server (http://127.0.0.1:8642/tools/audition.html): from a file the frozen-time filter can't run.</p>
+<div class="row"><button id="start">▶ Start sound</button></div>
+
+<div class="row"><label>Where</label>
+  <button data-where="play" class="on">On a floor</button><button data-where="menu">Between floors</button><button data-where="title">Title</button><button data-where="summary">Run summary</button></div>
+<div class="row"><label>Act</label><button data-act="1" class="on">I</button><button data-act="2">II</button><button data-act="3">III</button></div>
+<div class="row"><label>Boss fight</label><button data-boss="0" class="on">No</button><button data-boss="1">Yes</button></div>
+<div class="row"><label>Time</label><input id="ts" type="range" min="0" max="1" step="0.01" value="1"> <span id="tsv">1.00</span>
+  <div class="note">0 = standing still (time frozen: muffled and drawn back). 1 = moving at full speed.</div>
+  <button id="walk">Walk and stop, like play</button> <button id="pause">Paused</button></div>
+<div class="row"><label>Body</label><button data-body="host" class="on">In a host</button><button data-body="spirit">Bare spirit</button></div>
+<div class="row"><label>Enemies striking</label><input id="atk" type="range" min="0" max="4" step="1" value="0"> <span id="atkv">0</span></div>
+<div class="row"><label>The bell</label><button data-bell="0" class="on">Not yet</button><button data-bell="1">Tolled</button></div>
+<div class="row"><label>Endings</label><button id="die">Die</button><button id="king">The King falls</button><button id="reset">Back on the floor</button></div>
+<div class="row"><label>Music volume</label><input id="vol" type="range" min="0" max="1" step="0.05" value="0.5"></div>
+<pre id="state"></pre>
+
+<h2>LEVELS</h2>
+<p class="note">Trim any track that stands out too loud or too quiet. When they sit right, copy the line below and send it to Claude.</p>
+<div id="levels"></div>
+<pre id="gains"></pre>
+
+<script src="../src/audio.js"></script>
+<script src="../src/music.js"></script>
+<script>
+  const st = { where: 'play', act: 1, ts: 1, spirit: false, attackers: 0, tolled: false, boss: false, walk: false, paused: false, outcome: null, kingDown: false };
+  const $ = (id) => document.getElementById(id);
+  const group = (attr, fn) => document.querySelectorAll('[data-' + attr + ']').forEach((b) => b.onclick = () => {
+    document.querySelectorAll('[data-' + attr + ']').forEach((x) => x.classList.toggle('on', x === b)); fn(b.dataset[attr]);
+  });
+  const pick = (attr, v) => document.querySelectorAll('[data-' + attr + ']').forEach((x) => x.classList.toggle('on', x.dataset[attr] === v));
+  group('where', (v) => st.where = v);
+  group('act', (v) => st.act = +v);
+  group('body', (v) => st.spirit = v === 'spirit');
+  group('bell', (v) => st.tolled = v === '1');
+  group('boss', (v) => { st.boss = v === '1'; st.kingDown = false; });
+  $('ts').oninput = (e) => { st.ts = +e.target.value; st.walk = false; $('walk').classList.remove('on'); };
+  $('atk').oninput = (e) => { st.attackers = +e.target.value; $('atkv').textContent = e.target.value; };
+  $('vol').oninput = (e) => PZ.Music.setVolume(+e.target.value);
+  $('walk').onclick = () => { st.walk = !st.walk; $('walk').classList.toggle('on', st.walk); };
+  $('pause').onclick = () => { st.paused = !st.paused; $('pause').classList.toggle('on', st.paused); };
+  $('die').onclick = () => { st.outcome = 'dead'; };
+  // the King's fight for a moment, then he falls
+  $('king').onclick = () => { st.act = 3; st.boss = true; st.kingDown = false; st.outcome = null; pick('act', '3'); pick('boss', '1'); setTimeout(() => { st.kingDown = true; }, 150); };
+  $('reset').onclick = () => { st.outcome = null; st.kingDown = false; };
+  $('start').onclick = () => {
+    PZ.Music.base = '../audio/music/';
+    PZ.Audio.init(0.8); PZ.Music.init(); PZ.Music.setVolume(+$('vol').value);
+    $('start').textContent = 'Sound on';
+    buildLevels();
+  };
+  function buildLevels() {
+    const box = $('levels'); if (box.childElementCount) return;
+    for (const n in PZ.Music.tracks) {
+      const t = PZ.Music.tracks[n], row = document.createElement('div'); row.className = 'row';
+      row.innerHTML = `<label>${n}</label><input type="range" min="0.2" max="2" step="0.05" value="${t.def.gain}"> <span>${t.def.gain.toFixed(2)}</span>`;
+      row.querySelector('input').oninput = (e) => { t.def.gain = +e.target.value; row.querySelector('span').textContent = t.def.gain.toFixed(2); };
+      box.appendChild(row);
+    }
+  }
+  let last = performance.now(), walkT = 0;
+  function frame(t) {
+    const dt = Math.min(0.1, (t - last) / 1000); last = t;
+    if (st.walk) { walkT += dt; const ph = walkT % 7; st.ts = ph < 3.5 ? Math.min(1, ph * 3) : Math.max(0, 1 - (ph - 3.5) * 4); $('ts').value = st.ts; }
+    $('tsv').textContent = st.ts.toFixed(2);
+    if (PZ.Audio.ok && PZ.Music.ok) {
+      const M = PZ.Music, onFloor = st.where === 'play';
+      const state = onFloor && st.paused ? 'pause' : st.where;
+      PZ.Audio.setTimeScale(onFloor ? st.ts : 1, onFloor && !st.outcome);
+      M.update(dt, { state, act: st.act, bossFloor: st.boss, boss: st.boss && !st.kingDown, ts: st.ts, spirit: st.spirit,
+        attackers: st.attackers, tolled: st.tolled, outcome: onFloor ? st.outcome : null });
+      $('state').textContent = Object.entries(M.tracks).map(([k, T]) =>
+        k.padEnd(8) + ' ' + (T.dead ? 'missing' : T.playing ? ('█'.repeat(Math.round(T.v * 20)) || '·') + '   ' + T.els[T.cur].currentTime.toFixed(0) + 's' + (T.xf ? '  looping' : '') : '')).join('\n');
+      $('gains').textContent = Object.entries(M.tracks).map(([k, T]) => k + ': ' + T.def.gain.toFixed(2)).join(', ');
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+</script>
+</body>
+</html>
