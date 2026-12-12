@@ -117,7 +117,7 @@
 
     // bosses
     bossExtraPattern: false,
-    finalBoss: 'king', // act III's boss: 'king' (the Bone King) or 'necro' (the Necromancer); ?finalBoss=necro to try him
+    finalBoss: 'necro', // act III's boss: 'necro' (the Necromancer) or 'king' (the Bone King alone); ?finalBoss=king for the old fight
     finalHpMul: 1, // the final boss's HP multiplier (Grave 10 raises it)
     kingWindupMul: 0.85, // the Bone King's wind-ups (the other bosses keep act I's 1.0; Grave 5 shortens this too)
 

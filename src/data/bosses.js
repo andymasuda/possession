@@ -13,6 +13,12 @@
     2: 'The Reaper hunts you while you move. The Widow moves while you stand still, or look away: keep her in sight.',
     3: 'Only his subjects may touch him: wear one. Parry his sentences. When the crown falls, reach it first.',
   };
+  // act III's boss is the Necromancer unless bal.finalBoss says 'king' (doors and the codex follow the switch)
+  const NECRO_TXT = { name: 'The Necromancer', sub: 'the only living thing down here',
+    desc: 'His dead freeze when you stop; he does not. Kill his carriers, lure his bone beast into a pillar, parry the King he raises. At his last breath, take his body.' };
+  const isNecro = () => PZ.BALANCE_BASE.finalBoss === 'necro';
+  const KING_TXT = { name: NAMES[3], sub: SUBTITLES[3], desc: DESCS[3] };
+  for (const [o, k] of [[NAMES, 'name'], [SUBTITLES, 'sub'], [DESCS, 'desc']]) Object.defineProperty(o, 3, { get: () => (isNecro() ? NECRO_TXT : KING_TXT)[k], enumerable: true });
 
   function setup(s, rng) {
     const G = PZ.Game;

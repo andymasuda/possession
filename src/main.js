@@ -9,7 +9,7 @@
   // playtest tuning: ?parryWindow=0.18&parryStagger=1.2 overrides any parry* balance number
   for (const [k, v] of new URLSearchParams(location.search)) {
     if (/^parry[A-Za-z]+$/.test(k) && k in PZ.BALANCE_BASE) PZ.BALANCE_BASE[k] = v === 'true' ? true : v === 'false' ? false : parseFloat(v);
-    if (k === 'finalBoss') PZ.BALANCE_BASE.finalBoss = v; // ?finalBoss=necro: the Necromancer instead of the Bone King
+    if (k === 'finalBoss') PZ.BALANCE_BASE.finalBoss = v; // ?finalBoss=king: the Bone King's old fight instead of the Necromancer
   }
 
   // ------------------------------------------------------------------ input

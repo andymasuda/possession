@@ -3,6 +3,7 @@
 const { PZ, G, run, has, check, summary } = require('./harness');
 const V = PZ.V;
 const K = PZ.Bosses.KING;
+PZ.BALANCE_BASE.finalBoss = 'king'; // the Bone King's own fight (the Necromancer is the default final boss)
 
 // The final floor, opened up: you in a sturdy host (or a given one), the court at his feet
 function kingFloor(body, hp) {

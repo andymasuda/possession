@@ -1,4 +1,4 @@
-// The Necromancer: act III's final boss when bal.finalBoss is 'necro' (the Bone King's fight otherwise).
+// The Necromancer: act III's final boss (bal.finalBoss 'necro', the default; 'king' gives the Bone King's old fight).
 // The only living thing down here, and the reason the dead get up. He keeps living time: his dead freeze
 // when you stop, as everything does, but he doesn't. His casts, his walk and his soul-fire run on real time.
 //  I · THE PROCESSION: six of his dead carry him round the hall on a palanquin. He can't be reached up
