@@ -89,7 +89,7 @@ const { PZ, G, setup, enemy, run, check, summary } = require('./harness');
   PZ.Run.takePerk(s.run, 'tithe'); s.mods = s.run.mods;
   const caller = enemy(s, 'caller', 300, 0);
   const rats = [];
-  for (let i = 0; i < 3; i++) rats.push(G.summonRat(s, 700 + i * 10, 400, 'enemy', caller));
+  for (let i = 0; i < 3; i++) rats.push(G.landRaise(s, G.summonRat(s, 700 + i * 10, 400, 'enemy', caller)));
   const e0 = s.stats.essence;
   for (const r of rats) G.kill(s, r, s.player);
   check('killing a caller\'s rats pays no essence, even with Tithe', s.stats.essence === e0, 'essence +' + (s.stats.essence - e0));

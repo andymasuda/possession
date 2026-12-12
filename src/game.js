@@ -364,7 +364,7 @@
     e.speed = B[body].speed * m.hostSpeedMul * s.bal.hostSpeedMul;
     e.parryT = 0; e.parryRec = 0; e.parryLeft = s.bal.parryCharges;
     if (elite) applyElite(e, elite);
-    if (carry) { e.maxHp = carry.maxHp; e.hp = carry.hp; e.rot = carry.rot || 0; e.warded = !!carry.warded; e.noRot = !!carry.noRot; }
+    if (carry) { e.maxHp = carry.maxHp; e.hp = carry.hp; e.rot = 0 /* rot starts over on every floor */; e.warded = !!carry.warded; e.noRot = !!carry.noRot; }
     computeAtk(s, e);
     s.player = e;
     return e;
@@ -668,24 +668,67 @@
     if (e.onStrike) e.onStrike(s, e);
   }
 
+  // A rat rises (for a caller, the Mother, a brood). Returns its raise (see raise), or null at the cap.
   function summonRat(s, x, y, team, owner) {
     if (team === 'enemy') {
-      let n = 0;
+      let n = pendingRaises(s, (r) => r.team === 'enemy' && r.opts.summoned);
       for (const o of s.entities) if (o.alive && o.summoned && o.team === 'enemy') n++;
       if (n >= 6) return null;
     } else {
-      let n = 0;
+      let n = pendingRaises(s, (r) => r.team === 'ally' && r.body !== 'shade');
       for (const o of s.entities) if (o.alive && o.team === 'ally' && o.body !== 'shade') n++;
       if (n >= 3) return null;
     }
-    const r = makeEntity(s, 'rat', x, y, team);
-    PZ.Physics.move(s, r, 0, 0);
-    r.summoned = true;
-    r.cd = 0.4;
-    if (team === 'ally') { r.maxHp = r.hp = Math.max(1, 1 + s.mods.maxHpAdd); r.speed *= s.mods.hostSpeedMul; } // your max-HP and speed perks
-    computeAtk(s, r);
-    ev(s, 'summon', { x: r.x, y: r.y, id: r.id, ally: team === 'ally' });
+    return raise(s, 'rat', x, y, team, {
+      summoned: true,
+      init: (r) => {
+        r.cd = 0.4;
+        if (team === 'ally') { r.maxHp = r.hp = Math.max(1, 1 + s.mods.maxHpAdd); r.speed *= s.mods.hostSpeedMul; } // your max-HP and speed perks
+      },
+    });
+  }
+
+  // ------------------------------------------------------------------ raise rings
+  // Nothing simply appears: every body that joins a floor climbs out of a raise ring. The ring is marked
+  // now and the body arrives bal.raiseDelay later, in world time (so it waits while you stand still).
+  // opts: { delay, facing, summoned (no essence), init(e) (stats and flags on arrival), ev (arrival event,
+  // default 'summon') }
+  function raise(s, body, x, y, team, opts) {
+    opts = opts || {};
+    const delay = opts.delay !== undefined ? opts.delay : s.bal.raiseDelay;
+    const r = { id: s.nextId++, body, x, y, team, t: delay, max: delay, r: B[body].r, opts };
+    s.raises.push(r);
+    ev(s, 'raisemark', { x, y, id: r.id, r: r.r, ally: team === 'ally' });
     return r;
+  }
+  function pendingRaises(s, pred) {
+    let n = 0;
+    for (const r of s.raises) if (pred(r)) n++;
+    return n;
+  }
+  // the body arrives: returns it
+  function landRaise(s, r) {
+    const i = s.raises.indexOf(r);
+    if (i < 0) return null;
+    s.raises.splice(i, 1);
+    const e = makeEntity(s, r.body, r.x, r.y, r.team, { facing: r.opts.facing });
+    PZ.Physics.move(s, e, 0, 0);
+    if (r.opts.summoned) e.summoned = true;
+    if (r.opts.init) r.opts.init(e);
+    computeAtk(s, e);
+    ev(s, r.opts.ev || 'summon', { x: e.x, y: e.y, id: e.id, ally: r.team === 'ally', ring: r.id, r: e.r });
+    return e;
+  }
+  function updateRaises(s, wdt) {
+    for (let i = 0; i < s.raises.length; i++) {
+      const r = s.raises[i];
+      r.t -= wdt;
+      if (r.t <= 0) { landRaise(s, r); i--; }
+    }
+  }
+  // a fallen boss takes its pending summons with it
+  function cancelRaises(s, pred) {
+    for (let i = s.raises.length - 1; i >= 0; i--) if (pred(s.raises[i])) { ev(s, 'raisecancel', { id: s.raises[i].id }); s.raises.splice(i, 1); }
   }
 
   // Riposte: an arc swing catches enemy bolts and fires them back along the swing
@@ -830,6 +873,7 @@
       consumed: { attack: false, alt: false, parry: false, possess: false },
       legionCd: 0, swapCd: 0, parryCd: 0,
       combo: { n: 0, last: -99 }, echoes: [], possessAt: -99,
+      raises: [], // bodies on their way up out of raise rings (see raise)
     };
 
     // Player
@@ -884,6 +928,10 @@
         s.husks.push({ id: s.nextId++, body: pool[i], elite: null, x: c.x, y: c.y, facing: rng.range(0, 6.28), r: B[pool[i]].r, t: 99, max: 99, infinite: true, marked: true, born: 0 });
       }
     }
+    // the floor rises: as you arrive, every one of them climbs out of a raise ring (they sleep through it
+    // anyway, so this is only to be seen), a few at a time
+    let ri = 0;
+    for (const e of s.entities) if (e.team === 'enemy' && !e.bossUnit) ev(s, 'rise', { id: e.id, x: e.x, y: e.y, r: e.r, delay: Math.min(0.5, 0.05 * ri++) });
     for (const e of s.entities) computeAtk(s, e);
     PZ.AI.recomputeFlow(s);
     return s;
@@ -1022,6 +1070,7 @@
       }
       if (s.boss) PZ.Bosses.update(s, wdt);
       else if (s.hall && !s.startPhase) PZ.Bosses.hallUpdate(s, wdt);
+      if (s.raises.length) updateRaises(s, wdt);
       parryCues(s);
       if (s.echoes.length) updateEchoes(s);
       updateProjectiles(s, wdt);
@@ -1301,11 +1350,7 @@
     let best = cands[0], bd = -1;
     for (const c of cands) { const d = V.dist(c[0], c[1], p.x, p.y); if (d > bd) { bd = d; best = c; } }
     const at = ally ? [V.clamp(p.x, 40, W - 40), V.clamp(p.y, 40, H - 40)] : best;
-    const e = makeEntity(s, 'shade', at[0], at[1], ally ? 'ally' : 'enemy');
-    e.speed = s.bal.shadeSpeed;
-    computeAtk(s, e);
-    ev(s, 'shade', { x: e.x, y: e.y, id: e.id, ally });
-    return e;
+    return raise(s, 'shade', at[0], at[1], ally ? 'ally' : 'enemy', { ev: 'shade', init: (e) => { e.speed = s.bal.shadeSpeed; } });
   }
 
   function updateDread(s, wdt) {
@@ -1318,7 +1363,7 @@
     }
     if (s.dreadTolled && s.floorTime >= s.nextShadeT) {
       s.nextShadeT += s.bal.shadeInterval;
-      let n = 0;
+      let n = pendingRaises(s, (r) => r.body === 'shade');
       for (const e of s.entities) if (e.alive && e.body === 'shade') n++;
       if (n < 4) spawnShade(s, false);
     }
@@ -1366,7 +1411,7 @@
 
   PZ.Game = {
     createFloor, step, makeEntity, computeAtk, applyElite, damage, kill, blast, beginAttack,
-    updateAttack, spawnProj, summonRat, makeHusk, canHit, ev, openPortal, possess, huskVitality, spawnRevenant,
+    updateAttack, spawnProj, summonRat, raise, landRaise, cancelRaises, pendingRaises, makeHusk, canHit, ev, openPortal, possess, huskVitality, spawnRevenant,
     entityById,
   };
 })();

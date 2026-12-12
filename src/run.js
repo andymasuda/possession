@@ -72,7 +72,7 @@
     run.lastClean = s.cleanBonus || 0;
     const p = s.player;
     if (p.alive && p.body !== 'spirit') {
-      run.carry = { body: p.body, hp: p.hp, maxHp: p.maxHp, elite: p.elite, rot: p.rot, warded: p.warded, noRot: !!p.noRot, hostFloors: s.hostFloors + 1, prevBody: s.prevBody };
+      run.carry = { body: p.body, hp: p.hp, maxHp: p.maxHp, elite: p.elite, warded: p.warded, noRot: !!p.noRot, hostFloors: s.hostFloors + 1, prevBody: s.prevBody };
       if (run.mods.bulwark) { run.carry.maxHp += 1; run.carry.hp = Math.min(run.carry.maxHp, run.carry.hp + 1); }
     } else {
       run.carry = { body: 'spirit', prevBody: s.prevBody };

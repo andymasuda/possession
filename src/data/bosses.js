@@ -452,16 +452,13 @@
     K.levyT -= wdt;
     if (K.levyT > 0 && !now) return;
     K.levyT = KING.levyEvery;
-    let n = 0;
+    let n = G.pendingRaises(s, (r) => r.opts.levy);
     for (const e of s.entities) if (e.alive && e.levy) n++;
     const cap = K.form >= 3 ? KING.levyCapBeast : KING.levyCap;
     const far = s.arena.spawnCells.filter((c) => c.y > 300 && V.dist(c.x, c.y, p.x, p.y) > 360);
     for (let i = 0; i < 2 && n < cap && far.length; i++, n++) {
       const c = s.rng.pick(far);
-      const e = G.makeEntity(s, s.rng.pick(KING.levyBodies), c.x, c.y, 'enemy');
-      G.computeAtk(s, e);
-      e.cd = 1; e.levy = true; e.summoned = true;
-      G.ev(s, 'summon', { x: e.x, y: e.y, id: e.id });
+      G.raise(s, s.rng.pick(KING.levyBodies), c.x, c.y, 'enemy', { summoned: true, levy: true, init: (e) => { e.cd = 1; e.levy = true; } });
     }
   }
 
@@ -700,11 +697,12 @@
         phaseTurn(s, u, 3, u.body === 'waking' ? 'THE REAPER RAGES' : 'THE WIDOW RAGES', u.body === 'waking' ? 'it is alone now, and faster' : 'she is alone now, and faster');
       }
       // both twins down: the squires scatter (no essence for stragglers)
-      if (allDead(s)) for (const o of s.entities) if (o.alive && o.squire && o.team === 'enemy') { o.summoned = true; PZ.Game.kill(s, o, null); }
+      if (allDead(s)) { for (const o of s.entities) if (o.alive && o.squire && o.team === 'enemy') { o.summoned = true; PZ.Game.kill(s, o, null); } PZ.Game.cancelRaises(s, (r) => r.team === 'enemy'); }
     }
     if (s.act === 1) {
       // her brood collapses
       for (const o of s.entities) if (o.alive && o.summoned && o.team === 'enemy') PZ.Game.kill(s, o, null);
+      PZ.Game.cancelRaises(s, (r) => r.team === 'enemy');
     }
     if (s.act === 3) {
       // the King falls: THE DEAD KNEEL. Everything left in the hall kneels and crumbles (no essence for
@@ -713,6 +711,7 @@
       s.hitStop = Math.max(s.hitStop, 0.4);
       PZ.Game.ev(s, 'kingdeath', { x: e.x, y: e.y, id: e.id, r: e.r });
       for (let i = 0, n = s.entities.length; i < n; i++) { const o = s.entities[i]; if (o.alive && o.team === 'enemy' && o !== e) { o.summoned = true; o.kneel = false; PZ.Game.kill(s, o, null); } }
+      PZ.Game.cancelRaises(s, (r) => r.team === 'enemy');
       for (const pr of s.projs) if (pr.team === 'enemy') pr.alive = false;
       const K = s.king;
       if (K) { K.decrees.length = 0; K.cracks.length = 0; K.wave = null; K.crawl = false; }
@@ -759,7 +758,7 @@
       s.squireT = (s.squireT === undefined ? 3 : s.squireT) - wdt;
       if (s.squireT <= 0) {
         s.squireT = 7;
-        let n = 0;
+        let n = G.pendingRaises(s, (r) => r.team === 'enemy');
         for (const o of s.entities) if (o.alive && o.team === 'enemy' && !o.bossUnit) n++;
         if (n < 4) {
           const W = s.arena.W, H = s.arena.H, p = s.player;
@@ -767,10 +766,8 @@
           corners.sort((a, b) => V.dist(b[0], b[1], p.x, p.y) - V.dist(a[0], a[1], p.x, p.y));
           for (let i = 0; i < 2; i++) {
             const c = corners[i];
-            const e = G.makeEntity(s, s.rng.pick(['rat', 'hound', 'leech']), c[0], c[1], 'enemy');
-            G.computeAtk(s, e);
-            e.cd = 1; e.squire = true; e.summoned = true; // bodies for you, but no essence: they never stop coming
-            G.ev(s, 'summon', { x: e.x, y: e.y, id: e.id });
+            // bodies for you, but no essence: they never stop coming
+            G.raise(s, s.rng.pick(['rat', 'hound', 'leech']), c[0], c[1], 'enemy', { summoned: true, init: (e) => { e.cd = 1; e.squire = true; } });
           }
         }
       }

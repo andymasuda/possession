@@ -155,6 +155,13 @@
       this.noise(0.45 * sz + 0.1, 'lowpass', 1600, 120, 0.7, 0.7, null);
       this.noise(0.08, 'highpass', 2500, 2500, 0.7, 0.25, null);
     },
+    // a raise ring scored into the floor: a low grinding scrape (soft: the whole floor rising at once)
+    scrape(soft) {
+      if (!this.gate('scrape', 0.09)) return;
+      const k = soft ? 0.6 : 1;
+      this.noise(0.32, 'bandpass', 900, 180, 4, 0.11 * k, null);
+      this.tone(this.jit(70), 46, 0.3, 'triangle', 0.06 * k, null);
+    },
     slam() {
       if (!this.gate('slam', 0.04)) return;
       this.tone(95, 34, 0.22, 'sine', 0.65, null);

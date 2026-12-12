@@ -20,6 +20,9 @@
     spiritRadius: 10,
     hostSpeedMul: 1.0,
 
+    // raise rings
+    raiseDelay: 0.45, // world s from a raise ring's marking to the body climbing out of it (every mid-floor spawn)
+
     // possession / husks
     huskTime: 2.5,
     ejectInvuln: 0.5,
@@ -48,7 +51,7 @@
     parryHostDamage: 0, // a host's parry stuns and knocks back but deals this much (the counter is yours to land)
 
     // rot
-    rotInterval: 10,
+    rotInterval: 9,
     rotMul: 1.0,
 
     // dread

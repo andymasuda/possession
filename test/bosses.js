@@ -129,7 +129,7 @@ const stunned = (r) => has(r.evs, 'deflect') && !r.hurt && r.stun >= 0.9 && r.st
 {
   const s = setup('caller');
   grant(s, 'heart', 'quick', 'executioner', 'reach');
-  const rat = G.summonRat(s, 700, 400, 'ally', s.player);
+  const rat = G.landRaise(s, G.summonRat(s, 700, 400, 'ally', s.player));
   check('a summoned rat gains your max HP (Ossuary Heart: 2 HP)', rat.maxHp === 2 && rat.hp === 2, rat.hp + '/' + rat.maxHp);
   check('  attacks faster with Quickening and reaches further with Long Reach', rat.atk.cd < PZ.BODIES.rat.attack.cd && rat.atk.R > PZ.BODIES.rat.attack.R, 'cd ' + rat.atk.cd.toFixed(2) + ' R ' + rat.atk.R.toFixed(0));
   const foe = enemy(s, 'brute', 120, 0);
@@ -141,7 +141,7 @@ const stunned = (r) => has(r.evs, 'deflect') && !r.hurt && r.stun >= 0.9 && r.st
 {
   const s = setup('caller');
   grant(s, 'ossify', 'grudge');
-  const rat = G.summonRat(s, 700, 400, 'ally', s.player);
+  const rat = G.landRaise(s, G.summonRat(s, 700, 400, 'ally', s.player));
   const foe = enemy(s, 'brute', 120, 0);
   const hp0 = foe.hp;
   G.damage(s, foe, 1, rat, 1, 0, 0, { atk: true });
@@ -173,6 +173,39 @@ function hallFloor(floor, type) {
   check('  a decree is named, then its stones erupt', d && d.hall && has(evs, 'spikes'), d ? d.kind : 'none');
   const marked = d && ['hunt', 'cross'].indexOf(d.kind) >= 0; // these always take your stone
   if (marked) check('  standing on its stone costs your host 1 HP', p.hp === 4, 'hp=' + p.hp);
+}
+
+// ---------------------------------------------------------------- raise rings: every mid-floor body climbs out of one
+{
+  const s = setup('caller');
+  const n0 = s.entities.length;
+  const evs = [];
+  const r = G.summonRat(s, 700, 400, 'enemy', null);
+  check('a summon marks a ring first, and no body yet', r && !r.alive && s.raises.length === 1 && s.entities.length === n0);
+  run(s, () => ({ wait: false }), () => s.realT > 3, 400, evs);
+  check('  standing still, it stays in the ground (it waits on world time)', s.raises.length === 1 && !has(evs, 'summon'));
+  const t0 = s.t;
+  run(s, () => ({ wait: true }), () => has(evs, 'summon') || s.t - t0 > 3, 1000, evs);
+  const dt = s.t - t0;
+  check('  with the world running it climbs out after raiseDelay', has(evs, 'summon') && s.raises.length === 0 && Math.abs(dt - s.bal.raiseDelay) < 0.05, 'took ' + dt.toFixed(2) + 's');
+  const rat = s.entities.find((e) => e.alive && e.body === 'rat' && e.team === 'enemy');
+  check('  as a summoned rat (no essence)', rat && rat.summoned);
+}
+{
+  const s = setup('caller');
+  let made = 0;
+  for (let i = 0; i < 10; i++) if (G.summonRat(s, 600 + i * 20, 400, 'enemy', null)) made++;
+  check('summon caps count bodies still in the ground (6 for enemies)', made === 6 && s.raises.length === 6, 'made ' + made);
+  G.cancelRaises(s, (r) => r.team === 'enemy');
+  check('  and cancelling takes them back', s.raises.length === 0);
+}
+{
+  const r = PZ.Run.newRun('rise-scn', 0); r.floor = 2; r.nextType = 'combat';
+  const evs = [];
+  const s = PZ.Run.beginFloor(r);
+  const rises = s.events.filter((e) => e.type === 'rise');
+  const foes = s.entities.filter((e) => e.alive && e.team === 'enemy');
+  check('floor start: every enemy rises from a ring (visual only)', rises.length === foes.length && foes.length > 0 && s.raises.length === 0, rises.length + '/' + foes.length);
 }
 
 summary('boss and ally scenarios');

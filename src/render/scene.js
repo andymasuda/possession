@@ -4,6 +4,7 @@
   const PZ = (globalThis.PZ = globalThis.PZ || {});
   const V = PZ.V;
   const TAU = Math.PI * 2;
+  const RING_K = 1.25, RING_TICKS = 12, MAX_RINGS = 24, RISE_RING = 0.35; // raise rings (see drawRaiseRings)
   const G = PZ.Rigs.G;
   const NOSOUND = new Proxy({}, { get: () => () => {} });
   const A = new Proxy({}, { get: (_, k) => (PZ.Audio && PZ.Audio.ok ? PZ.Audio[k].bind(PZ.Audio) : NOSOUND[k]) });
@@ -210,6 +211,9 @@
       this.fx = new PZ.FX();
       this.anims = new Map();
       this.pendingPop = new Map();
+      this.riseAt = new Map(); // floor-start rise: id -> riseClock time its body climbs out of its ring
+      this.riseRings = []; // the floor-start rings themselves (visual only; mid-floor rings live on s.raises)
+      this.riseClock = 0; // real time, held while the floor's wipe still covers the screen
       this.lastHitDir = new Map();
       this.drawList = [];
       this.cacheFloor = document.createElement('canvas');
@@ -334,6 +338,7 @@
     reset() {
       this.anims.clear();
       this.pendingPop.clear();
+      this.riseAt.clear(); this.riseRings.length = 0; this.riseClock = 0;
       this.lastHitDir.clear();
       this.fx.clear();
       this.kingText = null; this.spikes = null; // no decree outlives its floor
@@ -827,6 +832,17 @@
             fx.ring(ev.x, ev.y, 30, 4, 0.4, 2, 1);
             fx.burst(ev.x, ev.y, 12, 120, 0.5, 2.5, 0.8, { grav: -200 });
             this.pendingPop.set(ev.id, 0.2);
+            if (ev.ring !== undefined) this.riseFx(ev.x, ev.y, ev.r);
+            break;
+          case 'raisemark': // a ring marks where something will climb out (drawn from s.raises while it waits)
+            A.scrape();
+            break;
+          case 'raisecancel':
+            break;
+          case 'rise': // floor start: every body on the floor climbs out of its own ring as the floor opens
+            if (!this.riseRings.length) A.scrape(true);
+            this.riseAt.set(ev.id, this.riseClock + RISE_RING + ev.delay);
+            this.riseRings.push({ x: ev.x, y: ev.y, r: ev.r, t0: this.riseClock + ev.delay });
             break;
           case 'block': case 'clang':
             A.clang();
@@ -873,6 +889,7 @@
           case 'shade':
             fx.ring(ev.x, ev.y, 60, 0, 0.5, 3, 1);
             fx.burst(ev.x, ev.y, 20, 200, 0.6, 3, 0.5);
+            if (ev.ring !== undefined) this.riseFx(ev.x, ev.y, ev.r);
             break;
           case 'knell': // Death Knell: a ring of sound out to its reach
             A.knell();
@@ -1129,6 +1146,7 @@
       if (this.prof) this.profT = performance.now();
       const tJs0 = performance.now();
       this.time += dtReal;
+      if (!(this.wipe > 0.35)) this.riseClock += dtReal;
       const ctx = this.ctx;
       const cam = this.camera;
       const W = this.scene.width, H = this.scene.height;
@@ -1230,6 +1248,7 @@
       this.drawDust(ctx, dtW, U);
       // ---- husks
       this.drawHusks(ctx, s, U);
+      if (s.raises.length || this.riseRings.length) this.drawRaiseRings(ctx, s, U);
       this.mark('world');
       // ---- telegraphs
       this.drawTelegraphs(ctx, s, alpha, U);
@@ -1838,6 +1857,66 @@
       ctx.restore();
     }
 
+    // a body climbing out of its ring: the ring flares and fades, bone shards kick up
+    riseFx(x, y, r) {
+      const R = (r || 14) * RING_K + 6;
+      this.fx.ring(x, y, R, R + 10, 0.45, 2, 0.85);
+      this.fx.burst(x, y, 9, 170, 0.45, 2, 0.9, { kind: 1, grav: 420 });
+    }
+
+    // raise rings: mid-floor raises wait on s.raises (world time); the floor-start ones on riseRings (real time).
+    // A ring draws itself in over its wait: the outer circle sweeps round, ticks stand up, cracks reach for the middle.
+    drawRaiseRings(ctx, s, U) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      let n = 0;
+      for (let i = 0; i < s.raises.length && n < MAX_RINGS; i++, n++) {
+        const r = s.raises[i];
+        this.raiseRing(ctx, r.x, r.y, r.r, 1 - r.t / r.max, r.team === 'ally', r.id, U);
+      }
+      const rr = this.riseRings;
+      for (let i = rr.length - 1; i >= 0; i--) {
+        const q = rr[i];
+        const p = (this.riseClock - q.t0) / RISE_RING;
+        if (p >= 1) { rr.splice(i, 1); continue; }
+        if (p > 0 && n++ < MAX_RINGS) this.raiseRing(ctx, q.x, q.y, q.r, p, false, i, U);
+      }
+      ctx.restore();
+    }
+    raiseRing(ctx, x, y, r, p, ally, seed, U) {
+      p = Math.max(0, Math.min(1, p));
+      const R = r * RING_K + 6, Ri = R * 0.72;
+      const g = ally ? 0.55 : 0.9;
+      const a0 = (seed * 2.399) % TAU; // each ring starts its sweep somewhere different
+      ctx.globalAlpha = 0.35 + 0.65 * Math.min(1, p * 3);
+      ctx.strokeStyle = G(g);
+      ctx.lineWidth = 1.6 * U;
+      ctx.beginPath();
+      ctx.arc(x, y, R, a0, a0 + TAU * Math.min(1, p * 1.6));
+      ctx.stroke();
+      ctx.lineWidth = 1.1 * U;
+      ctx.beginPath();
+      const ticks = Math.floor(RING_TICKS * Math.min(1, p * 1.3));
+      for (let k = 0; k < ticks; k++) {
+        const t = a0 + (k / RING_TICKS) * TAU, c = Math.cos(t), sn = Math.sin(t);
+        const l = k % 2 ? 0.86 : 0.8;
+        ctx.moveTo(x + c * Ri, y + sn * Ri); ctx.lineTo(x + c * R * l, y + sn * R * l);
+      }
+      if (p > 0.35) {
+        ctx.moveTo(x + Ri, y); ctx.arc(x, y, Ri, 0, TAU);
+        const q = (p - 0.35) / 0.65; // cracks reach in from the inner circle
+        for (let k = 0; k < 3; k++) {
+          const t = a0 + 0.6 + k * 2.09, c = Math.cos(t), sn = Math.sin(t);
+          const m = Ri * (1 - 0.75 * q), w = 0.35 * (k % 2 ? 1 : -1);
+          ctx.moveTo(x + c * Ri, y + sn * Ri);
+          ctx.lineTo(x + Math.cos(t + w * q) * (Ri + m) * 0.5, y + Math.sin(t + w * q) * (Ri + m) * 0.5);
+          ctx.lineTo(x + c * m, y + sn * m);
+        }
+      }
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
     drawEntities(ctx, s, alpha, dtW, dtP, U) {
       const list = this.drawList;
       list.length = 0;
@@ -1855,6 +1934,13 @@
         }
         a.alive = true;
         const x = V.lerp(e.px, e.x, alpha), y = V.lerp(e.py, e.y, alpha);
+        const ra = this.riseAt.get(e.id);
+        if (ra !== undefined) {
+          if (this.riseClock < ra) continue; // still under the floor
+          this.riseAt.delete(e.id);
+          a.pop.reset(0.2); a.stretch.kick(3);
+          this.riseFx(x, y, e.r);
+        }
         PZ.Rigs.updateAnim(a, e, x, y, e.isPlayer || e.still ? dtP : dtW); // (the Still keeps its own time)
         // struck bodies tremble while the hit-stop holds the world
         if (s.hitStop > 0 && a.flash > 0) { a.x += (Math.random() - 0.5) * 3.2; a.y += (Math.random() - 0.5) * 3.2; }

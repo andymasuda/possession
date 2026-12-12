@@ -283,6 +283,12 @@ function parryBrute(body, ids) {
   check('Stand Fast: a host parry starts its rot over', s.player.rot < 1, 'rot=' + s.player.rot.toFixed(2));
 }
 {
+  const r = PZ.Run.newRun('rot-floor', 0); r.floor = 3; r.nextType = 'combat';
+  r.carry = { body: 'brute', hp: 3, maxHp: 5, elite: null, rot: 9 }; // a save from before the change still carries it
+  const s = PZ.Run.beginFloor(r);
+  check('rot starts over on every floor (your host keeps its HP)', s.player.body === 'brute' && s.player.rot === 0 && s.player.hp === 3, 'rot=' + s.player.rot);
+}
+{
   const s = setup('spirit'); grant(s, 'slip');
   s.husks.push({ id: 999, body: 'rat', elite: null, x: 700, y: 400, facing: 0, r: 11, t: 3, max: 3, born: 0 });
   s.husks.push({ id: 998, body: 'rat', elite: null, x: 1100, y: 400, facing: 0, r: 11, t: 3, max: 3, born: 0 }); // out of reach: the control
@@ -425,6 +431,7 @@ function parryBrute(body, ids) {
   const s = setup('brute');
   const e = enemy(s, 'hound', 200, 0, 'broodladen');
   G.kill(s, e, s.player);
+  for (const r of s.raises.slice()) G.landRaise(s, r); // they climb out of their rings
   const rats = s.entities.filter((x) => x.alive && x.body === 'rat' && x.team === 'enemy').length;
   check('Brood-laden: spills two rats when it dies', rats === 2, 'rats=' + rats);
   const e2 = enemy(s, 'hound', -200, 0, 'fleeting');
