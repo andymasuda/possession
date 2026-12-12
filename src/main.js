@@ -214,6 +214,11 @@
       s.husks.length = 0;
       s.startPhase = false;
       s.portalOpen = true;
+      // a quiet hall: no bells, no King's decrees (the pits stay: they are only ground it floats over)
+      s.hall = null;
+      s.arena.bells.length = 0;
+      s.arena.obstacles = s.arena.obstacles.filter((o) => !o.bell);
+      s.arena.version = (s.arena.version || 0) + 1;
       this.demoHead = this.demoGo = undefined; this.demoSide = 1;
       s.demo = true; // the spirit can't die or leave, and the dread never tolls: it drifts forever
       this.demo = s;
