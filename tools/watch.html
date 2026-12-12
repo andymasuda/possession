@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>POSSESSION · watch the bot</title>
+  <link rel="stylesheet" href="../style.css" />
+  <style>
+    #watch { position: fixed; left: 14px; bottom: 14px; width: 360px; max-height: 46vh; display: flex; flex-direction: column; gap: 6px;
+      font: 12px/1.45 ui-monospace, Consolas, monospace; color: #ddd; background: rgba(0, 0, 0, 0.72); border: 1px solid #555; padding: 10px; z-index: 50; }
+    #watch .row { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+    #watch button, #watch select { font: inherit; background: #222; color: #ddd; border: 1px solid #666; padding: 2px 7px; cursor: pointer; }
+    #watch button.on { background: #ddd; color: #111; }
+    #wlog { overflow-y: auto; flex: 1; min-height: 60px; white-space: pre-wrap; }
+    #wlog .floor { color: #fff; margin-top: 4px; }
+    #wlog .dim { color: #999; }
+    #wstat { color: #fff; }
+    #start { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 60; background: rgba(0, 0, 0, 0.6); }
+    #start button { font: 20px ui-monospace, Consolas, monospace; padding: 14px 28px; background: #ddd; color: #111; border: 0; cursor: pointer; }
+    #watch.min #wlog, #watch.min .hideable { display: none; }
+  </style>
+</head>
+<body class="pal-ink">
+  <canvas id="view"></canvas>
+
+  <div id="hud" class="hidden">
+    <div class="hud-left">
+      <div class="hud-body"><span id="hud-glyph" class="glyph"></span><span id="hud-body">SPIRIT</span><span id="hud-elite" class="tag"></span></div>
+      <div id="hud-hp" class="pips"></div>
+      <div id="hud-status" class="dim"></div>
+    </div>
+    <div class="hud-center">
+      <div id="hud-floor">FLOOR 1</div>
+      <div id="hud-room" class="dim"></div>
+    </div>
+    <div class="hud-right">
+      <div class="hud-row"><span id="hud-dread" class="dread"></span><span id="hud-essence" class="essence">◆ 0</span></div>
+      <div id="hud-perks" class="perks"></div>
+    </div>
+  </div>
+  <div id="bossbar" class="hidden"><div class="boss-name"></div><div class="boss-track"><div class="boss-fill"></div></div><div class="boss-cores"></div></div>
+  <div id="hint" class="hidden"></div>
+  <div id="letterbox"><div class="lb-top"></div><div class="lb-bot"></div></div>
+  <div id="banner"><div class="b-title"></div><div class="b-sub"></div></div>
+  <div id="screen"></div>
+  <div id="peek" class="hidden"></div>
+  <div id="fps" class="hidden"></div>
+
+  <div id="watch">
+    <div class="row"><b>WATCH</b>&nbsp;<select id="wseed"></select><button id="wrestart">restart</button><button id="wmin">_</button></div>
+    <div class="row hideable">speed <span id="wspeeds"></span><button id="wpause">pause</button></div>
+    <div id="wstat"></div>
+    <div id="wlog"></div>
+  </div>
+  <div id="start"><button id="startbtn">▶ Watch</button></div>
+
+  <script src="../src/rng.js"></script>
+  <script src="../src/vec.js"></script>
+  <script src="../src/balance.js"></script>
+  <script src="../src/data/bodies.js"></script>
+  <script src="../src/data/perks.js"></script>
+  <script src="../src/data/natures.js"></script>
+  <script src="../src/arena.js"></script>
+  <script src="../src/physics.js"></script>
+  <script src="../src/game.js"></script>
+  <script src="../src/ai.js"></script>
+  <script src="../src/data/bosses.js"></script>
+  <script src="../src/data/necromancer.js"></script>
+  <script src="../src/run.js"></script>
+  <script src="../src/autopsy.js"></script>
+  <script src="../src/meta.js"></script>
+  <script src="../src/anim/spring.js"></script>
+  <script src="../src/anim/verlet.js"></script>
+  <script src="../src/anim/rigs.js"></script>
+  <script src="../src/render/camera.js"></script>
+  <script src="../src/render/fx.js"></script>
+  <script src="../src/render/post.js"></script>
+  <script src="../src/render/scene.js"></script>
+  <script src="../src/audio.js"></script>
+  <script src="../src/ui.js"></script>
+  <script>
+  // Watch the sim bot play a whole run, drawn by the game's own renderer. Every decision (each step's input, each
+  // draft, door, shrine and pact) is made as test/sim.js makes it, in the same order.
+  // The sim is chaotic and each JS engine rounds Math.sin/cos/... a little differently, so a seed plays out the same
+  // only within one browser: this page first plays seeds out unseen, in your browser, to find ones the bot wins.
+  // ?seed=sim-pz-17 watch that seed at once   &nature=wisp &tier=0 &speed=2   &BOTPARRY=1 (any sim knob)
+  // ?check=1&seed=..  play it out unseen, result in window.WATCH (tests)    &trace=1 hashes, as the sim's TRACE=1
+  (async function () {
+    const qs = new URLSearchParams(location.search);
+    const tier = parseInt(qs.get('tier') || '0', 10);
+    const nature = qs.get('nature') || undefined;
+    const base = qs.get('base') || 'web';
+    const env = { BOTSTILL: '1' }; // the sim's standard bot: it stops to think now and then
+    for (const [k, v] of qs) if (/^[A-Z_]+$/.test(k)) env[k] = v;
+    const load = async (path) => { const mod = { exports: {} }; new Function('module', 'process', await (await fetch(path)).text())(mod, { env }); return mod.exports; };
+    const POLICY = await load('../test/policy.js');
+    const { makeBot } = await load('../test/bot.js');
+    const STEP = PZ.BALANCE_BASE.step, UI = PZ.UI, FLOOR_LIMIT = 240;
+    const $ = (id) => document.getElementById(id);
+    const pname = (id) => (PZ.PERK_BY_ID[id] ? PZ.PERK_BY_ID[id].name : id);
+    const TRACE = qs.get('trace') === '1';
+
+    // ---- one run, decided exactly as test/sim.js playRun decides it. log(html, cls) hears every decision.
+    function makeRunner(seed, log, R) {
+      const run = PZ.Run.newRun(seed, tier, { nature, revenant: null });
+      const pol = POLICY.smart;
+      const me = { seed, run, s: null, done: false, inp: null, pending: [], trace: [] };
+      let bot = null, steps = 0;
+      const takeDraft = (kind) => {
+        const d = PZ.Run.makeDraft(run, kind);
+        if (!d.length) return;
+        const id = pol.draft(run, d, kind);
+        if (id) { PZ.Run.takePerk(run, id); log('  ' + (kind === 'relic' ? 'relic' : 'gift') + ': <b>' + pname(id) + '</b> <span class="dim">(of ' + d.map(pname).join(', ') + ')</span>'); }
+        else { run.essence += run.bal.skipDraftEssence; log('  gift skipped for essence', 'dim'); }
+      };
+      const takeDoor = () => {
+        const doors = PZ.Run.makeDoors(run);
+        const door = pol.door(run, doors);
+        PZ.Run.chooseDoor(run, door);
+        log('  door: <b>' + door + '</b> <span class="dim">(of ' + doors.join(', ') + ')</span>');
+      };
+      me.nextRoom = () => {
+        for (let guard = 0; guard < 40; guard++) {
+          if (run.outcome) { me.done = true; return; }
+          const type = PZ.Run.isBossFloor(run.floor) ? 'boss' : run.nextType;
+          if (type === 'shrine') {
+            log('Floor ' + run.floor + ' · shrine', 'floor');
+            const before = run.perks.length + run.relics.length;
+            pol.shrine(run, PZ.Run.makeShrine(run)); PZ.Run.finishRestRoom(run);
+            const got = run.perks.concat(run.relics).slice(before);
+            log('  ' + (got.length ? 'bought: <b>' + got.map(pname).join(', ') + '</b>' : 'rested'), got.length ? '' : 'dim');
+            takeDoor(); continue;
+          }
+          if (type === 'pact') {
+            log('Floor ' + run.floor + ' · pact', 'floor');
+            const o = pol.pact(run, PZ.Run.makePact(run));
+            if (o) { PZ.Run.takePact(run, o); log('  pact: <b>' + pname(o.perk) + '</b>, cursed with <b>' + pname(o.curse) + '</b>'); } else { PZ.Run.refusePact(run); log('  pact refused', 'dim'); }
+            PZ.Run.finishRestRoom(run);
+            takeDoor(); continue;
+          }
+          me.s = PZ.Run.beginFloor(run);
+          bot = makeBot(me.s); steps = 0; me.pending = [];
+          log('Floor ' + run.floor + ' · ' + (me.s.boss ? me.s.bossName : type), 'floor');
+          return;
+        }
+      };
+      // one world step, as the sim takes it (events observed and cleared every step; a renderer gets them all)
+      me.step = () => {
+        const s = me.s;
+        me.inp = bot();
+        PZ.Game.step(s, me.inp, STEP);
+        PZ.Meta.observe(run, s, s.events);
+        if (R) for (const e of s.events) me.pending.push(e);
+        s.events.length = 0;
+        steps++;
+        if (TRACE && steps % 120 === 0) { let h = 0; for (const e of s.entities) if (e.alive) h = (h * 31 + Math.round(e.x * 100) + Math.round(e.y * 100) * 7 + e.hp) | 0; me.trace.push(run.floor + ' ' + steps + ' ' + h); }
+        if (s.t > FLOOR_LIMIT || steps > FLOOR_LIMIT * 120 * 3) { s.outcome = 'dead'; s.deathCause = 'TIMEOUT'; }
+      };
+      me.endFloor = () => {
+        const s = me.s;
+        log('  ' + (s.outcome === 'dead' ? 'died to ' + (s.deathCause || '?') : 'cleared') + ' <span class="dim">in ' + s.t.toFixed(1) + ' s of world time</span>');
+        if (s.outcome === 'dead') run.autopsy = PZ.Autopsy.snapshot(s);
+        const r = PZ.Run.endFloor(run, s);
+        if (r === 'dead' || r === 'victory') { me.done = true; return; }
+        if (r === 'ossuary') PZ.Run.ossuaryClaim(run, pol.ossuary(run));
+        if (r === 'draft' || r === 'draft-rare' || r === 'relic') takeDraft(r);
+        takeDoor();
+        me.nextRoom();
+      };
+      me.result = () => ({ seed, outcome: run.outcome, deathFloor: run.deathFloor, deathCause: run.deathCause, kills: run.stats.kills, possessions: run.stats.possessions, perks: run.perks.slice(), relics: run.relics.slice() });
+      return me;
+    }
+    // play a run out unseen, a slice at a time (the page stays responsive)
+    function playUnseen(seed, onDone) {
+      const r = makeRunner(seed, () => {}, null);
+      r.nextRoom();
+      const chunk = () => {
+        const t0 = performance.now();
+        while (!r.done && performance.now() - t0 < 25) { if (r.s.outcome) r.endFloor(); else r.step(); }
+        if (r.done) onDone(Object.assign(r.result(), { trace: r.trace })); else setTimeout(chunk, 0);
+      };
+      chunk();
+    }
+
+    if (qs.get('check') === '1') { // tests: one seed, unseen
+      $('start').remove(); $('watch').remove();
+      window.WATCH = { done: false };
+      playUnseen(qs.get('seed') || 'sim-web-0', (res) => { window.WATCH = Object.assign(res, { done: true }); });
+      return;
+    }
+
+    // ---- the panel
+    let speed = parseFloat(qs.get('speed') || '1'), paused = false;
+    const SPEEDS = [0.5, 1, 2, 4, 8];
+    const sp = $('wspeeds');
+    const markSpeeds = () => sp.querySelectorAll('button').forEach((b) => b.classList.toggle('on', +b.dataset.v === speed));
+    for (const v of SPEEDS) { const b = document.createElement('button'); b.textContent = v + 'x'; b.dataset.v = v; b.onclick = () => { speed = v; markSpeeds(); }; sp.appendChild(b); }
+    markSpeeds();
+    const pauseBtn = $('wpause');
+    const setPaused = (v) => { paused = v; pauseBtn.classList.toggle('on', v); pauseBtn.textContent = v ? 'paused' : 'pause'; };
+    pauseBtn.onclick = () => setPaused(!paused);
+    addEventListener('keydown', (ev) => {
+      if (ev.code === 'Space') { setPaused(!paused); ev.preventDefault(); }
+      const i = '12345'.indexOf(ev.key); if (i >= 0) { speed = SPEEDS[i]; markSpeeds(); }
+    });
+    $('wmin').onclick = () => $('watch').classList.toggle('min');
+    const logEl = $('wlog');
+    const log = (html, cls) => { const d = document.createElement('div'); if (cls) d.className = cls; d.innerHTML = html; logEl.appendChild(d); logEl.scrollTop = 1e9; };
+    const go = (sd) => { const q = new URLSearchParams(location.search); q.set('seed', sd); location.search = q.toString(); };
+    const sel = $('wseed');
+    sel.onchange = () => { if (sel.value) go(sel.value); };
+    $('wrestart').onclick = () => { if (qs.get('seed')) go(qs.get('seed')); else location.reload(); };
+
+    // ---- no seed: find runs the bot wins, in this browser
+    if (!qs.get('seed')) {
+      $('start').remove();
+      $('wstat').textContent = 'finding runs the bot wins, in this browser…';
+      const wins = [];
+      const KEY = 'possession.watch.' + base + '.' + navigator.userAgent;
+      const known = JSON.parse(sessionStorage.getItem(KEY) || '[]');
+      const opt = (txt, val) => { const o = document.createElement('option'); o.textContent = txt; o.value = val; sel.appendChild(o); return o; };
+      opt('choose a win…', '');
+      const addWin = (res) => {
+        wins.push(res);
+        opt(res.seed + ' · ' + res.possessions + ' possessions', res.seed);
+        const b = document.createElement('div');
+        b.innerHTML = '<button>watch</button> <b>' + res.seed + '</b> <span class="dim">' + res.kills + ' kills · ' + res.possessions + ' possessions · ' + res.perks.map(pname).join(', ') + ' · relics ' + res.relics.map(pname).join(', ') + '</span>';
+        b.querySelector('button').onclick = () => go(res.seed);
+        logEl.appendChild(b);
+      };
+      for (const w of known) addWin(w);
+      let i = 0, tried = 0, lost = 0;
+      const MAX = 120;
+      const next = () => {
+        if (wins.length >= 5 || tried >= MAX) { $('wstat').textContent = wins.length + ' wins in ' + tried + ' seeds' + (wins.length ? ' · pick one to watch' : ''); return; }
+        const seed = 'sim-' + base + '-' + i++;
+        if (known.some((w) => w.seed === seed)) return next();
+        tried++;
+        $('wstat').textContent = 'finding runs the bot wins, in this browser… seed ' + seed + ' · ' + wins.length + ' wins, ' + lost + ' falls so far';
+        playUnseen(seed, (res) => {
+          if (res.outcome === 'victory') { delete res.trace; addWin(res); sessionStorage.setItem(KEY, JSON.stringify(wins)); } else lost++;
+          next();
+        });
+      };
+      next();
+      return;
+    }
+
+    // ---- watch one seed
+    const seed = qs.get('seed');
+    { const o = document.createElement('option'); o.textContent = o.value = seed; sel.appendChild(o); }
+    const R = new PZ.Renderer($('view'), { palette: 'ink', shake: 1, reduceMotion: false, fps: false, volume: 0.5, music: 0, taper: true, res: 'auto' });
+    R.onBanner = (t, sub) => UI.banner(t, sub);
+    R.onEssence = () => UI.bumpEssence && UI.bumpEssence();
+    R.onPhase = () => { UI.letterbox(true); setTimeout(() => UI.letterbox(false), 1500); };
+    R.resize();
+    addEventListener('resize', () => R.resize());
+    const runner = makeRunner(seed, log, R);
+    window.WATCH = { done: false };
+    let shown = null; // the floor the renderer was last reset for
+    const showFloor = () => {
+      const s = runner.s; shown = s;
+      R.reset();
+      const p = s.player; R.camera.snap(640 + (p.x - 640) * 0.1, 400 + (p.y - 400) * 0.1);
+      UI.resetHUD(); UI.showHUD(true);
+      setTimeout(() => { R.essenceTarget = UI.essenceTarget(); }, 50);
+      if (s.boss) { UI.letterbox(true); setTimeout(() => UI.banner(s.bossName, s.bossSub), 350); setTimeout(() => UI.letterbox(false), 2600); R.camera.punch(0.06); }
+    };
+    const finish = () => {
+      const res = runner.result();
+      window.WATCH = Object.assign(res, { done: true });
+      if (res.outcome === 'victory') { log('ASCENDED', 'floor'); UI.banner('ASCENDED', 'the bot wins ' + seed); }
+      else { log('Fell on floor ' + res.deathFloor + ' (to ' + res.deathCause + ')', 'floor'); UI.banner('FALLEN', 'floor ' + res.deathFloor + ' · ' + res.deathCause); }
+    };
+    let acc = 0, last = 0, started = false, endWait = 0, finished = false;
+    const frame = (now) => {
+      const dt = Math.min(0.1, Math.max(0, (now - (last || now)) / 1000)); last = now;
+      let alpha = 1;
+      const s = runner.s;
+      if (started && s && !runner.done && !paused) {
+        if (!s.outcome) {
+          acc += dt * speed;
+          let n = 0;
+          while (acc >= STEP && n < 200 && !s.outcome) { runner.step(); acc -= STEP; n++; }
+          if (n >= 200) acc = 0;
+          alpha = s.outcome ? 1 : acc / STEP;
+        } else {
+          endWait += dt * speed;
+          if (endWait >= (s.outcome === 'exit' ? 0.6 : 1.8)) { endWait = 0; acc = 0; runner.endFloor(); }
+        }
+      }
+      if (runner.done && !finished) { finished = true; finish(); }
+      if (runner.s && runner.s !== shown) showFloor();
+      const cur = runner.s;
+      if (cur) {
+        for (const e of runner.pending) cur.events.push(e); runner.pending = [];
+        if (runner.inp) { R.aimX = runner.inp.ax; R.aimY = runner.inp.ay; }
+        R.consume(cur);
+        UI.updateHUD(cur, runner.run);
+        R.dim = 0;
+        R.render(cur, alpha, dt, 'play');
+        if (PZ.Audio && PZ.Audio.ok) PZ.Audio.setTimeScale(cur.timeScale, !cur.outcome);
+        const p = cur.player;
+        $('wstat').textContent = seed + ' · floor ' + runner.run.floor + ' · ' + (p ? p.body + ' ' + Math.max(0, p.hp) + '/' + p.maxHp : '') + ' · ' + runner.run.perks.length + ' gifts, ' + runner.run.relics.length + ' relics';
+      }
+      requestAnimationFrame(frame);
+    };
+    $('startbtn').onclick = () => {
+      $('start').remove();
+      try { PZ.Audio.init(0.5); } catch (e) { /* no sound */ }
+      started = true; runner.nextRoom();
+    };
+    if (qs.get('autostart') === '1') $('startbtn').onclick();
+    requestAnimationFrame(frame);
+  })();
+  </script>
+</body>
+</html>
