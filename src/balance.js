@@ -52,6 +52,9 @@
 
     // rot
     rotInterval: 9,
+    shieldHits: 3, // a Warden's shield shatters after this many blocks...
+    shieldRegrow: 4, // ...and is whole again this many world seconds after the last one (chips heal too)
+    masqueTime: 2, // Masquerade: world seconds its kind ignore you after a possession
     rotMul: 1.0,
 
     // dread
@@ -114,7 +117,8 @@
 
     // bosses
     bossExtraPattern: false,
-    finalHpMul: 1, // the Bone King's HP multiplier (Grave 10 raises it)
+    finalBoss: 'king', // act III's boss: 'king' (the Bone King) or 'necro' (the Necromancer); ?finalBoss=necro to try him
+    finalHpMul: 1, // the final boss's HP multiplier (Grave 10 raises it)
     kingWindupMul: 0.85, // the Bone King's wind-ups (the other bosses keep act I's 1.0; Grave 5 shortens this too)
 
     // relics

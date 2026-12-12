@@ -80,7 +80,7 @@
     },
     warden: {
       name: 'Warden', hp: 4, r: 19, speed: 122, act: 3, cost: 4,
-      desc: 'Shield blocks frontal hits. Bash knocks back.',
+      desc: 'Shield blocks frontal hits, and throws bolts back. Bash knocks back.',
       attack: { kind: 'arc', R: 64, half: 45 * D, windup: 0.8, pWindup: 0.14, strike: 0.1, recover: 0.3, cd: 1.5, dmg: 1, knock: 280, lunge: 18, slam: true },
       ai: { engage: 68, style: 'press' },
       shield: 62 * D,
@@ -126,6 +126,15 @@
       attack: { kind: 'arc', R: 120, half: 65 * D, windup: 0.5, pWindup: 0.2, strike: 0.1, recover: 0.4, cd: 0.8, dmg: 2, knock: 320, lunge: 50 },
       ai: { engage: 120, style: 'press' },
       spring: { f: 2.6, z: 0.4, r: 0.8 }, accel: 0.12,
+    },
+    // the final boss when bal.finalBoss is 'necro' (necromancer.js): the one living thing down here. He
+    // never strikes himself; his lantern, his raises and his champions do. Drawn standing up.
+    necro: {
+      name: 'The Necromancer', hp: 16, r: 20, speed: 95, act: 0, cost: 0, boss: true,
+      desc: 'The only living thing down here.',
+      attack: null,
+      ai: { engage: 0, style: 'boss' },
+      spring: { f: 1.6, z: 0.55, r: 0.4 }, accel: 0.2,
     },
     mother: {
       name: 'Ossuary Mother', hp: 45, r: 46, speed: 70, act: 0, cost: 0, boss: true,

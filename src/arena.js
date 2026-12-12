@@ -142,7 +142,7 @@
         // anchored; the way opens where it stood), and two rows of pillars down the sides that the beast
         // can break. No bells, no pits.
         arena.throneRoom = true;
-        arena.throne = { x: W / 2, y: 104 };
+        if (opts.final !== 'necro') arena.throne = { x: W / 2, y: 104 }; // (the Necromancer's hall has no throne)
         for (const [x, y] of [[330, 330], [W - 330, 330], [330, 590], [W - 330, 590]]) arena.obstacles.push({ kind: 'circle', x, y, r: 36, breakable: true });
       } else if (opts.boss) {
         // symmetric, open

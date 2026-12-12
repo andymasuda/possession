@@ -43,6 +43,8 @@
       st.keyholder = true; st.bossUnit = true; st.still = true; st.frozen = true;
       st.grabT = 0; st.grabCd = 0; st.wakeIn = 2.0; // a moment's grace before it first stirs
       s.bossUnits.push(wk, st);
+    } else if (s.bal.finalBoss === 'necro') {
+      PZ.Necro.setup(s);
     } else {
       kingSetup(s);
     }
@@ -530,11 +532,11 @@
         for (const ob of s.arena.obstacles) if (ob.breakable && V.dist(ob.x, ob.y, h.x, h.y) < ob.r + h.r + 8) { hit = ob; break; }
         if (hit) {
           PZ.Arena.removeObstacle(s.arena, hit);
-          h.stunT = 1.5;
+          h.stunT = 1.5; h.dazed = true;
           s.hitStop = Math.max(s.hitStop, 0.18);
           G.ev(s, 'pillarbreak', { x: hit.x, y: hit.y, r: hit.r, ang: h.adir });
         } else {
-          h.stunT = 0.8;
+          h.stunT = 0.8; h.dazed = true;
           G.ev(s, 'beastdazed', { x: h.x, y: h.y, id: h.id });
         }
         break;
@@ -620,6 +622,7 @@
     const K = s.king, h = s.bossUnits[0], p = s.player;
     if (!h || !h.alive) return;
     if (h.vulnT > 0) h.vulnT -= wdt;
+    if (h.dazed && !(h.stunT > 0)) h.dazed = false; // (the beast's daze is drawn while it lasts)
     if (K.form === 1 && h.hp <= h.maxHp * 2 / 3) kingForm2(s, h);
     if (K.form === 2 && h.hp <= h.maxHp / 3) kingForm3(s, h);
     hazardsUpdate(s, wdt);
@@ -671,10 +674,12 @@
 
   // the boss bar's form label, and the hint line
   function label(s) {
+    if (s.necro) return PZ.Necro.label(s);
     if (s.act !== 3 || !s.king || allDead(s)) return '';
     return ' · ' + (s.king.crawl ? 'crawling' : FORM_NAMES[s.king.form]);
   }
   function hint(s) {
+    if (s.necro) return PZ.Necro.hint(s);
     const K = s.king;
     if (!K) return '';
     if (K.crawl) return 'Strike it, or reach the crown first';
@@ -688,7 +693,21 @@
     return true;
   }
 
+  // the boss bar: [hp, max] (every boss unit's together; the Necromancer's fight says whose)
+  function bar(s) {
+    if (s.necro) return PZ.Necro.bar(s);
+    let hp = 0, mx = 0;
+    for (const u of s.bossUnits) { hp += Math.max(0, u.alive ? u.hp : 0); mx += u.maxHp; }
+    return [hp, mx];
+  }
+  // who the fight is with now (the sim bot's focus)
+  function focus(s) {
+    if (s.necro) return PZ.Necro.focus(s);
+    return s.bossUnits.find((e) => e.alive) || null;
+  }
+
   function onBossDeath(s, e) {
+    if (s.necro) { PZ.Necro.onDeath(s, e); return; }
     if (s.act === 2) {
       for (const u of s.bossUnits) if (u.alive && !u.enraged) {
         u.enraged = true;
@@ -772,9 +791,11 @@
         }
       }
     } else if (s.act === 3) {
-      kingUpdate(s, wdt);
+      if (s.necro) PZ.Necro.update(s, wdt);
+      else kingUpdate(s, wdt);
     }
   }
 
-  PZ.Bosses = { setup, update, updateStill, allDead, onBossDeath, parried, crawl, label, hint, tileOf, hallSetup, hallUpdate, NAMES, SUBTITLES, DESCS, GRAB, BLINK, WATCH, KING, DECREES };
+  PZ.Bosses = { setup, update, updateStill, allDead, onBossDeath, parried, crawl, label, hint, bar, focus, tileOf, hallSetup, hallUpdate, NAMES, SUBTITLES, DESCS, GRAB, BLINK, WATCH, KING, DECREES,
+    phaseTurn, kingBegin, kingStrike, kingStrikeEnd, hazardsUpdate }; // (the last five: the Necromancer's champions fight with the King's patterns)
 })();

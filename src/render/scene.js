@@ -598,6 +598,7 @@
 
     // ------------------------------------------------------------------ events -> choreography
     consume(s) {
+      this.lastS = s;
       const fx = this.fx, cam = this.camera;
       const shake = this.settings.reduceMotion ? 0 : this.settings.shake;
       cam.shakeMul = shake;
@@ -844,13 +845,28 @@
             this.riseAt.set(ev.id, this.riseClock + RISE_RING + ev.delay);
             this.riseRings.push({ x: ev.x, y: ev.y, r: ev.r, t0: this.riseClock + ev.delay });
             break;
+          case 'shieldbreak':
+            // the shield shatters: a hard clang and a spray of shards
+            A.clang(); A.clang();
+            fx.star(ev.x, ev.y, 34, (ev.ang || 0) + Math.PI / 4, 0.16, 1);
+            fx.burst(ev.x, ev.y, 22, 520, 0.4, 2.6, 1, { kind: 1, ang: ev.ang || 0, spread: 2.2 });
+            fx.ring(ev.x, ev.y, 6, 44, 0.26, 2.5, 1);
+            cam.addTrauma(0.12);
+            break;
+          case 'shieldup':
+            fx.ring(ev.x, ev.y, ev.r * 0.8, ev.r * 1.7, 0.25, 1.5, 1);
+            break;
           case 'block': case 'clang':
             A.clang();
             fx.star(ev.x, ev.y, 22, (ev.ang || 0) + Math.PI / 4, 0.12, 0.9);
             fx.burst(ev.x, ev.y, 10, 380, 0.22, 2, 1, { kind: 1, ang: ev.ang || 0, spread: 2.5 });
             fx.ring(ev.x, ev.y, 4, 26, 0.18, 2, 1);
             // the King's ward: say why, now and then
-            if (ev.ward && this.time - (this.wardSaid || -99) > 4) { this.wardSaid = this.time; this.flashText = { text: 'ONLY A ROYAL BODY CAN WOUND HIM', t: 1.6 }; }
+            if (ev.ward && this.time - (this.wardSaid || -99) > 4) {
+              this.wardSaid = this.time;
+              const N = this.lastS && this.lastS.necro;
+              this.flashText = { text: !ev.necro ? 'ONLY A ROYAL BODY CAN WOUND HIM' : N && N.phase < 2 ? 'HE IS OUT OF REACH: BRING HIM DOWN' : 'HIS CHAMPION WARDS HIM', t: 1.6 };
+            }
             break;
           case 'ward': case 'secondskin': case 'eternal':
             A.ward();
@@ -907,6 +923,7 @@
           case 'exit':
             fx.invert(ev.x, ev.y, 2600, 0.7, 0);
             fx.wave(ev.x, ev.y, 1600, 16, 0.6);
+            if (ev.ascend && this.onBanner) this.onBanner('ASCENDED', 'you wear the last living body down here');
             break;
           case 'fall':
             A.fall();
@@ -992,6 +1009,52 @@
             fx.burst(ev.x, ev.y, 10, 160, 0.35, 2, 0.8, { kind: 1 });
             this.pendingPop.set(ev.id, 0.6);
             { const an = this.anims.get(ev.id); if (an) { an.pop.kick(-5); an.stretch.kick(3); } }
+            break;
+          // ---- the Necromancer
+          case 'necrocast':
+            if (ev.kind === 'crowd') { this.kingText = { text: spaced('RISE'), t: 1.8 }; A.scrape(); cam.addTrauma(0.15); fx.wave(ev.x, ev.y - 40, 900, 8, 0.8); }
+            else if (ev.kind === 'flare') { fx.ring(ev.x, ev.y, 115, 20, ev.tell, 2, 1); }
+            else fx.ring(ev.x, ev.y - 40, 40, 6, ev.tell, 1.5, 0.9);
+            break;
+          case 'soulfire':
+            A.swing('shot');
+            fx.burst(ev.x, ev.y, 10, 200, 0.3, 2.5, 1, { ang: ev.ang, spread: 1.2 });
+            break;
+          case 'crowdrise':
+            cam.addTrauma(0.2);
+            break;
+          case 'palfall':
+            A.boom(220, false, true); A.slam();
+            fx.burst(ev.x, ev.y, 40, 520, 0.8, 3, 1, { kind: 1, drag: 2 });
+            fx.wave(ev.x, ev.y, 1200, 14, 0.8);
+            cam.addTrauma(0.7); cam.punch(0.06);
+            break;
+          case 'champmark':
+            A.scrape(); A.kneelToll();
+            this.kingText = { text: spaced(ev.body === 'kingBeast' ? 'RISE' : 'STAND'), t: 1.8 };
+            fx.wave(ev.x, ev.y, 900, 10, 1.0);
+            cam.addTrauma(0.25);
+            break;
+          case 'champrise':
+            A.boom(200, false, true); A.slam();
+            this.pendingPop.set(ev.id, 0.3);
+            fx.shatter(ev.x, ev.y, 60, 0, 1, false, 16);
+            fx.burst(ev.x, ev.y, 34, 520, 0.7, 3, 1, { kind: 1, grav: 500 });
+            cam.addTrauma(0.6); cam.punch(0.05);
+            break;
+          case 'champfall':
+            A.boom(180, false, true);
+            fx.burst(ev.x, ev.y, 40, 420, 0.9, 3, 1, { kind: 1, grav: 520 });
+            fx.ring(ev.x, ev.y, 10, 140, 0.5, 3, 1);
+            cam.addTrauma(0.5);
+            break;
+          case 'lastbreath':
+            A.boom(260, false, true);
+            fx.invert(ev.x, ev.y, 260, 0.6, 0);
+            fx.wave(ev.x, ev.y, 1600, 16, 1.4);
+            cam.addTrauma(0.6); cam.punch(0.08);
+            this.kingText = null;
+            this.flashText = { text: 'HIS LAST BREATH', t: 1.4 };
             break;
           case 'throneburst':
             A.boom(220, false, true); A.slam();
@@ -1249,6 +1312,7 @@
       // ---- husks
       this.drawHusks(ctx, s, U);
       if (s.raises.length || this.riseRings.length) this.drawRaiseRings(ctx, s, U);
+      if (s.necro) this.drawNecroUnder(ctx, s, alpha, U);
       this.mark('world');
       // ---- telegraphs
       this.drawTelegraphs(ctx, s, alpha, U);
@@ -1920,11 +1984,21 @@
     drawEntities(ctx, s, alpha, dtW, dtP, U) {
       const list = this.drawList;
       list.length = 0;
-      for (const e of s.entities) if (e.alive) list.push(e);
+      // the Necromancer's procession is drawn as one thing at its depth: its carriers, the palanquin, him on it
+      const N = s.necro, pal = N && N.phase === 1 ? N.pal : null;
+      for (const e of s.entities) if (e.alive && !(pal && (e.carrier !== undefined || e === N.unit))) list.push(e);
+      if (pal) { PAL_MARK.y = pal.y; list.push(PAL_MARK); }
       list.sort(byY);
       // purge dead anims
       for (const [id, a] of this.anims) a.alive = false;
       for (const e of list) {
+        if (e === PAL_MARK) this.drawProcession(ctx, s, alpha, dtW, dtP, U);
+        else this.drawOne(ctx, s, e, alpha, dtW, dtP, U);
+      }
+      for (const [id, a] of this.anims) if (!a.alive) this.anims.delete(id);
+    }
+    drawOne(ctx, s, e, alpha, dtW, dtP, U) {
+      {
         let a = this.anims.get(e.id);
         if (!a || a.body !== e.body) {
           a = PZ.Rigs.createAnim(e);
@@ -1936,12 +2010,12 @@
         const x = V.lerp(e.px, e.x, alpha), y = V.lerp(e.py, e.y, alpha);
         const ra = this.riseAt.get(e.id);
         if (ra !== undefined) {
-          if (this.riseClock < ra) continue; // still under the floor
+          if (this.riseClock < ra) return; // still under the floor
           this.riseAt.delete(e.id);
           a.pop.reset(0.2); a.stretch.kick(3);
           this.riseFx(x, y, e.r);
         }
-        PZ.Rigs.updateAnim(a, e, x, y, e.isPlayer || e.still ? dtP : dtW); // (the Still keeps its own time)
+        PZ.Rigs.updateAnim(a, e, x, y, e.isPlayer || e.still || e.living ? dtP : dtW); // (the Still and the Necromancer keep their own time)
         // struck bodies tremble while the hit-stop holds the world
         if (s.hitStop > 0 && a.flash > 0) { a.x += (Math.random() - 0.5) * 3.2; a.y += (Math.random() - 0.5) * 3.2; }
         if (a.dashing && e.state === 'strike') {
@@ -1950,7 +2024,79 @@
         }
         this.drawEntity(ctx, s, e, a, U);
       }
-      for (const [id, a] of this.anims) if (!a.alive) this.anims.delete(id);
+    }
+
+    // ------------------------------------------------------------------ the Necromancer
+    // the palanquin from above, heading pal.h: two poles on its carriers' shoulders, a dark platform of
+    // planks with a scalloped cloth along its sides and a candle at each corner. listing: its tilt.
+    drawPalanquinBody(ctx, pal, x, y, h, tilt, t, U, alpha1) {
+      ctx.save();
+      ctx.globalAlpha = alpha1;
+      ctx.translate(x, y); ctx.rotate(h + tilt);
+      ctx.lineCap = 'round';
+      for (const py of [-78, 78]) {
+        ctx.strokeStyle = G(1); ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(-120, py); ctx.lineTo(120, py); ctx.stroke();
+        ctx.strokeStyle = G(0); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-116, py); ctx.lineTo(116, py); ctx.stroke();
+      }
+      ctx.fillStyle = G(1); ctx.beginPath();
+      for (const py of [-78, 78]) for (const px of [-120, 120]) { ctx.moveTo(px + 6, py); ctx.arc(px, py, 6, 0, TAU); }
+      ctx.fill();
+      ctx.fillStyle = G(0.85); ctx.beginPath();
+      for (let i = 0; i < 9; i++) { const px = -70 + i * 17.5; ctx.moveTo(px + 7, -48); ctx.arc(px, -48, 7, 0, Math.PI, true); ctx.moveTo(px + 7, 48); ctx.arc(px, 48, 7, 0, Math.PI); }
+      ctx.fill();
+      ctx.fillStyle = G(0.22); ctx.strokeStyle = G(1); ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.roundRect(-80, -50, 160, 100, 8); ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = G(0.4); ctx.lineWidth = 1.5; ctx.beginPath();
+      for (let i = 1; i < 6; i++) { const px = -80 + i * 26.7; ctx.moveTo(px, -46); ctx.lineTo(px, 46); }
+      ctx.stroke();
+      ctx.strokeStyle = G(1); ctx.beginPath(); ctx.roundRect(-70, -40, 140, 80, 5); ctx.stroke();
+      // corner candles: a stub, and its flame (upright on screen, so turned back against the heading)
+      for (const [cx, cy] of [[-66, -38], [66, -38], [-66, 38], [66, 38]]) {
+        ctx.fillStyle = G(1); ctx.beginPath(); ctx.arc(cx, cy, 5, 0, TAU); ctx.fill();
+        ctx.save(); ctx.translate(cx, cy); ctx.rotate(-(h + tilt));
+        const f = 1 + 0.18 * Math.sin(t * 13 + cx * cy) + 0.1 * Math.sin(t * 7.3 + cx);
+        ctx.fillStyle = G(alpha1 < 1 ? 0.5 : 1); ctx.beginPath(); ctx.moveTo(0, -2 - 7.6 * f); ctx.quadraticCurveTo(3.6, -3.6, 0, -2); ctx.quadraticCurveTo(-3.6, -3.6, 0, -2 - 7.6 * f); ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    drawProcession(ctx, s, alpha, dtW, dtP, U) {
+      const N = s.necro, pal = N.pal, n = N.unit;
+      // its shadow, then the carriers (in depth order), the palanquin over their shoulders, and him on it
+      ctx.fillStyle = G(0); ctx.globalAlpha = 0.55;
+      ctx.beginPath(); ctx.ellipse(pal.x + 6, pal.y + 14, 120, 82, pal.h, 0, TAU); ctx.fill();
+      ctx.globalAlpha = 1;
+      const cs = this.procList || (this.procList = []);
+      cs.length = 0;
+      for (const sl of N.slots) if (sl.unit && sl.unit.alive) cs.push(sl.unit);
+      cs.sort(byY);
+      for (const e of cs) this.drawOne(ctx, s, e, alpha, dtW, dtP, U);
+      this.drawPalanquinBody(ctx, pal, pal.x, pal.y - 10, pal.h, pal.tilt, this.time, U, 1);
+      if (n.alive) {
+        ctx.fillStyle = G(0); ctx.globalAlpha = 0.6;
+        ctx.beginPath(); ctx.ellipse(pal.x, pal.y + 8, 26, 9, 0, 0, TAU); ctx.fill();
+        ctx.globalAlpha = 1;
+        this.drawOne(ctx, s, n, alpha, dtW, dtP, U);
+      }
+    }
+    // under the bodies: the fallen palanquin, and (while his champion stands) the thread of will that wards him
+    drawNecroUnder(ctx, s, alpha, U) {
+      const N = s.necro, pal = N.pal, n = N.unit, t = this.time;
+      if (pal.fallen) {
+        const k = V.clamp(1 - (pal.fallT - 5) / 1.5, 0, 1);
+        if (k > 0) this.drawPalanquinBody(ctx, pal, pal.x, pal.y + 6, pal.h, 0.22, t, U, k * 0.8);
+      }
+      const h = N.champ;
+      if (!n.alive || !n.necroWard || N.phase < 2 || !h || !h.alive) return;
+      const nx = V.lerp(n.px, n.x, alpha), ny = V.lerp(n.py, n.y, alpha) - 34, hx = V.lerp(h.px, h.x, alpha), hy = V.lerp(h.py, h.y, alpha);
+      // a thread that ripples from his hand to it, and a ring about him that it closes
+      const dx = hx - nx, dy = hy - ny, L = Math.hypot(dx, dy) || 1, px = -dy / L, py = dx / L, m = Math.max(4, Math.round(L / 40));
+      ctx.strokeStyle = G(0.75); ctx.lineWidth = 1.6 * U; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(nx, ny);
+      for (let i = 1; i < m; i++) { const u = i / m, o = Math.sin(u * 9 - t * 6) * 5 * Math.sin(u * Math.PI); ctx.lineTo(nx + dx * u + px * o, ny + dy * u + py * o); }
+      ctx.lineTo(hx, hy); ctx.stroke();
+      ctx.strokeStyle = G(0.6); ctx.lineWidth = 1.2 * U;
+      ctx.beginPath(); ctx.arc(V.lerp(n.px, n.x, alpha), V.lerp(n.py, n.y, alpha), n.r + 10 + Math.sin(t * 4) * 2, 0, TAU); ctx.stroke();
     }
 
     drawEntity(ctx, s, e, a, U) {
@@ -2034,6 +2180,19 @@
           ctx.strokeStyle = G(1); ctx.lineWidth = 2 * U; ctx.stroke();
           continue;
         }
+        if (pr.soul) {
+          // the Necromancer's soul-fire: a flame streaming back along its flight, a dark eye in it (it flies on
+          // living time: it does not wait for you). Parried, it is yours: hollow.
+          const L = pr.r * 3.2, f = 1 + 0.15 * Math.sin(this.time * 30 + pr.id), mine = pr.team !== 'enemy';
+          ctx.beginPath();
+          ctx.moveTo(x - ux * L * f, y - uy * L * f);
+          ctx.quadraticCurveTo(x - ux * pr.r * 0.4 - uy * pr.r * 1.5, y - uy * pr.r * 0.4 + ux * pr.r * 1.5, x + ux * pr.r, y + uy * pr.r);
+          ctx.quadraticCurveTo(x - ux * pr.r * 0.4 + uy * pr.r * 1.5, y - uy * pr.r * 0.4 - ux * pr.r * 1.5, x - ux * L * f, y - uy * L * f);
+          ctx.fillStyle = mine ? '#000' : G(1); ctx.fill();
+          if (mine) { ctx.strokeStyle = G(1); ctx.lineWidth = 2 * U; ctx.stroke(); }
+          ctx.fillStyle = mine ? G(1) : G(0); ctx.beginPath(); ctx.arc(x, y, pr.r * 0.35, 0, TAU); ctx.fill();
+          continue;
+        }
         const tx = x - ux * 26, ty = y - uy * 26;
         ctx.strokeStyle = G(0.55); ctx.lineWidth = pr.r * 1.2;
         ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(x, y); ctx.stroke();
@@ -2109,6 +2268,13 @@
           ctx.font = `bold ${10 * U}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
           ctx.fillText(e.revenant.toUpperCase(), x, y - e.r - (e.keyholder ? 40 : 24));
         }
+        // Masquerade: the ones fooled by your borrowed body wear a small lidded eye, closed
+        { const pl = s.player;
+          if (pl.maskT > 0 && e.alive && e.team === 'enemy' && e.body === pl.body && !e.def.boss) {
+            const ey = y - e.r - 9 * U, w = 5 * U * Math.min(1, pl.maskT * 3);
+            ctx.strokeStyle = G(0.85); ctx.lineWidth = 1.5 * U;
+            ctx.beginPath(); ctx.moveTo(x - w, ey); ctx.quadraticCurveTo(x, ey + w * 0.8, x + w, ey); ctx.stroke();
+          } }
         // Phantom Pain mark: a slowly turning reticle
         if (e.painMark) {
           ctx.save(); ctx.translate(x, y); ctx.rotate(t * 1.5);
@@ -2237,6 +2403,7 @@
   const FONT = '"Cascadia Mono", "JetBrains Mono", Consolas, "SF Mono", Menlo, monospace';
   function spaced(t) { return t.split('').join(' '); }
   function byY(a, b) { return a.y - b.y; }
+  const PAL_MARK = { y: 0 }; // where the Necromancer's procession sits in the depth sort
 
   // Monotone chain convex hull over n points; writes indices into out; returns count
   const ORDER = new Int32Array(64);

@@ -14,17 +14,17 @@
   const PERKS = [
     // ---- Hopper: change bodies constantly ----
     { id: 'swift', name: 'Swift Possession', tag: 'hopper', rarity: 'rare', desc: 'Possession is instant and grants 1 s of grace.', apply: (m) => { m.swiftPossess = true; } },
-    { id: 'hunger', name: 'Hunger', tag: 'hopper', rarity: 'common', desc: 'Each new host gains +1 max HP.', apply: (m) => { m.hunger += 1; } },
+    { id: 'hunger', name: 'Hunger', tag: 'hopper', rarity: 'common', desc: 'Each new host wakes with +1 HP (never above its max).', apply: (m) => { m.hunger += 1; } },
     { id: 'lingering', name: 'Lingering', tag: 'hopper', rarity: 'common', desc: 'Husks last 2 s longer.', apply: (m) => { m.huskTimeAdd += 2; } },
     { id: 'fresh', name: 'Fresh Start', tag: 'hopper', rarity: 'common', desc: 'Rot pauses for 6 s after each possession.', apply: (m) => { m.freshStart = true; } },
     { id: 'entrance', name: 'Grand Entrance', tag: 'hopper', rarity: 'common', desc: 'Possessing a husk sends out a shockwave: 1 damage, heavy knockback.', apply: (m) => { m.entrance = true; } },
     { id: 'freshblood', name: 'Fresh Blood', tag: 'hopper', rarity: 'rare', desc: 'For 4 s after possessing, your host deals +1 damage.', apply: (m) => { m.freshBlood = true; } },
     { id: 'restless', name: 'Restless', tag: 'hopper', rarity: 'common', desc: 'Swap cooldown is halved.', apply: (m) => { m.swapCdMul *= 0.5; } },
-    { id: 'slip', name: 'Slip', tag: 'hopper', parry: true, rarity: 'common', desc: 'A parry as a bare spirit adds 1 s to every husk within reach.', apply: (m) => { m.slip = true; } },
+    { id: 'masque', name: 'Masquerade', tag: 'hopper', rarity: 'common', desc: 'For 2 s after you possess a husk, enemies of its kind take you for one of their own.', apply: (m) => { m.masque = true; } },
     // ---- Anchor: keep one body ----
     { id: 'embalm', name: 'Embalm', tag: 'anchor', rarity: 'common', desc: 'Rot works half as fast.', apply: (m) => { m.rotMul *= 0.5; } },
     { id: 'grudge', name: 'Grudge', tag: 'anchor', rarity: 'rare', desc: '+1 damage per floor kept in the same host (max +2).', apply: (m) => { m.grudge = true; } },
-    { id: 'bulwark', name: 'Bulwark', tag: 'anchor', rarity: 'common', desc: 'Clearing a floor grants your host +1 max HP and heals 1.', apply: (m) => { m.bulwark = true; } },
+    { id: 'bulwark', name: 'Bulwark', tag: 'anchor', rarity: 'rare', desc: 'Clearing a floor grants your host +1 max HP and heals 1.', apply: (m) => { m.bulwark = true; } },
     { id: 'secondskin', name: 'Second Skin', tag: 'anchor', rarity: 'rare', desc: 'Once per floor, a lethal hit leaves your host at 1 HP.', apply: (m) => { m.secondSkin = true; } },
     { id: 'ossify', name: 'Ossify', tag: 'anchor', rarity: 'common', desc: 'While at full HP, your host deals +1 damage.', apply: (m) => { m.ossify = true; } },
     { id: 'retaliate', name: 'Retaliate', tag: 'anchor', rarity: 'rare', desc: 'When your host is hurt, its next attack deals +2 damage.', apply: (m) => { m.retaliate = true; } },
@@ -44,13 +44,14 @@
     { id: 'ward', name: 'Ward', tag: 'wraith', rarity: 'rare', desc: 'The first hit on your spirit this run is blocked.', apply: (m) => { m.ward = true; } },
     { id: 'calm', name: 'Calm Dead', tag: 'wraith', rarity: 'rare', desc: 'Enemies hasten their attacks against your bare spirit a third less.', apply: (m) => { m.calmDead = true; } },
     { id: 'spite', name: 'Spite', tag: 'wraith', parry: true, rarity: 'common', desc: 'A parry as a bare spirit marks the attacker: your next hit on it deals +2.', apply: (m) => { m.spite = true; } },
+    { id: 'clock', name: 'Stopped Clock', tag: 'wraith', rarity: 'common', parry: true, desc: 'Your parries stay open 60% longer.', apply: (m) => { m.parryWindowMul *= 1.6; } },
     { id: 'pain', name: 'Phantom Pain', tag: 'wraith', rarity: 'common', desc: 'Enemies your spirit passes through are marked: your next hit on them deals +2.', apply: (m) => { m.phantomPain = true; } },
     // ---- Carnage: kills that cause kills ----
     { id: 'reach', name: 'Long Reach', tag: 'carnage', rarity: 'common', desc: 'Host attacks reach 20% further.', apply: (m) => { m.rangeMul *= 1.2; } },
     { id: 'quick', name: 'Quickening', tag: 'carnage', rarity: 'common', desc: 'Host attacks recover 30% faster.', apply: (m) => { m.cdMul *= 0.7; } },
-    { id: 'momentum', name: 'Momentum', tag: 'carnage', rarity: 'rare', desc: 'Attacks begun at full speed deal +1 damage.', apply: (m) => { m.momentum = true; } },
     { id: 'vamp', name: 'Gorge', tag: 'carnage', rarity: 'rare', desc: 'Every 3rd kill heals your host 1.', apply: (m) => { m.gorge = true; } },
     { id: 'bloom', name: 'Corpse Bloom', tag: 'carnage', rarity: 'rare', desc: 'Enemies you kill burst, dealing 1 damage around them.', apply: (m) => { m.corpseBloom = true; } },
+    { id: 'lightstep', name: 'Light Step', tag: 'carnage', rarity: 'common', desc: 'Hosts move 10% faster.', apply: (m) => { m.hostSpeedMul *= 1.1; } },
     { id: 'juggernaut', name: 'Juggernaut', tag: 'carnage', rarity: 'common', desc: 'Your hits knock 50% harder, and any enemy you slam into a wall takes +1.', apply: (m) => { m.juggernaut = true; } },
     { id: 'executioner', name: 'Executioner', tag: 'carnage', rarity: 'common', desc: 'Your hits deal +1 to enemies below half HP.', apply: (m) => { m.executioner = true; } },
     { id: 'counter', name: 'Counter', tag: 'carnage', parry: true, rarity: 'common', desc: 'The strike your host readies with a parry deals +2.', apply: (m) => { m.counter = true; } },
@@ -68,7 +69,6 @@
     // ---- Economy / route ----
     { id: 'robber', name: 'Grave Robber', tag: 'economy', rarity: 'common', desc: '+1 Essence per elite kill and per clean floor.', apply: (m) => { m.robber = true; } },
     { id: 'carto', name: 'Cartographer', tag: 'economy', rarity: 'common', desc: 'See 3 doors instead of 2.', apply: (m) => { m.doorsAdd += 1; } },
-    { id: 'beldeaf', name: 'Bell-Deaf', tag: 'economy', rarity: 'common', desc: 'Dread tolls 20 s later.', apply: (m) => { m.dreadDelayAdd += 20; } },
     { id: 'tithe', name: 'Tithe', tag: 'economy', rarity: 'common', desc: 'Multi-kills grant +1 Essence for every kill after the first.', apply: (m) => { m.tithe = true; } },
   ];
 
@@ -81,8 +81,8 @@
     { id: 'eternal', name: 'Eternal Flame', tag: 'relic', rarity: 'relic', desc: 'Once per run, survive a killing blow as a spirit.', apply: (m) => { m.eternal = true; } },
     { id: 'echo', name: 'Echo', tag: 'relic', rarity: 'relic', desc: 'Every attack you make repeats as a ghost 0.3 s later, dealing 1 damage.', apply: (m) => { m.echo = true; } },
     { id: 'lantern', name: 'Grave Lantern', tag: 'relic', rarity: 'relic', desc: 'Husks within reach of you never fade.', apply: (m) => { m.lantern = true; } },
-    { id: 'clock', name: 'Stopped Clock', tag: 'relic', rarity: 'relic', parry: true, desc: 'Your parries stay open 60% longer.', apply: (m) => { m.parryWindowMul *= 1.6; } },
-    { id: 'tongue', name: 'Black Tongue', tag: 'relic', rarity: 'relic', desc: 'Your host\'s bolts deal +1. Every bolt you turn back pierces and deals +1 too: parried, riposted, or caught on a Warden\'s shield, which spits it back.', apply: (m) => { m.blackTongue = true; } },
+    { id: 'momentum', name: 'Momentum', tag: 'relic', rarity: 'relic', desc: 'Attacks begun at full speed deal +1 damage.', apply: (m) => { m.momentum = true; } },
+    { id: 'tongue', name: 'Black Tongue', tag: 'relic', rarity: 'relic', desc: 'Your bolts deal +1, including reflected bolts.', apply: (m) => { m.blackTongue = true; } },
   ];
 
   const CURSES = [
@@ -112,7 +112,7 @@
       rangeMul: 1, cdMul: 1, doorsAdd: 0, hostSpeedMul: 1, maxHpAdd: 0, extraElites: 0, hunger: 0,
       swapCdMul: 1, swapCdFlat: 0,
       noSwap: false, ownHuskAdd: 0, foreignHuskSub: 0, // natures
-      slip: false, standFast: false, misdirect: false, spite: false, counter: false, payload: false, // parry perks, blast form
+      masque: false, standFast: false, misdirect: false, spite: false, counter: false, payload: false, // Masquerade, parry perks, blast form
       lantern: false, blackTongue: false, ejectGraceMul: 1, hollowBones: false, parryWindowMul: 1, parryCdMul: 1,
       swiftPossess: false, freshStart: false, entrance: false, freshBlood: false,
       grudge: false, bulwark: false, secondSkin: false, ossify: false, retaliate: false,

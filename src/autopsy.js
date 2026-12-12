@@ -20,7 +20,7 @@
     if (s.boss) {
       if (s.bossUnits && s.bossUnits.length) {
         let hp = 0, mx = 0;
-        for (const u of s.bossUnits) { hp += u.alive ? Math.max(0, u.hp) : 0; mx += u.maxHp; }
+        [hp, mx] = PZ.Bosses.bar(s);
         snap.bossLeft = { name: s.bossName, frac: hp / Math.max(1, mx) };
       }
     }

@@ -71,7 +71,7 @@
   }
 
   function update(s, e, wdt) {
-    if (e.body === 'hollow' || e.still) return; // controlled by Bosses
+    if (e.body === 'hollow' || e.still || e.living) return; // controlled by Bosses (the Necromancer keeps living time)
     if (e.kneel) { e.vx *= 0.8; e.vy *= 0.8; return; } // the King's court, kneeling at his feet until called
     if (e.scriptMove) return; // moved by its boss script (the beast crawling for its crown)
     if (e.stunT > 0) { e.stunT -= wdt; e.vx *= 0.85; e.vy *= 0.85; return; } // reeling from a parry
@@ -81,6 +81,9 @@
       e.vx *= 0.9; e.vy *= 0.9;
       return;
     }
+    // Masquerade: for a moment after you possess one of their kind, they take you for one of their own
+    const p = s.player;
+    if (p && p.maskT > 0 && e.state === 'move' && e.team === 'enemy' && e.body === p.body && !e.def.boss) { e.vx *= 0.9; e.vy *= 0.9; return; }
     const t = pickTarget(s, e);
 
     // ---- attack in progress

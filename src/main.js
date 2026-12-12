@@ -9,6 +9,7 @@
   // playtest tuning: ?parryWindow=0.18&parryStagger=1.2 overrides any parry* balance number
   for (const [k, v] of new URLSearchParams(location.search)) {
     if (/^parry[A-Za-z]+$/.test(k) && k in PZ.BALANCE_BASE) PZ.BALANCE_BASE[k] = v === 'true' ? true : v === 'false' ? false : parseFloat(v);
+    if (k === 'finalBoss') PZ.BALANCE_BASE.finalBoss = v; // ?finalBoss=necro: the Necromancer instead of the Bone King
   }
 
   // ------------------------------------------------------------------ input
@@ -213,6 +214,7 @@
       s.husks.length = 0;
       s.startPhase = false;
       s.portalOpen = true;
+      s.demo = true; // the spirit can't die or leave, and the dread never tolls: it drifts forever
       this.demo = s;
       this.renderer.reset();
       this.renderer.camera.snap(640, 400);

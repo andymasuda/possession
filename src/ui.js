@@ -221,8 +221,7 @@
       if (BB.shown !== true) { bb.classList.remove('hidden'); BB.track.style.display = ''; BB.cores.innerHTML = ''; BB.shown = true; }
       const label = (s.bossName || '') + PZ.Bosses.label(s);
       if (label !== BB.label) { BB.name.textContent = label; BB.label = label; }
-      let hp = 0, mx = 0;
-      for (const u of s.bossUnits) { hp += Math.max(0, u.alive ? u.hp : 0); mx += u.maxHp; }
+      const [hp, mx] = PZ.Bosses.bar(s);
       const w = (100 * hp / Math.max(1, mx)).toFixed(1) + '%';
       if (w !== BB.w) { BB.fill.style.width = w; BB.w = w; }
     } else if (BB.shown !== false) { bb.classList.add('hidden'); BB.shown = false; }
@@ -712,18 +711,25 @@
         return [h, `${n} / ${total} foes known`];
       },
       gifts() {
+        // grouped: each archetype (its resonance first), then forms, economy, relics, curses
         let h = '', n = 0;
-        for (const t in PZ.RESONANCE) {
-          const R = PZ.RESONANCE[t];
-          h += card(big(PZ.TAG_GLYPH[t]), R.name, `resonance · ${PZ.RES_AT} ${PZ.TAG_NAME[t].toLowerCase()} perks · ${esc(R.desc)}`, '', 'res');
-        }
         const all = PZ.PERKS.concat(PZ.RELICS, PZ.CURSES);
-        for (const p of all) {
-          if (!cx.perks[p.id]) { h += unk; continue; }
-          n++;
-          h += card(big(PZ.TAG_GLYPH[p.tag]), p.name, `${p.rarity} · ${esc(p.desc)}`, '');
-        }
-        return [h, `${n} / ${all.length} gifts seen`];
+        const group = (title, list, res) => {
+          const seen = list.filter((p) => cx.perks[p.id]).length;
+          n += seen;
+          h += `<div class="cx-head">${esc(title)}<span>${seen} / ${list.length}</span></div>`;
+          if (res) h += card(big(PZ.TAG_GLYPH[res.tag]), res.R.name, esc(res.R.desc), `resonance · at ${PZ.RES_AT}`, 'res');
+          for (const p of list) {
+            if (!cx.perks[p.id]) { h += unk; continue; }
+            h += card(big(PZ.TAG_GLYPH[p.tag]), p.name, esc(p.desc), (p.rarity === 'relic' || p.rarity === 'curse' ? '' : p.rarity) + (p.parry ? (p.rarity === 'relic' ? 'parry' : ' · parry') : ''), p.rarity === 'rare' ? 'rare' : '');
+          }
+        };
+        for (const t in PZ.RESONANCE) group(PZ.TAG_NAME[t], PZ.PERKS.filter((p) => p.tag === t), { tag: t, R: PZ.RESONANCE[t] });
+        group('Forms', PZ.PERKS.filter((p) => p.tag === 'form'));
+        group('Economy', PZ.PERKS.filter((p) => p.tag === 'economy'));
+        group('Relics', PZ.RELICS);
+        group('Curses', PZ.CURSES);
+        return [h, `${n} / ${all.length} seen`];
       },
     };
     const render = () => {

@@ -64,6 +64,25 @@
   }
 
   // Hostility: who can an attack from `a` (team) hit?
+  // A Warden's shield: blocks frontal hits until it shatters, then grows back (game.js updateShields)
+  function shieldUp(e) { return !!e.def.shield && !(e.shieldHp <= 0); }
+  function chipShield(s, t, ang) {
+    if (t.shieldHp === undefined) t.shieldHp = s.bal.shieldHits;
+    t.shieldMax = s.bal.shieldHits; t.shieldDur = s.bal.shieldRegrow;
+    t.shieldHp--; t.shieldT = s.bal.shieldRegrow;
+    const x = t.x + Math.cos(ang) * t.r, y = t.y + Math.sin(ang) * t.r;
+    if (t.shieldHp <= 0) ev(s, 'shieldbreak', { x, y, ang, id: t.id, r: t.r });
+    else ev(s, 'block', { x, y, ang, id: t.id });
+  }
+  function updateShields(s, wdt) {
+    for (let i = 0, n = s.entities.length; i < n; i++) {
+      const e = s.entities[i];
+      if (!(e.shieldT > 0) || !e.alive) continue;
+      e.shieldT -= wdt;
+      if (e.shieldT <= 0) { if (e.shieldHp <= 0) ev(s, 'shieldup', { x: e.x, y: e.y, id: e.id, r: e.r }); e.shieldHp = s.bal.shieldHits; }
+    }
+  }
+
   function canHit(team, ownerId, b) {
     if (!b.alive || b.id === ownerId) return false;
     if (team === 'enemy') return b.body !== 'hollow';
@@ -78,6 +97,7 @@
   function damage(s, t, amount, src, dirx, diry, knock, opts) {
     opts = opts || {};
     if (!t.alive || amount <= 0) return false;
+    if (s.demo && t.isPlayer) return false; // the title screen's spirit drifts forever
     if (t.invuln > 0 && !opts.pierceInvuln) return false;
     const m = s.mods;
     const srcTeam = src ? src.team : opts.team || 'world';
@@ -89,15 +109,20 @@
     }
     // the Bone King enthroned: only his subjects may touch him (a royal body you wear, a royal turned on him
     // by a parry), or his own lance sent home
+    // the Necromancer, out of reach: on his palanquin, or warded by the will he spends on his champion
+    if (t.necroWard) {
+      ev(s, 'clang', { x: t.x, y: t.y, id: t.id, ward: true, necro: true });
+      return false;
+    }
     if (t.royalWard && !opts.lance && !(src && src.royal && (src.isPlayer || src.team === 'ally' || src.provokeT > 0))) {
       ev(s, 'clang', { x: t.x, y: t.y, id: t.id, ward: true });
       return false;
     }
     // Warden shield blocks frontal damage
-    if (t.def.shield && src && t.state !== 'strike') {
+    if (shieldUp(t) && src && t.state !== 'strike') {
       const toSrc = Math.atan2(src.y - t.y, src.x - t.x);
       if (Math.abs(V.angDiff(t.facing, toSrc)) < t.def.shield) {
-        ev(s, 'block', { x: t.x + Math.cos(toSrc) * t.r, y: t.y + Math.sin(toSrc) * t.r, ang: toSrc, id: t.id });
+        chipShield(s, t, toSrc);
         t.kx += dirx * knock * 0.35; t.ky += diry * knock * 0.35; t.knockT = 0.12;
         return false;
       }
@@ -200,6 +225,8 @@
     if (t.hp <= 0 && t.hpFloor > 0) t.hp = t.hpFloor;
     // the beast does not die at its last wound: it falls, and crawls for its crown
     if (t.hp <= 0 && t.lastStand) { t.hp = 1; t.lastStand = false; PZ.Bosses.crawl(s, t); }
+    // a last wound that is not a death (the Necromancer's last breath)
+    if (t.hp <= 0 && t.onZero) { t.hp = 1; const f = t.onZero; t.onZero = null; f(s, t); }
     if (t.hp <= 0) {
       kill(s, t, src, opts.cause);
       // Overkill: the excess leaps to the nearest enemy
@@ -243,7 +270,7 @@
   }
 
   function kill(s, e, src, cause) {
-    if (!e.alive) return;
+    if (!e.alive || (s.demo && e.isPlayer)) return;
     e.alive = false;
     e.hp = 0;
     const m = s.mods;
@@ -251,7 +278,7 @@
     const byEnemy = !!(src && src.team === 'enemy' && src.id !== e.id && e.team === 'enemy');
     // multi-kill tracking (world time: frozen time keeps the streak alive)
     let combo = 0;
-    if (e.team === 'enemy' && e.body !== 'shade') {
+    if (e.team === 'enemy' && e.body !== 'shade' && cause !== 'unmade') { // (the unmade die all at once: no streak)
       if (s.t - s.combo.last <= s.bal.comboWindow) s.combo.n++; else s.combo.n = 1;
       s.combo.last = s.t;
       combo = s.combo.n;
@@ -359,7 +386,7 @@
     const e = makeEntity(s, body, x, y, 'player');
     e.isPlayer = true;
     const m = s.mods;
-    e.maxHp = Math.max(1, B[body].hp - (m.hollowBones && B[body].hp >= 3 ? 1 : 0) + m.maxHpAdd + m.hunger); // Hollow Bones spares the small
+    e.maxHp = Math.max(1, B[body].hp - (m.hollowBones && B[body].hp >= 3 ? 1 : 0) + m.maxHpAdd); // Hollow Bones spares the small
     e.hp = e.maxHp;
     e.speed = B[body].speed * m.hostSpeedMul * s.bal.hostSpeedMul;
     e.parryT = 0; e.parryRec = 0; e.parryLeft = s.bal.parryCharges;
@@ -414,9 +441,6 @@
       p.cd = 0; p.reaperReady = false; // the counter: your next attack is ready now
       if (m.counter) p.counterReady = true;
       if (m.standFast) { p.rot = 0; ev(s, 'heal', { id: p.id, x: p.x, y: p.y }); }
-    } else if (m.slip) {
-      // Slip: the husks around you hold on a little longer
-      for (const h of s.husks) if (!h.infinite && !h.marked && V.dist(h.x, h.y, p.x, p.y) < 200) { h.t += 1; h.max = Math.max(h.max, h.t); }
     }
     // consecutive parries climb (world time: standing still keeps the streak)
     s.parryChain = s.t - (s.parryLastT === undefined ? -99 : s.parryLastT) < 3 ? (s.parryChain || 0) + 1 : 1;
@@ -506,6 +530,7 @@
     const e = makePlayerHost(s, husk.body, husk.x, husk.y, husk.elite, null);
     // a fading husk yields a weaker body
     e.hp = Math.max(1, Math.ceil(e.maxHp * huskVitality(husk)));
+    if (m.hunger) e.hp = Math.min(e.maxHp, e.hp + m.hunger); // Hunger: a fading husk wakes a little stronger
     e.facing = husk.facing;
     e.px = husk.x; e.py = husk.y;
     if (m.swiftPossess) {
@@ -515,6 +540,7 @@
       s.possessT = s.bal.possessTime;
     }
     if (m.freshStart) e.rotPause = 6;
+    if (m.masque) e.maskT = s.bal.masqueTime; // Masquerade: its kind take you for one of their own (ai.js)
     s.possessAt = s.t;
     s.husks.splice(s.husks.indexOf(husk), 1);
     s.hostFloors = 0;
@@ -857,7 +883,7 @@
     const act = Math.min(3, Math.ceil(floor / 4));
     const rng = new PZ.RNG(PZ.hashString(run.seed + '|floor|' + floor));
     const boss = type === 'boss';
-    const arena = PZ.Arena.generate(rng.fork('arena'), bal, { act, boss, type });
+    const arena = PZ.Arena.generate(rng.fork('arena'), bal, { act, boss, type, final: bal.finalBoss });
     const s = {
       run, bal, mods: run.mods, rng, arena, type, floor, act, boss,
       t: 0, realT: 0, floorTime: 0, timeScale: 0, tsTarget: 0,
@@ -1073,14 +1099,18 @@
       if (s.raises.length) updateRaises(s, wdt);
       parryCues(s);
       if (s.echoes.length) updateEchoes(s);
-      updateProjectiles(s, wdt);
+      updateProjectiles(s, wdt, false);
       updateHusks(s, wdt);
       updateDread(s, wdt);
       updateBells(s, wdt);
       updateRot(s, wdt);
+      updateShields(s, wdt);
+      if (s.player.maskT > 0) s.player.maskT -= wdt;
     }
     // the Still lives in inverted time: it moves while the world is frozen, or while you look away
     if (s.boss) PZ.Bosses.updateStill(s, dt);
+    // the Necromancer lives in living time: he and his soul-fire move whether you do or not
+    if (s.necro) { PZ.Necro.updateLiving(s, dt); updateProjectiles(s, dt, true); }
     PZ.Physics.separate(s);
     for (const e of s.entities) if (e.alive) {
       PZ.Physics.move(s, e, 0, 0);
@@ -1095,7 +1125,7 @@
     if (s.entities.length > 64 || (s.realT * 120 | 0) % 60 === 0) s.entities = s.entities.filter((e) => e.alive);
     // portal
     const pl = s.player;
-    if (s.portalOpen && pl.alive && V.dist(pl.x, pl.y, s.arena.portal.x, s.arena.portal.y) < 34 + pl.r) {
+    if (s.portalOpen && pl.alive && !s.demo && V.dist(pl.x, pl.y, s.arena.portal.x, s.arena.portal.y) < 34 + pl.r) {
       s.outcome = 'exit';
       let left = 0;
       for (const e of s.entities) if (e.alive && e.team === 'enemy' && e.body !== 'shade') left++;
@@ -1256,11 +1286,12 @@
     return { team: pr.team, def: {}, x: pr.x - pr.vx, y: pr.y - pr.vy, body: pr.srcBody || 'archer', isPlayer: pr.team === 'player', hp: 0, maxHp: 1 };
   }
 
-  function updateProjectiles(s, wdt) {
+  // live: the bolts that fly on living time (the Necromancer's soul-fire), stepped on real time; the rest on world time
+  function updateProjectiles(s, wdt, live) {
     const obs = s.arena.obstacles;
     for (let i = 0; i < s.projs.length; i++) {
       const pr = s.projs[i];
-      if (!pr.alive) continue;
+      if (!pr.alive || !!pr.live !== live) continue;
       // a returning blade (the King's crown of blades): out, then home to whoever threw it, cutting both ways
       if (pr.ret && (pr.returned || pr.life <= pr.ret)) {
         const o = entityById(s, pr.ownerId, true);
@@ -1298,17 +1329,25 @@
               ev(s, 'reflect', { x: pr.x, y: pr.y, ang });
               break;
             }
-            // Black Tongue: a Warden host's shield spits back the bolts it blocks (never a boss's)
-            if (t.isPlayer && s.mods.blackTongue && t.def.shield && t.state !== 'strike' && pr.team === 'enemy' && !pr.blade &&
+            // a Warden's shield spits back the bolts it blocks: yours as a parry would (never a boss's), and an enemy
+            // Warden's back at you, at the damage they came with. Every bolt it throws back costs the shield a block.
+            const shieldFoe = t.isPlayer ? pr.team === 'enemy' : t.team === 'enemy' && (pr.team === 'player' || pr.team === 'ally');
+            if (shieldFoe && shieldUp(t) && t.state !== 'strike' && !pr.blade &&
                 Math.abs(V.angDiff(t.facing, Math.atan2(pr.y - t.y, pr.x - t.x))) < t.def.shield) {
               const owner = entityById(s, pr.ownerId, true);
               if (!(owner && owner.def.boss)) {
                 const ang = owner ? Math.atan2(owner.y - pr.y, owner.x - pr.x) : Math.atan2(-pr.vy, -pr.vx);
                 const v = Math.max(520, sp * 1.4);
                 pr.vx = Math.cos(ang) * v; pr.vy = Math.sin(ang) * v;
-                pr.life = 2; pr.dmg = Math.max(pr.dmg, 1) + 2; pr.pierce = true; pr.hits = null;
-                claimBolt(s, pr, t.id);
-                ev(s, 'block', { x: t.x + Math.cos(ang) * t.r, y: t.y + Math.sin(ang) * t.r, ang, id: t.id });
+                pr.life = 2;
+                if (t.isPlayer) {
+                  pr.dmg = Math.max(pr.dmg, 1) + 1;
+                  if (s.mods.blackTongue) { pr.dmg += 1; pr.pierce = true; pr.hits = null; } // Black Tongue
+                  claimBolt(s, pr, t.id);
+                } else {
+                  pr.team = 'enemy'; pr.ownerId = t.id; pr.atk = false; pr.pierce = false; pr.hits = null; pr.bounces = 0;
+                }
+                chipShield(s, t, ang);
                 ev(s, 'reflect', { x: pr.x, y: pr.y, ang });
                 break;
               }
@@ -1354,7 +1393,7 @@
   }
 
   function updateDread(s, wdt) {
-    if (s.boss || s.startPhase) return;
+    if (s.boss || s.startPhase || s.demo) return; // (no dread on the title screen)
     const delay = s.bal.dreadDelay + s.mods.dreadDelayAdd;
     if (!s.dreadTolled && s.floorTime >= delay) {
       s.dreadTolled = true;
@@ -1412,6 +1451,6 @@
   PZ.Game = {
     createFloor, step, makeEntity, computeAtk, applyElite, damage, kill, blast, beginAttack,
     updateAttack, spawnProj, summonRat, raise, landRaise, cancelRaises, pendingRaises, makeHusk, canHit, ev, openPortal, possess, huskVitality, spawnRevenant,
-    entityById,
+    entityById, makePlayerHost,
   };
 })();

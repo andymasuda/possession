@@ -288,15 +288,78 @@ function parryBrute(body, ids) {
   const s = PZ.Run.beginFloor(r);
   check('rot starts over on every floor (your host keeps its HP)', s.player.body === 'brute' && s.player.rot === 0 && s.player.hp === 3, 'rot=' + s.player.rot);
 }
+// ---------------------------------------------------------------- a Warden's shield breaks, then grows back
 {
-  const s = setup('spirit'); grant(s, 'slip');
-  s.husks.push({ id: 999, body: 'rat', elite: null, x: 700, y: 400, facing: 0, r: 11, t: 3, max: 3, born: 0 });
-  s.husks.push({ id: 998, body: 'rat', elite: null, x: 1100, y: 400, facing: 0, r: 11, t: 3, max: 3, born: 0 }); // out of reach: the control
-  const br = enemy(s, 'brute', -70, 0); G.beginAttack(s, br, 0);
-  let pressed = false;
-  const evs = run(s, () => { if (!pressed && br.state === 'windup' && remaining(br) <= 0.05) { pressed = true; return { parry: true }; } }, () => s.player.parryHit, 900);
-  const h = s.husks.find((x) => x.id === 999), c = s.husks.find((x) => x.id === 998);
-  check('Slip: a spirit parry adds a second to nearby husks (not far ones)', h && c && Math.abs(h.t - c.t - 1) < 0.05, 'near=' + (h ? h.t.toFixed(2) : 'gone') + ' far=' + (c ? c.t.toFixed(2) : 'gone'));
+  const s = setup('brute'), b = s.bal;
+  const w = enemy(s, 'warden', 100, 0); w.facing = Math.PI; // facing you
+  const hit = () => { const evs = []; const hp = w.hp; G.damage(s, w, 1, s.player, 1, 0, 0, { atk: true }); s.events.forEach((e) => evs.push(e.type)); s.events.length = 0; w.invuln = 0; return { lost: hp - w.hp, evs }; };
+  const blocks = []; for (let i = 0; i < b.shieldHits; i++) blocks.push(hit());
+  check('Warden: its shield blocks ' + b.shieldHits + ' frontal blows, then shatters', blocks.every((h) => h.lost === 0) && blocks[b.shieldHits - 1].evs.includes('shieldbreak'), blocks.map((h) => h.lost + ':' + h.evs.join('/')).join(' '));
+  const open = hit();
+  check('  shattered, it takes the next blow', open.lost === 1, 'lost=' + open.lost);
+  run(s, () => { w.stunT = 1; }, null, Math.round((b.shieldRegrow + 0.3) / b.step));
+  const back = hit();
+  check('  ' + b.shieldRegrow + ' s later the shield is whole again', back.lost === 0, 'lost=' + back.lost + ' shieldHp=' + w.shieldHp);
+}
+{
+  const s = setup('brute'), b = s.bal;
+  const w = enemy(s, 'warden', 100, 0); w.facing = Math.PI;
+  G.damage(s, w, 1, s.player, 1, 0, 0, {}); w.invuln = 0;
+  run(s, () => { w.stunT = 1; }, null, Math.round((b.shieldRegrow + 0.3) / b.step));
+  check('  a chipped shield mends if you back off', w.shieldHp === b.shieldHits, 'shieldHp=' + w.shieldHp);
+}
+
+{
+  // an enemy Warden throws your bolts back at you (at the damage they came with), and it costs its shield
+  const shoot = (facing) => {
+    const s = setup('archer'), p = s.player; p.hp = p.maxHp = 5; p.invuln = 0;
+    const w = enemy(s, 'warden', 250, 0); w.facing = facing; w.stunT = 99;
+    G.spawnProj(s, p.x + 24, p.y, 0, 420, 6, 1, 'player', p.id, 60);
+    const evs = run(s, () => { w.stunT = 99; }, () => s.t > 1.6, 900);
+    return { s, p, w, evs };
+  };
+  const f = shoot(Math.PI), r = shoot(0);
+  check('an enemy Warden throws your bolt back at you', f.p.hp === f.p.maxHp - 1 && f.w.hp === f.w.maxHp && has(f.evs, 'reflect') && f.w.shieldHp === f.s.bal.shieldHits - 1, 'you ' + f.p.hp + '/' + f.p.maxHp + ' warden ' + f.w.hp + '/' + f.w.maxHp + ' shield ' + f.w.shieldHp);
+  check('  a bolt in its back lands', r.w.hp === r.w.maxHp - 1 && r.p.hp === r.p.maxHp, 'warden ' + r.w.hp + ' you ' + r.p.hp);
+}
+
+// ---------------------------------------------------------------- Masquerade and Light Step (they replaced Slip and Bell-Deaf)
+function masqueScene(perk) {
+  const s = setup('spirit'); if (perk) grant(s, 'masque');
+  const husk = { id: 999, body: 'rat', elite: null, x: 640, y: 400, facing: 0, r: 11, t: 3, max: 3, born: 0 };
+  s.husks.push(husk);
+  const rats = [enemy(s, 'rat', -90, 0), enemy(s, 'rat', 90, 0)], hound = enemy(s, 'hound', 0, 120);
+  for (const e of rats.concat(hound)) e.cd = 0;
+  G.possess(s, husk);
+  const p = s.player; p.invuln = 99;
+  const swung = (e) => e.state !== 'move';
+  const seen = { early: new Set(), late: new Set() };
+  run(s, () => { for (const e of rats.concat(hound)) if (swung(e)) (s.t - s.possessAt < 1.8 ? seen.early : seen.late).add(e); }, null, Math.round(4 / PZ.BALANCE_BASE.step));
+  return { s, rats, hound, seen };
+}
+{
+  const r = masqueScene(true), base = masqueScene(false);
+  check('Masquerade: for 2 s after possessing a rat, the rats leave you be', r.rats.every((e) => !r.seen.early.has(e)), 'early swings=' + [...r.seen.early].map((e) => e.body));
+  check('  other kinds are not fooled', r.seen.early.has(r.hound));
+  check('  and then the rats come for you', r.rats.some((e) => r.seen.late.has(e)), 'late swings=' + [...r.seen.late].map((e) => e.body));
+  check('  without it, the rats swing at once', base.rats.some((e) => base.seen.early.has(e)));
+}
+{
+  const s = setup('brute'), v0 = s.player.speed;
+  const s2 = setup('brute'); grant(s2, 'lightstep');
+  const host = G.makePlayerHost(s2, 'brute', 640, 400, null, null);
+  check('Light Step: hosts move 10% faster', Math.abs(host.speed / v0 - 1.1) < 1e-6, (host.speed / v0).toFixed(3) + 'x');
+}
+{
+  // Hunger: +1 HP on waking, never past the body's max (it used to raise the max)
+  const take = (perk, t) => {
+    const s = setup('spirit'); if (perk) grant(s, 'hunger');
+    const h = { id: 999, body: 'brute', elite: null, x: 640, y: 400, facing: 0, r: 16, t, max: 4, born: 0 };
+    s.husks.push(h); G.possess(s, h); return s.player;
+  };
+  const half = take(true, 2), halfBase = take(false, 2), fresh = take(true, 4);
+  check('Hunger: a half-faded husk wakes 1 HP stronger', half.hp === halfBase.hp + 1 && half.maxHp === halfBase.maxHp, half.hp + '/' + half.maxHp + ' vs ' + halfBase.hp + '/' + halfBase.maxHp);
+  check('  a fresh one stays at its max (no extra max HP)', fresh.hp === fresh.maxHp && fresh.maxHp === PZ.BODIES.brute.hp, fresh.hp + '/' + fresh.maxHp);
 }
 {
   const r = parryBrute('spirit', ['spite']);
@@ -347,7 +410,7 @@ function parryBrute(body, ids) {
   check('Black Tongue: a parried bolt pierces the archer and both rats behind it', !ar.alive && !r1.alive && !r2.alive, 'archer=' + ar.alive + ' rat1=' + r1.alive + ' rat2=' + r2.alive);
 }
 {
-  // Black Tongue + a Warden host: its shield spits back the bolts it blocks
+  // a Warden host's shield spits back the bolts it blocks (+1, as a parry); Black Tongue adds +1 and pierce
   const shieldShot = (relic, dx) => {
     const s = setup('warden'); if (relic) grant(s, 'tongue');
     s.player.facing = 0;
@@ -357,9 +420,9 @@ function parryBrute(body, ids) {
     return { s, ar, evs };
   };
   const a = shieldShot(true, 300);
-  check('Black Tongue: a Warden host\'s shield spits a frontal bolt back into the archer', a.s.player.hp === a.s.player.maxHp && has(a.evs, 'block') && a.ar.hp < a.ar.maxHp, 'you ' + a.s.player.hp + '/' + a.s.player.maxHp + ' archer ' + a.ar.hp + '/' + a.ar.maxHp);
   const b = shieldShot(false, 300);
-  check('  without the Tongue the shield only blocks it', b.s.player.hp === b.s.player.maxHp && b.ar.hp === b.ar.maxHp, 'you ' + b.s.player.hp + ' archer ' + b.ar.hp);
+  check('a Warden host\'s shield throws a frontal bolt back into the archer', b.s.player.hp === b.s.player.maxHp && has(b.evs, 'block') && b.ar.hp < b.ar.maxHp, 'you ' + b.s.player.hp + '/' + b.s.player.maxHp + ' archer ' + b.ar.hp + '/' + b.ar.maxHp);
+  check('  with Black Tongue it hits 1 harder', a.s.player.hp === a.s.player.maxHp && a.ar.hp === b.ar.hp - 1, 'archer ' + a.ar.hp + ' vs ' + b.ar.hp);
   const c = shieldShot(true, -300);
   check('  and a bolt from behind still lands', c.s.player.hp < c.s.player.maxHp && c.ar.hp === c.ar.maxHp, 'you ' + c.s.player.hp + ' archer ' + c.ar.hp);
 }

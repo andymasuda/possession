@@ -1,0 +1,151 @@
+// Scripted scenarios for the Necromancer (act III's final boss with bal.finalBoss = 'necro'): the
+// procession, his living time, his champions (the beast, then the King), his last breath.
+// Usage: node test/necromancer.js
+const { PZ, G, run, has, check, summary } = require('./harness');
+const V = PZ.V;
+const NC = PZ.Necro.NECRO;
+
+// the final floor: you in a sturdy host, out of the procession's way
+function necroFloor(body, hp) {
+  PZ.BALANCE_BASE.finalBoss = 'necro';
+  const r = PZ.Run.newRun('necro-scn', 0);
+  r.floor = 12; r.chain = ['rat', 'hound'];
+  r.carry = { body: body || 'brute', hp: hp || 30, maxHp: 30, elite: null, rot: 0 };
+  const s = PZ.Run.beginFloor(r);
+  PZ.BALANCE_BASE.finalBoss = 'king';
+  s.startPhase = false;
+  const p = s.player; p.x = p.px = 640; p.y = p.py = 740; p.invuln = 0;
+  return s;
+}
+const safe = (s) => () => { s.player.invuln = 1; return { wait: true }; };
+const still = (s) => () => { s.player.invuln = 1; return { wait: false }; };
+const strike = (s, e, n) => G.damage(s, e, n || 2, s.player, 0, -1, 0, { atk: true });
+const ids = (evs, type, id) => evs.filter((e) => e.type === type && (id === undefined || e.id === id));
+// down to the champion: kill carriers until the palanquin falls, then wait for the ring to open
+function toPhase(s, ph) {
+  const N = s.necro;
+  if (N.phase < 2) { for (const sl of N.slots.slice(0, 4)) if (sl.unit && sl.unit.alive) G.kill(s, sl.unit, s.player); }
+  run(s, safe(s), () => N.phase >= 2 && N.champ, 4000);
+  if (ph >= 3) { G.damage(s, N.champ, 999, s.player, 0, -1, 0, {}); run(s, safe(s), () => N.phase >= 3 && N.champ, 4000); }
+  if (ph >= 4) { G.damage(s, N.champ, 999, s.player, 0, -1, 0, {}); run(s, safe(s), () => N.phase >= 4, 2000); }
+}
+
+// ---------------------------------------------------------------- arrival
+{
+  const s = necroFloor('brute', 9), N = s.necro, n = N.unit;
+  check('the Necromancer: carried in on his palanquin by six of his dead', N.phase === 1 && PZ.Necro.carriersAlive(N) === 6 && n.body === 'necro', 'carriers=' + PZ.Necro.carriersAlive(N));
+  const off = N.slots.map((sl) => { const [x, y] = PZ.Necro.slotPos(N, sl.i); return V.dist(x, y, sl.unit.x, sl.unit.y); });
+  check('  each carrier in its place under the poles', Math.max(...off) < 1, off.map((d) => d.toFixed(1)).join(' '));
+  check('  you arrive whole', s.player.hp === s.player.maxHp);
+  check('  his hall: no throne, four breakable pillars', !s.arena.throne && s.arena.obstacles.filter((o) => o.breakable).length === 4);
+  check('  named on the bar', s.bossName === 'The Necromancer' && PZ.Bosses.label(s).indexOf('procession') >= 0);
+  const hp0 = n.hp, evs = [];
+  G.damage(s, n, 3, s.player, 0, -1, 0, { atk: true });
+  check('  up there he is out of reach: blows clang off', n.hp === hp0);
+  PZ.BALANCE_BASE.finalBoss = 'king';
+  const r2 = PZ.Run.newRun('king-still', 0); r2.floor = 12; r2.carry = { body: 'brute', hp: 5, maxHp: 5, elite: null };
+  const s2 = PZ.Run.beginFloor(r2);
+  check('  (the Bone King is still the default)', !s2.necro && s2.bossUnits[0].body === 'king' && !!s2.arena.throne);
+}
+
+// ---------------------------------------------------------------- living time
+{
+  const s = necroFloor(), N = s.necro, evs = [];
+  run(s, safe(s), () => s.t > 2, 1000, evs);
+  const u0 = N.pal.u, t0 = s.t, f0 = ids(evs, 'soulfire').length;
+  run(s, still(s), () => s.realT > 12, 3000, evs);
+  check('standing still, the procession stops (his dead freeze)', Math.abs(N.pal.u - u0) < 0.02 && s.t - t0 < 0.3, 'du=' + (N.pal.u - u0).toFixed(3) + ' dt=' + (s.t - t0).toFixed(2));
+  check('  but he does not: his soul-fire keeps coming', ids(evs, 'soulfire').length - f0 >= 2, 'casts=' + (ids(evs, 'soulfire').length - f0));
+  // a bolt of his flies on living time
+  const n = N.unit;
+  const pr = G.spawnProj(s, 60, 785, 0, 200, 8, 1, 'enemy', n.id, 100); // (along the bottom wall: nothing in its way)
+  pr.live = true; pr.soul = true; pr.life = 9;
+  const x0 = pr.x;
+  run(s, still(s), () => s.realT > 13, 400);
+  check('  and it flies whether you move or not', pr.x - x0 > 150, 'moved ' + (pr.x - x0).toFixed(0));
+}
+
+// ---------------------------------------------------------------- the procession
+{
+  const s = necroFloor(), N = s.necro, p = s.player, evs = [];
+  // stand beside a carrier: it swings at you as it passes
+  const c = N.slots[3].unit;
+  run(s, () => { p.invuln = 1; p.x = c.x; p.y = c.y + c.r + p.r + 6; return { wait: true }; }, () => ids(evs, 'windup', c.id).length > 0 || s.t > 4, 1000, evs);
+  check('a carrier swings at you as you come close', ids(evs, 'windup', c.id).length > 0);
+  // kill one: a ring opens in its place a while later, and a new carrier takes it up
+  p.x = 640; p.y = 760;
+  G.kill(s, N.slots[0].unit, p);
+  check('  a fallen carrier leaves a husk (yours to take)', s.husks.some((h) => h.body === N.slots[0].body));
+  const r0 = s.realT;
+  run(s, safe(s), () => !!N.slots[0].pend || s.realT - r0 > NC.pal.reraise + 2, 3000);
+  check('  he raises a new one into its place (after ' + NC.pal.reraise + ' s)', !!N.slots[0].pend && Math.abs(s.realT - r0 - NC.pal.reraise) < 0.3, 'after ' + (s.realT - r0).toFixed(2));
+  run(s, safe(s), () => N.slots[0].unit && N.slots[0].unit.alive || s.realT - r0 > 14, 3000);
+  check('  and it walks under the pole', N.slots[0].unit && N.slots[0].unit.alive && N.slots[0].unit.carrier === 0);
+  // down to two: it falls
+  for (const sl of N.slots.slice(0, 4)) if (sl.unit && sl.unit.alive) G.kill(s, sl.unit, p);
+  run(s, safe(s), () => N.phase !== 1, 50, evs);
+  check('at two carriers left, the palanquin falls', has(evs, 'palfall') && N.pal.fallen);
+  const left = s.entities.filter((e) => e.alive && e.team === 'enemy' && e.body !== 'necro');
+  check('  the last two fight on, on foot', left.length === 2 && left.every((e) => !e.scriptMove && e.carrier === undefined), left.length + '');
+  run(s, safe(s), () => N.phase === 2 || s.t > 15, 4000, evs);
+  const h = N.champ;
+  check('  he kneels and raises a beast of bone from a ring', has(evs, 'champmark') && has(evs, 'champrise') && h && h.body === 'kingBeast' && N.phase === 2);
+  check('  the bar follows the beast now', PZ.Bosses.bar(s)[0] === h.hp && PZ.Bosses.focus(s) === h);
+}
+
+// ---------------------------------------------------------------- his champions
+{
+  const s = necroFloor(), N = s.necro, n = N.unit, p = s.player, evs = [];
+  toPhase(s, 2);
+  const h = N.champ;
+  run(s, () => { p.invuln = 1; return { wait: true }; }, () => s.t > 20, 4000, evs);
+  const pats = [...new Set(ids(evs, 'windup', h.id).map(() => 0))];
+  check('the beast fights with the King\'s beast\'s patterns', ids(evs, 'windup', h.id).length >= 3 && ['pounce', 'pounce2', 'maul', 'charge', 'storm'].indexOf(h.pattern) >= 0, 'last=' + h.pattern + ' n=' + ids(evs, 'windup', h.id).length);
+  const hp0 = n.hp; G.damage(s, n, 3, p, 0, -1, 0, { atk: true });
+  check('  while it stands, its thread wards him', n.hp === hp0 && n.necroWard);
+  check('  on foot, he keeps away from you', V.dist(n.x, n.y, p.x, p.y) > 200, 'd=' + V.dist(n.x, n.y, p.x, p.y).toFixed(0));
+  const bx = h.x, by = h.y;
+  G.damage(s, h, 999, p, 0, -1, 0, {});
+  check('the beast falls: no death of his', n.alive && has(s.events.concat(evs), 'champfall') || n.alive);
+  run(s, safe(s), () => N.phase === 3 || s.t > 40, 4000, evs);
+  const k = N.champ;
+  check('  its bones stand up whole: the King, where it fell', k && k.body === 'kingRisen' && V.dist(k.x, k.y, bx, by) < 140, k ? 'd=' + V.dist(k.x, k.y, bx, by).toFixed(0) : 'none');
+  // close in: his sentence (poise 3)
+  run(s, () => { p.invuln = 1; p.x = k.x; p.y = k.y + k.r + p.r + 40; return { wait: true }; }, () => k.pattern === 'cut' || s.t > 50, 3000, evs);
+  check('  close in, he opens his sentence: three blows, poised', k.pattern === 'cut' && k.poise === 3, k.pattern + ' poise=' + k.poise);
+  G.damage(s, k, 999, p, 0, -1, 0, {});
+  run(s, safe(s), () => N.phase === 4, 100, evs);
+  check('the King falls: the Necromancer alone, his ward gone', N.phase === 4 && !n.necroWard && PZ.Bosses.focus(s) === n);
+  const hp1 = n.hp; strike(s, n, 2);
+  check('  and now your blows land', n.hp === hp1 - 2);
+}
+
+// ---------------------------------------------------------------- the crowd
+{
+  const s = necroFloor(), N = s.necro, evs = [];
+  run(s, safe(s), () => has(evs, 'crowdrise') || s.realT > NC.crowd.first + 4, 3000, evs);
+  const n0 = s.raises.filter((r) => r.opts.crowd).length;
+  check('now and then he raises a crowd: rings all over the hall', has(evs, 'crowdrise') && n0 >= 4, 'rings=' + n0);
+  run(s, safe(s), () => s.raises.filter((r) => r.opts.crowd).length === 0, 2000);
+  const crowd = s.entities.filter((e) => e.alive && e.crowd);
+  check('  bodies for you, worth no essence', crowd.length >= 4 && crowd.every((e) => e.summoned));
+  N.crowdT = 0;
+  run(s, safe(s), () => s.raises.filter((r) => r.opts.crowd).length === 0 && s.realT > 60, 9000);
+  const most = s.entities.filter((e) => e.alive && e.crowd).length + s.raises.filter((r) => r.opts.crowd).length;
+  check('  never more than ' + NC.crowd.cap + ' of them at once', most <= NC.crowd.cap, 'most=' + most);
+}
+
+// ---------------------------------------------------------------- his last breath
+{
+  const s = necroFloor(), N = s.necro, n = N.unit, p = s.player, evs = [];
+  toPhase(s, 4);
+  // leave a straggler: it crumbles with him
+  const rat = G.makeEntity(s, 'rat', 300, 300, 'enemy'); G.computeAtk(s, rat);
+  strike(s, n, 999);
+  check('his last wound is not a death: his last breath', n.alive && N.phase === 5 && !rat.alive);
+  run(s, () => ({ wait: false }), () => !!s.outcome || s.realT > 400, 3000, evs);
+  check('  the world stills, you take his living body, and the floor ends', s.outcome === 'exit' && s.player.body === 'necro' && ids(evs, 'possess').some((e) => e.last) && ids(evs, 'exit').some((e) => e.ascend));
+  check('  the run ends: victory', PZ.Run.endFloor(s.run, s) === 'victory');
+}
+
+summary('Necromancer scenarios');

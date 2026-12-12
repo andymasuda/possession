@@ -7,7 +7,7 @@ const vm = require('vm');
 const ROOT = path.join(__dirname, '..');
 const FILES = [
   'src/rng.js', 'src/vec.js', 'src/balance.js', 'src/data/bodies.js', 'src/data/perks.js', 'src/data/natures.js',
-  'src/arena.js', 'src/physics.js', 'src/game.js', 'src/ai.js', 'src/data/bosses.js', 'src/run.js',
+  'src/arena.js', 'src/physics.js', 'src/game.js', 'src/ai.js', 'src/data/bosses.js', 'src/data/necromancer.js', 'src/run.js',
   'src/autopsy.js', 'src/meta.js',
 ];
 for (const f of FILES) vm.runInThisContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), { filename: f });
@@ -108,7 +108,7 @@ function makeBot(s) {
       let target = null;
       if (s.portalOpen) { gx = s.arena.portal.x; gy = s.arena.portal.y; }
       else {
-        if (s.boss) target = s.entities.find((e) => e.alive && e.bossUnit);
+        if (s.boss) target = PZ.Bosses.focus(s);
         else target = s.entities.find((e) => e.alive && e.keyholder);
         target = target || nearestEnemy;
         if (K && K.form === 1 && !p.royal) {
@@ -277,6 +277,7 @@ const DEEDH = {}; // DEEDHIST=1: best progress reached per run, per deed
 const REV = { met: 0, slain: 0, gift: 0 };
 const DOORC = {}; // doors taken
 const HST = {};
+const NST = {};
 let maxCombo = 0;
 function playRun(seed, tier, opts) {
   opts = opts || {};
@@ -385,6 +386,12 @@ function playRun(seed, tier, opts) {
       const fs_ = FS[run.floor] || (FS[run.floor] = { n: 0, t: 0, ej: 0, dmg: 0, enemies: 0, kills: 0, toll: 0 });
       fs_.n++; fs_.t += s.t; fs_.ej += s.stats.ejections; fs_.dmg += s.stats.damageTaken; fs_.kills += s.stats.kills; fs_.toll += s.dreadTolled ? 1 : 0;
       if (s.outcome === 'dead') run.autopsy = PZ.Autopsy.snapshot(s);
+      // NECROSTAT=1: where the Necromancer's fights end (the phase you died, timed out or won in, and when)
+      if (s.necro && process.env.NECROSTAT) {
+        const k = (s.deathCause === 'TIMEOUT' ? 'timeout' : s.outcome === 'dead' ? 'died' : 'won') + ' in ' + Math.floor(s.necro.phase);
+        NST[k] = (NST[k] || 0) + 1; NST.t = (NST.t || []).concat(s.t);
+        if (s.deathCause === 'TIMEOUT') console.log('NECRO TIMEOUT phase', s.necro.phase, 'carriers', PZ.Necro.carriersAlive(s.necro), 'champ', s.necro.champ && s.necro.champ.body, s.necro.champ && s.necro.champ.hp, 'necro hp', s.necro.unit.hp, 'player', s.player.body, s.player.x | 0, s.player.y | 0, 'necro at', s.necro.unit.x | 0, s.necro.unit.y | 0);
+      }
       const r = PZ.Run.endFloor(run, s);
       if (r === 'dead' || r === 'victory') break;
       if (r === 'ossuary') PZ.Run.ossuaryClaim(run, pol.ossuary(run));
@@ -488,6 +495,7 @@ for (let f = 1; f <= 12; f++) { const x = FS[f]; if (!x) continue; console.log(`
 console.log('chain events:', JSON.stringify(EVC), ' best multi-kill:', maxCombo);
 console.log('doors taken:', Object.entries(DOORC).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + v).join('  '), ' policy:', process.env.BOTPICK === 'random' ? 'random' : 'smart');
 console.log('deeds (runs completing):', PZ.DEEDS.map((d) => `${d.id}:${DEEDC[d.id] || 0}`).join('  '));
+if (process.env.NECROSTAT) console.log('necro:', JSON.stringify(Object.assign({}, NST, { t: undefined })), ' avg fight', (NST.t || []).reduce((a, b) => a + b, 0) / Math.max(1, (NST.t || []).length));
 if (process.env.KINGSTAT) {
   const avg = (a) => (a && a.length ? (a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) + 's (' + a.length + ')' : '-');
   console.log('king: risen at', avg(HST.p2), ' unthroned at', avg(HST.p3), ' crawls at', avg(HST.p4), ' falls at', avg(HST.end));

@@ -4,7 +4,7 @@ const path = require('path');
 const vm = require('vm');
 const ROOT = path.join(__dirname, '..');
 for (const f of ['src/rng.js', 'src/vec.js', 'src/balance.js', 'src/data/bodies.js', 'src/data/perks.js', 'src/data/natures.js',
-  'src/arena.js', 'src/physics.js', 'src/game.js', 'src/ai.js', 'src/data/bosses.js', 'src/run.js', 'src/autopsy.js', 'src/meta.js'])
+  'src/arena.js', 'src/physics.js', 'src/game.js', 'src/ai.js', 'src/data/bosses.js', 'src/data/necromancer.js', 'src/run.js', 'src/autopsy.js', 'src/meta.js'])
   vm.runInThisContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), { filename: f });
 const PZ = globalThis.PZ, G = PZ.Game, STEP = PZ.BALANCE_BASE.step;
 
