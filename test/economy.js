@@ -122,4 +122,32 @@ const { PZ, G, setup, enemy, run, check, summary } = require('./harness');
   check('save migration: old volumes reset to the new half-way, tapered ones kept', d2.settings.volume === 0.5 && d2.settings.music === 0.5 && d3.settings.volume === 0.8 && d3.settings.music === 0.3, JSON.stringify([d2.settings, d3.settings]));
 }
 
+{
+  // every act's doors offer a shrine at least once, whatever doors you take
+  let missing = 0, unstable = 0, badBoss = 0, owed = 0, walks = 0;
+  for (const tier of [0, 1]) for (let i = 0; i < 300; i++) {
+    const r = PZ.Run.newRun('doors-' + i, tier);
+    const pick = new PZ.RNG('pick-' + tier + '-' + i);
+    const offered = {};
+    for (let f = 1; f < 12; f++) {
+      r.lastType = PZ.Run.isBossFloor(f) ? 'boss' : r.nextType; // what endFloor/finishRestRoom leave behind
+      const doors = PZ.Run.makeDoors(r);
+      if (doors.join() !== PZ.Run.makeDoors(r).join()) unstable++;
+      const next = f + 1;
+      if (PZ.Run.isBossFloor(next) && doors.join() !== 'boss') badBoss++;
+      if (doors.indexOf('shrine') >= 0) {
+        if (PZ.Run.isBossFloor(next + 1) && !offered[PZ.Run.actOf(next)]) owed++;
+        offered[PZ.Run.actOf(next)] = true;
+      }
+      PZ.Run.chooseDoor(r, pick.pick(doors));
+    }
+    for (const a of [1, 2, 3]) if (!offered[a]) missing++;
+    walks++;
+  }
+  check('every act offers a shrine door at least once', missing === 0, missing + ' acts without one in ' + walks + ' runs');
+  check('  the same floor always shows the same doors', unstable === 0, unstable + ' differed');
+  check('  the floor before a boss still offers only the boss', badBoss === 0);
+  check('  the guarantee steps in only sometimes', owed > 0 && owed < walks * 3, 'owed in ' + owed + ' of ' + walks * 3 + ' acts');
+}
+
 summary('economy scenarios');

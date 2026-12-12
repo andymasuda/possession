@@ -15,6 +15,7 @@
       perks: [], curses: [], relics: [], mods: null,
       essence: 0, floor: 1, nextType: 'combat', lastType: null,
       chain: [], seen: {}, carry: null, eternalUsed: false,
+      shrineOffered: {}, // act -> the floor whose doors first offered a shrine
       stats: { kills: 0, possessions: 0, ejections: 0, essence: 0, damageTaken: 0, floorsCleared: 0, time: 0 },
       outcome: null, deathCause: null, deathFloor: 0,
       startBodies: [],
@@ -176,14 +177,22 @@
     const w = Object.assign({}, run.bal.roomWeights);
     // no back-to-back rest rooms
     if (run.lastType === 'shrine' || run.lastType === 'pact') { w.shrine = 0; w.pact = 0; }
+    // every act offers a shrine at least once: if none has come up by the doors before its boss, one does
+    // now (even straight after a rest room). `< next` keeps a second call for the same floor identical.
+    const act = actOf(next);
+    const seen = run.shrineOffered || (run.shrineOffered = {});
+    const owe = isBossFloor(next + 1) && !(seen[act] < next);
+    if (owe) w.shrine = 0;
     const types = Object.keys(w);
     const out = [];
     const rng = stream(run, 'doors');
-    while (out.length < n) {
+    while (out.length < n - (owe ? 1 : 0)) {
       const left = types.filter((t) => out.indexOf(t) < 0 && w[t] > 0);
       if (!left.length) break;
       out.push(rng.weighted(left, (t) => w[t]));
     }
+    if (owe) out.splice(rng.int(0, out.length), 0, 'shrine');
+    if (out.indexOf('shrine') >= 0 && !(seen[act] < next)) seen[act] = next;
     return out;
   }
 
