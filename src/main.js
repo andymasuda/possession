@@ -214,6 +214,7 @@
       s.husks.length = 0;
       s.startPhase = false;
       s.portalOpen = true;
+      this.demoHead = this.demoGo = undefined; this.demoSide = 1;
       s.demo = true; // the spirit can't die or leave, and the dread never tolls: it drifts forever
       this.demo = s;
       this.renderer.reset();
@@ -222,10 +223,30 @@
     demoInput(s, t) {
       const p = s.player;
       const tx = 640 + Math.cos(t * 0.37) * 420, ty = 400 + Math.sin(t * 0.61) * 230;
-      // arrive steering: ease off as it nears its moving target, so it glides instead of stop-starting
       const dx = tx - p.x, dy = ty - p.y, l = Math.hypot(dx, dy) || 1;
+      const want = Math.atan2(dy, dx);
+      // feel ahead for walls and pillars (every few steps): the first clear heading near the one it wants,
+      // fanning out to the side it last chose, so it curves around an obstacle instead of dithering at it
+      if (this.demoGo === undefined || s.realT - (this.demoFeltT || 0) > 0.05) {
+        this.demoFeltT = s.realT;
+        const obs = s.arena.obstacles, look = 80 + p.r, pad = p.r + 8, side = this.demoSide || 1;
+        let go = want, clear = false;
+        for (let i = 0; i < 15 && !clear; i++) {
+          const a = want + (i % 2 ? side : -side) * Math.ceil(i / 2) * 0.28;
+          if (!V.segmentBlocked(obs, p.x, p.y, p.x + Math.cos(a) * look, p.y + Math.sin(a) * look, pad)) {
+            go = a; clear = true;
+            if (i) this.demoSide = i % 2 ? side : -side;
+          }
+        }
+        this.demoGo = go;
+      }
+      // turn toward it at a spirit's pace, so the path stays a smooth curve
+      if (this.demoHead === undefined) this.demoHead = this.demoGo;
+      const turn = 4.0 * STEP, da = V.angDiff(this.demoHead, this.demoGo);
+      this.demoHead += Math.max(-turn, Math.min(turn, da));
+      // arrive steering: ease off as it nears its moving target, so it glides instead of stop-starting
       const k = Math.min(1, l / 160);
-      inp.mx = (dx / l) * k; inp.my = (dy / l) * k;
+      inp.mx = Math.cos(this.demoHead) * k; inp.my = Math.sin(this.demoHead) * k;
       inp.ax = tx; inp.ay = ty; inp.attack = false; inp.alt = false; inp.parry = false; inp.possess = false; inp.wait = true;
       return inp;
     },
