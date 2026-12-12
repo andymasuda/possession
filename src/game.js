@@ -83,6 +83,13 @@
     }
   }
 
+  // Masquerade: while you wear their kind's body, they take you for one of their own and fight at your side
+  // (as your summoned rats do) until the disguise wears off
+  function fooled(s, e) {
+    const p = s.player;
+    return !!(p && p.maskT > 0 && e.team === 'enemy' && e.body === p.body && !e.def.boss && !e.isPlayer);
+  }
+  function sideOf(s, e) { return fooled(s, e) ? 'ally' : e.team; } // the team its blows land for
   function canHit(team, ownerId, b) {
     if (!b.alive || b.id === ownerId) return false;
     if (team === 'enemy') return b.body !== 'hollow';
@@ -193,7 +200,7 @@
     t.flash = 1;
     t.lastHitBy = src;
     const byP = !!(src && src.isPlayer);
-    const byAlly = !!(src && src.team === 'ally');
+    const byAlly = !!(src && (src.team === 'ally' || (src.team === 'enemy' && fooled(s, src))));
     if (knock && !t.anchored) {
       const kmul = (t.isPlayer ? 0.8 : 1) * ((byP || byAlly) && m.juggernaut ? 1.5 : 1);
       t.kx += dirx * knock * kmul; t.ky += diry * knock * kmul; t.knockT = 0.2;
@@ -205,7 +212,7 @@
     if (!t.def.boss && t.state === 'windup' && t.team === 'enemy') { t.state = 'recover'; t.st = 0; }
     t.asleep = false;
     const big = amount >= 2 || t.hp <= 0;
-    const involvesPlayer = t.isPlayer || (src && (src.isPlayer || src.team === 'ally'));
+    const involvesPlayer = t.isPlayer || byP || byAlly;
     if (involvesPlayer) s.hitStop = Math.max(s.hitStop, big ? s.bal.hitStopBig : s.bal.hitStop);
     ev(s, 'hit', {
       x: t.x, y: t.y, dirx, diry, amount, bonus: Math.max(0, amount - base), id: t.id, big, player: t.isPlayer, byPlayer: byP,
@@ -274,8 +281,9 @@
     e.alive = false;
     e.hp = 0;
     const m = s.mods;
-    const byPlayer = !!(src && (src.isPlayer || src.team === 'ally' || src.team === 'player'));
-    const byEnemy = !!(src && src.team === 'enemy' && src.id !== e.id && e.team === 'enemy');
+    const byFooled = !!(src && src.team === 'enemy' && src.alive && fooled(s, src));
+    const byPlayer = !!(src && (src.isPlayer || src.team === 'ally' || src.team === 'player' || byFooled));
+    const byEnemy = !!(src && src.team === 'enemy' && src.id !== e.id && e.team === 'enemy' && !byFooled);
     // multi-kill tracking (world time: frozen time keeps the streak alive)
     let combo = 0;
     if (e.team === 'enemy' && e.body !== 'shade' && cause !== 'unmade') { // (the unmade die all at once: no streak)
@@ -615,6 +623,7 @@
   function strikeStart(s, e) {
     const a = e.atk;
     const ca = Math.cos(e.adir), sa = Math.sin(e.adir);
+    const side = sideOf(s, e); // (a fooled enemy's blows land for you)
     ev(s, 'strike', { id: e.id, x: e.x, y: e.y, ang: e.adir, kind: a.kind, R: a.R, half: a.half, dist: a.dist, player: e.isPlayer });
     switch (a.kind) {
       case 'arc': {
@@ -622,7 +631,7 @@
         e.lungeV = (a.lunge || 0) / Math.max(0.01, a.strike);
         for (let i = 0, n = s.entities.length; i < n; i++) { // (entities spawned by these hits are not struck)
           const t = s.entities[i];
-          if (!canHit(e.team, e.id, t)) continue;
+          if (!canHit(side, e.id, t)) continue;
           if (V.circleInArc(t.x, t.y, t.r, ox, oy, a.R, e.adir, a.half)) {
             const ang = Math.atan2(t.y - e.y, t.x - e.x);
             damage(s, t, a.dmg, e, Math.cos(ang), Math.sin(ang), a.knock, { atk: true });
@@ -648,7 +657,7 @@
         const dmg = a.dmg + (e.isPlayer && s.mods.blackTongue ? 1 : 0); // Black Tongue: +1 on your host's bolts
         for (let i = 0; i < n; i++) {
           const ang = e.adir + (i - (n - 1) / 2) * spread;
-          const p = spawnProj(s, e.x + Math.cos(ang) * (e.r + 4), e.y + Math.sin(ang) * (e.r + 4), ang, a.projSpeed, a.projR, dmg, e.team, e.id, a.knock);
+          const p = spawnProj(s, e.x + Math.cos(ang) * (e.r + 4), e.y + Math.sin(ang) * (e.r + 4), ang, a.projSpeed, a.projR, dmg, side, e.id, a.knock);
           p.range = a.range; p.srcBody = e.body;
           if (a.count > 1) p.life = a.range / a.projSpeed;
           if (e.isPlayer) p.atk = true;
@@ -657,7 +666,7 @@
         break;
       }
       case 'blast':
-        blast(s, e.x, e.y, a.R * (e.scale || 1), a.dmg, a.knock, e, e.team, e.id);
+        blast(s, e.x, e.y, a.R * (e.scale || 1), a.dmg, a.knock, e, side, e.id);
         if (e.isPlayer) {
 
           if (s.mods.echo) s.echoes.push({ t: s.t + 0.3, kind: 'blast', x: e.x, y: e.y, R: a.R });
@@ -667,7 +676,7 @@
         ev(s, 'ring', { x: e.x, y: e.y, r0: a.r0, r1: a.r1 });
         for (let i = 0, n = s.entities.length; i < n; i++) {
           const t = s.entities[i];
-          if (!canHit(e.team, e.id, t)) continue;
+          if (!canHit(side, e.id, t)) continue;
           if (V.circleInRing(t.x, t.y, t.r, e.x, e.y, a.r0, a.r1)) {
             const ang = Math.atan2(t.y - e.y, t.x - e.x);
             damage(s, t, a.dmg, e, Math.cos(ang), Math.sin(ang), a.knock);
@@ -677,7 +686,7 @@
       }
       case 'detonate':
         e.noDeathBlast = true;
-        blast(s, e.x, e.y, a.R, a.dmg, a.knock, e, e.team, e.id);
+        blast(s, e.x, e.y, a.R, a.dmg, a.knock, e, side, e.id);
         kill(s, e, e, 'its own blast');
         break;
       case 'summon': {
@@ -685,7 +694,7 @@
         for (let i = 0; i < n; i++) {
           const ang = e.adir + (i - (n - 1) / 2) * 0.8;
           const x = e.x + Math.cos(ang) * (a.spawnDist + e.r), y = e.y + Math.sin(ang) * (a.spawnDist + e.r);
-          summonRat(s, x, y, e.team === 'enemy' ? 'enemy' : 'ally', e);
+          summonRat(s, x, y, side === 'enemy' ? 'enemy' : 'ally', e); // (a fooled Caller calls rats for you)
         }
         break;
       }
@@ -833,7 +842,7 @@
         const list = s.entities;
         for (let i = 0; i < list.length; i++) {
           const t = list[i];
-          if (!canHit(e.team, e.id, t) || e.hitSet.indexOf(t.id) >= 0) continue;
+          if (!canHit(sideOf(s, e), e.id, t) || e.hitSet.indexOf(t.id) >= 0) continue;
           if (V.dist2(t.x, t.y, e.x, e.y) <= (t.r + e.r + (a.width || 0) * 0.3) ** 2) {
             e.hitSet.push(t.id);
             const side = Math.sign((t.x - e.x) * -sa + (t.y - e.y) * ca) || 1;
@@ -1450,7 +1459,7 @@
 
   PZ.Game = {
     createFloor, step, makeEntity, computeAtk, applyElite, damage, kill, blast, beginAttack,
-    updateAttack, spawnProj, summonRat, raise, landRaise, cancelRaises, pendingRaises, makeHusk, canHit, ev, openPortal, possess, huskVitality, spawnRevenant,
+    updateAttack, spawnProj, summonRat, fooled, raise, landRaise, cancelRaises, pendingRaises, makeHusk, canHit, ev, openPortal, possess, huskVitality, spawnRevenant,
     entityById, makePlayerHost,
   };
 })();

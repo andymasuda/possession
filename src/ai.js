@@ -10,10 +10,12 @@
   }
 
   function pickTarget(s, e) {
-    if (e.team === 'ally') {
+    const fooled = e.team === 'enemy' && PZ.Game.fooled(s, e);
+    if (e.team === 'ally' || fooled) { // (Masquerade: a fooled enemy fights at your side, as your summoned rats do)
       let best = null, bd = 1e9;
       for (const o of s.entities) {
-        if (!o.alive || o.team !== 'enemy' || o.body === 'shade' || o.body === 'hollow') continue;
+        if (!o.alive || o === e || o.team !== 'enemy' || o.body === 'shade' || o.body === 'hollow') continue;
+        if (fooled && PZ.Game.fooled(s, o)) continue; // not its own pack, who are fooled as well
         const d = V.dist2(o.x, o.y, e.x, e.y);
         if (d < bd) { bd = d; best = o; }
       }
@@ -43,7 +45,7 @@
     return p;
   }
 
-  // Masquerade: fooled, it mills about like one of its pack (ambling between nearby spots) and leaves you be
+  // Masquerade, with no one left to fight: it mills about like one of its pack (ambling between nearby spots)
   function mill(s, e, wdt) {
     const ai = e.ai;
     ai.millT = (ai.millT || 0) - wdt;
@@ -103,10 +105,10 @@
       e.vx *= 0.9; e.vy *= 0.9;
       return;
     }
-    // Masquerade: for a moment after you possess one of their kind, they take you for one of their own
-    const p = s.player;
-    if (p && p.maskT > 0 && e.state === 'move' && e.team === 'enemy' && e.body === p.body && !e.def.boss) { mill(s, e, wdt); return; }
+    // Masquerade: for a moment after you possess one of their kind, they take you for one of their own and turn
+    // on the rest (pickTarget); with no one to fight they mill about
     const t = pickTarget(s, e);
+    if (!t && e.state === 'move' && e.team === 'enemy' && PZ.Game.fooled(s, e)) { mill(s, e, wdt); return; }
 
     // ---- attack in progress
     if (e.state !== 'move') {
@@ -140,7 +142,7 @@
 
     // ---- decide to attack
     if (e.atk && e.cd <= 0 && !e.scripted && inRange(e, t, d)) { // scripted bosses choose their own attacks
-      const isToken = e.team === 'enemy' && !e.def.boss && e.body !== 'shade';
+      const isToken = e.team === 'enemy' && !e.def.boss && e.body !== 'shade' && !PZ.Game.fooled(s, e); // (a fooled one fights for you: it takes no turn)
       const maxA = s.bal.maxAttackersBase + s.act;
       const needLos = e.atk.kind === 'shot' || e.atk.kind === 'dash' || e.atk.kind === 'arc';
       if ((!isToken || s.attackers < maxA) && (!needLos || hasLos(s, e, t))) {

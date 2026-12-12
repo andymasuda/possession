@@ -335,30 +335,39 @@ function parryBrute(body, ids) {
 }
 
 // ---------------------------------------------------------------- Masquerade and Light Step (they replaced Slip and Bell-Deaf)
-function masqueScene(perk) {
+function masqueScene(perk, opts) {
+  opts = opts || {};
   const s = setup('spirit'); if (perk) grant(s, 'masque');
   const husk = { id: 999, body: 'rat', elite: null, x: 640, y: 400, facing: 0, r: 11, t: 3, max: 3, born: 0 };
   s.husks.push(husk);
-  const rats = [enemy(s, 'rat', -90, 0), enemy(s, 'rat', 90, 0)], hound = enemy(s, 'hound', 0, 120);
-  for (const e of rats.concat(hound)) e.cd = 0;
+  const rats = [enemy(s, 'rat', -90, 0), enemy(s, 'rat', 90, 0)];
+  const hound = opts.alone ? null : enemy(s, 'hound', 0, 140);
+  if (hound) { hound.hp = hound.maxHp = opts.houndHp || 99; hound.cd = 99; } // (it stands its ground and takes the blows)
+  for (const e of rats) e.cd = 0;
   G.possess(s, husk);
-  const p = s.player; p.invuln = 99;
-  const swung = (e) => e.state !== 'move';
-  const seen = { early: new Set(), late: new Set() };
-  let walked = 0; const x0 = rats.map((e) => [e.x, e.y]);
-  run(s, () => {
-    for (const e of rats.concat(hound)) if (swung(e)) (s.t - s.possessAt < 1.8 ? seen.early : seen.late).add(e);
-    if (s.t - s.possessAt < 1.8) walked = Math.max(walked, ...rats.map((e, i) => Math.hypot(e.x - x0[i][0], e.y - x0[i][1])));
+  const p = s.player; p.invuln = 0; p.hp = p.maxHp = 99;
+  const hitYou = { early: 0, late: 0 }; let houndHitEarly = 0, walked = 0;
+  const x0 = rats.map((e) => [e.x, e.y]);
+  const evs = run(s, () => {
+    const early = s.t - s.possessAt < 1.8;
+    if (rats.includes(p.lastHitBy)) hitYou[early ? 'early' : 'late']++;
+    p.lastHitBy = null; p.invuln = 0;
+    if (hound && hound.alive) { if (hound.cd < 50) hound.cd = 99; if (early && rats.includes(hound.lastHitBy)) houndHitEarly++; hound.lastHitBy = null; }
+    if (early) walked = Math.max(walked, ...rats.map((e, i) => Math.hypot(e.x - x0[i][0], e.y - x0[i][1])));
   }, null, Math.round(4 / PZ.BALANCE_BASE.step));
-  return { s, rats, hound, seen, walked };
+  return { s, rats, hound, hitYou, houndHitEarly, walked, evs };
 }
 {
   const r = masqueScene(true), base = masqueScene(false);
-  check('Masquerade: for 2 s after possessing a rat, the rats leave you be', r.rats.every((e) => !r.seen.early.has(e)), 'early swings=' + [...r.seen.early].map((e) => e.body));
-  check('  other kinds are not fooled', r.seen.early.has(r.hound));
-  check('  the fooled rats mill about (they do not freeze)', r.walked > 25, 'moved ' + r.walked.toFixed(0) + ' px');
-  check('  and then the rats come for you', r.rats.some((e) => r.seen.late.has(e)), 'late swings=' + [...r.seen.late].map((e) => e.body));
-  check('  without it, the rats swing at once', base.rats.some((e) => base.seen.early.has(e)));
+  check('Masquerade: for 2 s after possessing a rat, the rats leave you be', r.hitYou.early === 0, 'early hits on you=' + r.hitYou.early);
+  check('  and fight at your side: they set on the hound, as your summoned rats would', r.houndHitEarly > 0, 'hound hits=' + r.houndHitEarly);
+  check('  then the disguise wears off and the rats come for you', r.hitYou.late > 0, 'late hits=' + r.hitYou.late);
+  check('  without it, the rats go for you at once', base.hitYou.early > 0, 'early=' + base.hitYou.early);
+  const k = masqueScene(true, { houndHp: 1 });
+  const d = k.evs.find((e) => e.type === 'death' && e.id === k.hound.id);
+  check('  a kill by a fooled rat counts as yours', !!d && d.byPlayer && !d.byEnemy, d ? 'byPlayer=' + d.byPlayer + ' byEnemy=' + d.byEnemy : 'hound lived');
+  const a = masqueScene(true, { alone: true });
+  check('  with no one else to fight, the fooled rats mill about (they do not freeze)', a.walked > 25 && a.hitYou.early === 0, 'moved ' + a.walked.toFixed(0) + ' px, hits ' + a.hitYou.early);
 }
 {
   const s = setup('brute'), v0 = s.player.speed;

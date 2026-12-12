@@ -20,7 +20,7 @@
     { id: 'entrance', name: 'Grand Entrance', tag: 'hopper', rarity: 'common', desc: 'Possessing a husk sends out a shockwave: 1 damage, heavy knockback.', apply: (m) => { m.entrance = true; } },
     { id: 'freshblood', name: 'Fresh Blood', tag: 'hopper', rarity: 'rare', desc: 'For 4 s after possessing, your host deals +1 damage.', apply: (m) => { m.freshBlood = true; } },
     { id: 'restless', name: 'Restless', tag: 'hopper', rarity: 'common', desc: 'Swap cooldown is halved.', apply: (m) => { m.swapCdMul *= 0.5; } },
-    { id: 'masque', name: 'Masquerade', tag: 'hopper', rarity: 'common', desc: 'For 2 s after you possess a husk, enemies of its kind take you for one of their own.', apply: (m) => { m.masque = true; } },
+    { id: 'masque', name: 'Masquerade', tag: 'hopper', rarity: 'common', desc: 'For 2 s after you possess a husk, enemies of its kind take you for one of their own and fight at your side.', apply: (m) => { m.masque = true; } },
     // ---- Anchor: keep one body ----
     { id: 'embalm', name: 'Embalm', tag: 'anchor', rarity: 'common', desc: 'Rot works half as fast.', apply: (m) => { m.rotMul *= 0.5; } },
     { id: 'grudge', name: 'Grudge', tag: 'anchor', rarity: 'rare', desc: '+1 damage per floor kept in the same host (max +2).', apply: (m) => { m.grudge = true; } },
