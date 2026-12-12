@@ -1629,7 +1629,7 @@
           if (TAU * vit * (h.r + 12) > 1.5) { ctx.beginPath(); ctx.arc(h.x, h.y, h.r + 12, -Math.PI / 2, -Math.PI / 2 + TAU * vit); ctx.stroke(); } // (no zero-length arc: see the rot ring)
           // hp preview pips
           const mx = PZ.BODIES[h.body].hp;
-          const hp = Math.max(1, Math.ceil(mx * vit));
+          const hp = s.mods.hunger ? mx : Math.max(1, Math.ceil(mx * vit)); // (Hunger: it wakes whole however faded)
           this.pips(ctx, h.x, h.y + h.r + 22, hp, mx, U, 0.95);
         } else {
           ctx.setLineDash([4 * U, 5 * U]); ctx.lineDashOffset = -this.time * 12 * U;
