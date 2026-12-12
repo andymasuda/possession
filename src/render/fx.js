@@ -180,6 +180,7 @@
         if (!r.on || !r.fill) continue;
         const t = 1 - r.life / r.max;
         const rad = r.r0 + (r.r1 - r.r0) * V.ease.outCubic(t);
+        if (rad < 0.5) continue;
         ctx.fillStyle = PZ.Rigs.G(r.g * (1 - t));
         ctx.beginPath(); ctx.arc(r.x, r.y, rad, 0, TAU); ctx.fill();
       }
@@ -251,6 +252,7 @@
         if (!r.on || r.fill) continue;
         const t = 1 - r.life / r.max;
         const rad = r.r0 + (r.r1 - r.r0) * V.ease.outCubic(t);
+        if (rad < 0.5) continue; // a ring just born at r0 = 0: no zero-size arc
         ctx.strokeStyle = G(r.g * (1 - t));
         ctx.lineWidth = r.w * (1 - t * 0.6) * U;
         ctx.beginPath(); ctx.arc(r.x, r.y, rad, 0, TAU); ctx.stroke();
@@ -296,9 +298,9 @@
           ctx.fillRect(p.x - s / 2, p.y - s / 2, s, s);
         }
       } else {
-        ctx.beginPath();
-        for (let j = a; j < b; j++) { const p = P[order[j]]; ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035); }
-        ctx.strokeStyle = G(((k - 32) >> 4) / 31); ctx.lineWidth = ((k - 32) & 15) / 2; ctx.stroke();
+        ctx.beginPath(); let m = 0;
+        for (let j = a; j < b; j++) { const p = P[order[j]]; if (p.vx * p.vx + p.vy * p.vy < 204) continue; ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - p.vx * 0.035, p.y - p.vy * 0.035); m++; } // (a streak under half a pixel long is skipped)
+        if (m) { ctx.strokeStyle = G(((k - 32) >> 4) / 31); ctx.lineWidth = ((k - 32) & 15) / 2; ctx.stroke(); }
       }
     }
   };

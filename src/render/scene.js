@@ -151,7 +151,7 @@
       // each step ends a dash or a gap exactly on its boundary, or ends the segment: nothing for a float to stall on
       while (d < L) {
         const fin = L - d >= rem, e = fin ? d + rem : L;
-        if (idx % 2 === 0 && e - d > 1e-6) {
+        if (idx % 2 === 0 && e - d > 0.5) { // (a sliver of a dash is not drawn: a near-zero round-capped piece is a slow path)
           if (!pen) { N.moveTo.call(c, x0 + ux * d, y0 + uy * d); pen = true; }
           N.lineTo.call(c, x0 + ux * e, y0 + uy * e);
         }
@@ -175,7 +175,10 @@
       // each step ends a dash or a gap exactly on its boundary (no drift for a float to stall on), or ends the side
       while (d < L) {
         const inOn = ph < on, rem = (inOn ? on : on + off) - ph, e = Math.min(L, d + rem);
-        if (inOn) { if (!(d === 0 && ph > 0)) p.moveTo(x0 + ux * d, y0 + uy * d); p.lineTo(x0 + ux * e, y0 + uy * e); } // a dash may turn the corner
+        const fresh = !(d === 0 && ph > 0), ends = d + rem <= L || k + 2 >= n;
+        // a dash may turn the corner; a sliver of one that starts and ends on this side is left out (a near-zero
+        // round-capped piece is a slow path in Firefox)
+        if (inOn && !(fresh && ends && e - d < 0.5)) { if (fresh) p.moveTo(x0 + ux * d, y0 + uy * d); p.lineTo(x0 + ux * e, y0 + uy * e); }
         if (d + rem <= L) ph = inOn ? on : 0; else ph += e - d;
         d = e;
       }
@@ -304,12 +307,15 @@
       for (let i = 0; i < n; i++) c.fillRect(0, 0, 1, 1);
       this.shapes = 0;
     }
-    // the watchdog: tJs = ms of JS spent drawing this frame
-    watchScene(tJs) {
+    // the watchdog: tJs = ms of JS spent drawing this frame, tPost = ms of its upload and post pass. A canvas moved to
+    // the CPU can still draw quickly while its readback for the WebGL pass drags every frame (a steady ~60 FPS at
+    // 1440p that never looked slow to the drawing time alone), so both count.
+    watchScene(tJs, tPost) {
       if (!this.gecko || this.scene.width * this.scene.height < 1e6) return;
       const w = this.wd || (this.wd = { slow: 0, fast: 0, swaps: 0, at: -1e9 });
-      if (tJs < 2) { w.fast = Math.min(w.fast + 1, 600); w.slow = 0; return; }
-      if (tJs > 6) w.slow++; else w.slow = 0;
+      tPost = tPost || 0;
+      if (tJs < 2 && tPost < 3) { w.fast = Math.min(w.fast + 1, 600); w.slow = 0; return; }
+      if (tJs + tPost > 6) w.slow++; else w.slow = 0;
       // on the GPU it ran fast for a while; now 20 frames running are slow: it was moved to the CPU
       if (w.slow >= 20 && w.fast >= 60 && w.swaps < 4 && this.time - w.at > 5) { w.swaps++; w.at = this.time; w.slow = w.fast = 0; this.newScene(); }
     }
@@ -1368,8 +1374,9 @@
         if (this.flashText.t <= 0) this.flashText = null;
       }
       this.padForProfile();
-      this.watchScene(performance.now() - tJs0);
+      const tJs = performance.now() - tJs0;
       this.present();
+      this.watchScene(tJs, this.postMs || 0); // (after present: a canvas moved to the CPU shows its cost in the upload)
     }
 
     present() {
@@ -1619,7 +1626,7 @@
         ctx.lineWidth = 2 * U;
         ctx.strokeStyle = G(0.95);
         if (!h.marked && !h.infinite) {
-          if (vit > 0.002) { ctx.beginPath(); ctx.arc(h.x, h.y, h.r + 12, -Math.PI / 2, -Math.PI / 2 + TAU * vit); ctx.stroke(); } // (no zero-length arc: see the rot ring)
+          if (TAU * vit * (h.r + 12) > 1.5) { ctx.beginPath(); ctx.arc(h.x, h.y, h.r + 12, -Math.PI / 2, -Math.PI / 2 + TAU * vit); ctx.stroke(); } // (no zero-length arc: see the rot ring)
           // hp preview pips
           const mx = PZ.BODIES[h.body].hp;
           const hp = Math.max(1, Math.ceil(mx * vit));
@@ -1955,21 +1962,23 @@
       ctx.globalAlpha = 0.35 + 0.65 * Math.min(1, p * 3);
       ctx.strokeStyle = G(g);
       ctx.lineWidth = 1.6 * U;
-      ctx.beginPath();
-      ctx.arc(x, y, R, a0, a0 + TAU * Math.min(1, p * 1.6));
-      ctx.stroke();
+      // (Firefox: a zero- or near-zero-length round-capped arc falls off the GPU, and frozen world time repeats
+      // that frame for as long as you stand still, so nothing is stroked until it has real length)
+      const sweep = TAU * Math.min(1, p * 1.6);
+      if (sweep * R > 2) { ctx.beginPath(); ctx.arc(x, y, R, a0, a0 + sweep); ctx.stroke(); }
+      const ticks = Math.floor(RING_TICKS * Math.min(1, p * 1.3));
+      const q = (p - 0.35) / 0.65; // cracks reach in from the inner circle (once they are long enough to draw)
+      if (!ticks && q <= 0) { ctx.globalAlpha = 1; return; } // nothing else yet: no empty stroke
       ctx.lineWidth = 1.1 * U;
       ctx.beginPath();
-      const ticks = Math.floor(RING_TICKS * Math.min(1, p * 1.3));
       for (let k = 0; k < ticks; k++) {
         const t = a0 + (k / RING_TICKS) * TAU, c = Math.cos(t), sn = Math.sin(t);
         const l = k % 2 ? 0.86 : 0.8;
         ctx.moveTo(x + c * Ri, y + sn * Ri); ctx.lineTo(x + c * R * l, y + sn * R * l);
       }
-      if (p > 0.35) {
+      if (q > 0) {
         ctx.moveTo(x + Ri, y); ctx.arc(x, y, Ri, 0, TAU);
-        const q = (p - 0.35) / 0.65; // cracks reach in from the inner circle
-        for (let k = 0; k < 3; k++) {
+        if (q * Ri > 6) for (let k = 0; k < 3; k++) {
           const t = a0 + 0.6 + k * 2.09, c = Math.cos(t), sn = Math.sin(t);
           const m = Ri * (1 - 0.75 * q), w = 0.35 * (k % 2 ? 1 : -1);
           ctx.moveTo(x + c * Ri, y + sn * Ri);
@@ -2217,7 +2226,7 @@
             const pr = e.rotPause > 0 ? 0 : V.clamp(e.rot / interval, 0, 1);
             // (an empty ring is not drawn at all: Firefox's GPU canvas falls back to a slow path, for every frame it is
             // in, when it strokes a zero-length arc, a zero-size ellipse, or a zero-length round-capped line)
-            if (pr > 0.002) {
+            if (TAU * pr * (e.r + 9) > 1.5) { // at least a pixel and a half of arc
               ctx.strokeStyle = G(0.6 + (this.rotPulse || 0) * 0.4); ctx.lineWidth = 1.5 * U;
               ctx.beginPath(); ctx.arc(x, y, e.r + 9, -Math.PI / 2, -Math.PI / 2 + TAU * pr); ctx.stroke();
             }
@@ -2270,8 +2279,9 @@
         }
         // Masquerade: the ones fooled by your borrowed body wear a small lidded eye, closed
         { const pl = s.player;
-          if (pl.maskT > 0 && e.alive && e.team === 'enemy' && e.body === pl.body && !e.def.boss) {
-            const ey = y - e.r - 9 * U, w = 5 * U * Math.min(1, pl.maskT * 3);
+          const w = 5 * U * Math.min(1, pl.maskT * 3); // (it closes as the disguise ends; not drawn once it would be a speck)
+          if (w > 1.5 && e.alive && e.team === 'enemy' && e.body === pl.body && !e.def.boss) {
+            const ey = y - e.r - 9 * U;
             ctx.strokeStyle = G(0.85); ctx.lineWidth = 1.5 * U;
             ctx.beginPath(); ctx.moveTo(x - w, ey); ctx.quadraticCurveTo(x, ey + w * 0.8, x + w, ey); ctx.stroke();
           } }

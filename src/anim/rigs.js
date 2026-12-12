@@ -124,6 +124,8 @@
     ctx.lineCap = 'round';
     for (let i = 1; i < c.n; i++) {
       const t = i / (c.n - 1);
+      const dx = c.x[i] - c.x[i - 1], dy = c.y[i] - c.y[i - 1];
+      if (dx * dx + dy * dy < 0.25) continue; // a collapsed link (a body just risen): no round-capped dot
       ctx.lineWidth = Math.max(0.5, w0 + (w1 - w0) * t);
       ctx.beginPath();
       ctx.moveTo(c.x[i - 1], c.y[i - 1]);
@@ -138,19 +140,22 @@
     const c = a.chain, n = c.n;
     let L = 0; for (let i = 1; i < n; i++) L += Math.hypot(c.x[i] - c.x[i - 1], c.y[i] - c.y[i - 1]);
     const keep = L * (1 - 0.8 * a.swell);
-    // walk the cord to the burning end
+    // walk the cord to the burning end (a cord collapsed to a point, on a body just risen, is not stroked:
+    // a zero-length round-capped line is a slow path in Firefox)
     ctx.strokeStyle = col; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.lineWidth = 0.26 * r;
-    ctx.beginPath(); ctx.moveTo(c.x[0], c.y[0]);
     let ex = c.x[0], ey = c.y[0], run = 0, dx = 0, dy = -1;
-    for (let i = 1; i < n && run < keep; i++) {
-      const sx = c.x[i] - c.x[i - 1], sy = c.y[i] - c.y[i - 1], d = Math.hypot(sx, sy) || 1e-6;
-      const u = Math.min(1, (keep - run) / d);
-      ex = c.x[i - 1] + sx * u; ey = c.y[i - 1] + sy * u; dx = sx / d; dy = sy / d;
-      ctx.lineTo(ex, ey); run += d;
+    if (keep > 0.5) {
+      ctx.beginPath(); ctx.moveTo(c.x[0], c.y[0]);
+      for (let i = 1; i < n && run < keep; i++) {
+        const sx = c.x[i] - c.x[i - 1], sy = c.y[i] - c.y[i - 1], d = Math.hypot(sx, sy) || 1e-6;
+        const u = Math.min(1, (keep - run) / d);
+        ex = c.x[i - 1] + sx * u; ey = c.y[i - 1] + sy * u; dx = sx / d; dy = sy / d;
+        ctx.lineTo(ex, ey); run += d;
+      }
+      ctx.stroke();
     }
-    ctx.stroke();
     // the twist: short slanted marks along the cord
-    if (P.detail) {
+    if (P.detail && keep > 0.22 * r) { // the first mark sits 0.12 r in and needs 0.1 r beyond it
       ctx.strokeStyle = P.detail; ctx.lineWidth = 0.05 * r; ctx.beginPath();
       let acc = 0;
       for (let i = 1; i < n; i++) {
@@ -593,9 +598,11 @@
     if (e.shieldHp <= 0) {
       // shattered: a faint arc grows back over the window before it is whole again
       const k = 1 - Math.max(0, e.shieldT || 0) / (e.shieldDur || 1);
-      ctx.globalAlpha *= 0.4; ctx.lineWidth = 0.14 * r;
-      ctx.beginPath(); ctx.arc(0, 0, 1.38 * r, -sh * k, sh * k); ctx.stroke();
-      ctx.globalAlpha /= 0.4;
+      if (sh * k * 1.38 * r > 1.5) { // (never a zero-length arc: Firefox draws those off the GPU)
+        ctx.globalAlpha *= 0.4; ctx.lineWidth = 0.14 * r;
+        ctx.beginPath(); ctx.arc(0, 0, 1.38 * r, -sh * k, sh * k); ctx.stroke();
+        ctx.globalAlpha /= 0.4;
+      }
     } else {
       // whole, or cracked: one gap for every block it has taken
       const cracks = e.shieldMax ? e.shieldMax - e.shieldHp : 0, gap = 0.16, seg = (2 * sh - gap * cracks) / (cracks + 1);
