@@ -17,6 +17,8 @@ const PRIOR = {
   baresoul: -0.2, leaden: -0.1, heavy: -0.4, marked: -0.3, thinveil: -0.5, hollowbones: -0.3, hungryrot: -0.3, brittle: -0.7,
 };
 const parrying = () => !!process.env.BOTPARRY;
+// TAGW=anchor:1.5,hopper:0.3 biases drafts and shrines toward (or away from) archetypes
+const TAGW = {}; for (const kv of (process.env.TAGW || '').split(',').filter(Boolean)) { const [k, v] = kv.split(':'); TAGW[k] = +v; }
 
 // The value of taking gift `id` now, for this run
 function value(run, id) {
@@ -31,6 +33,7 @@ function value(run, id) {
   if (ri && !ri.awake) v += ri.completes ? 3 : ri.have === 1 ? 0.8 : 0.3; // resonances are the big payoffs
   if (p.kind) v *= PZ.Run.synergyWeight(run, p) >= 2 ? 1.3 : 0.6; // forms only matter in fitting bodies
   if (p.tag === 'economy') v *= Math.max(0.2, 1 - (run.floor - 1) / 11); // essence matters less late
+  if (TAGW[p.tag] !== undefined) v *= TAGW[p.tag];
   return v;
 }
 

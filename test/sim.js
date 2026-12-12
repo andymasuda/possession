@@ -74,6 +74,24 @@ function safeStone(s, p, decrees) {
   return { x: bx, y: by };
 }
 
+// playstyle knobs (all off by default, so the standard bot is unchanged):
+//   HUSK_FRESH=w   prefer fresher husks (w px of distance per unit of vitality left)
+//   HUSK_HP=w      prefer sturdier bodies (w px per point of max HP the husk would wake with)
+//   HUSK_OWN=w     prefer husks of your own kills (Gravebound makes them last longer)
+//   HUSK_REACH=1   skip husks that will fade before the spirit gets there
+//   SWAPAT=n       swap out of a host at n HP or less (default 1; 0 never bails out)
+//   SWAPUP=k       also swap into a nearby husk with at least k more max HP than your host has HP left
+const KN = { fresh: +(process.env.HUSK_FRESH || 0), hp: +(process.env.HUSK_HP || 0), own: +(process.env.HUSK_OWN || 0), reach: !!process.env.HUSK_REACH,
+  swapAt: process.env.SWAPAT !== undefined ? +process.env.SWAPAT : 1, swapUp: process.env.SWAPUP !== undefined ? +process.env.SWAPUP : 0 };
+function huskHp(s, h) { return Math.max(1, Math.ceil((PZ.BODIES[h.body].hp + s.mods.maxHpAdd) * PZ.Game.huskVitality(h))); }
+function huskOwn(s, h) { return s.mods.ownHuskAdd > 0 && h.max >= s.bal.huskTime + s.mods.huskTimeAdd + s.mods.ownHuskAdd - 0.01; }
+// how much the bot wants husk h from (x, y) at speed v (lower is better; Infinity = can't make it)
+function huskScore(s, h, x, y, v) {
+  const d = V.dist(h.x, h.y, x, y);
+  if (KN.reach && !h.infinite && !h.marked && d / v > h.t * 0.9) return Infinity;
+  return d - KN.fresh * (h.infinite || h.marked ? 1 : h.t / h.max) - KN.hp * huskHp(s, h) - (KN.own && huskOwn(s, h) ? KN.own : 0);
+}
+
 function makeBot(s) {
   const grid = PZ.Arena.makeGrid(s.arena, 16, true);
   let flowT = 0, goalX = 0, goalY = 0;
@@ -95,7 +113,7 @@ function makeBot(s) {
     if (p.body === 'spirit') {
       let best = null, bd = 1e9;
       // before the King: a royal husk first (only a royal body can wound him)
-      for (const h of s.husks) { const d = V.dist(h.x, h.y, p.x, p.y) - (K && K.form === 1 && h.elite === 'royal' ? 600 : 0); if (d < bd) { bd = d; best = h; } }
+      for (const h of s.husks) { const d = huskScore(s, h, p.x, p.y, p.speed) - (K && K.form === 1 && h.elite === 'royal' ? 600 : 0); if (d < bd) { bd = d; best = h; } }
       if (K && K.crawl && K.crown) { gx = K.crown.x; gy = K.crown.y; }
       else if (best) { gx = best.x; gy = best.y; }
       else if (s.portalOpen) { gx = s.arena.portal.x; gy = s.arena.portal.y; }
@@ -144,7 +162,13 @@ function makeBot(s) {
         if ((a.kind === 'shot' || a.kind === 'summon') && d < 220 && !s.portalOpen) { gx = p.x - (fightT.x - p.x); gy = p.y - (fightT.y - p.y); }
       }
       // swap to a fresh husk if hurt
-      if (p.hp <= 1 && s.swapCd <= 0) for (const h of s.husks) if (V.dist(h.x, h.y, p.x, p.y) < 160) { gx = h.x; gy = h.y; inp.possess = true; }
+      if (p.hp <= KN.swapAt && s.swapCd <= 0 && !s.mods.noSwap) for (const h of s.husks) if (V.dist(h.x, h.y, p.x, p.y) < 160) { gx = h.x; gy = h.y; inp.possess = true; }
+      // trade up: a much sturdier body within reach
+      if (KN.swapUp && s.swapCd <= 0 && !s.mods.noSwap && !inp.possess && !s.boss) {
+        let up = null, ud = 160;
+        for (const h of s.husks) { const d = V.dist(h.x, h.y, p.x, p.y); if (d < ud && huskHp(s, h) >= p.hp + KN.swapUp) { ud = d; up = h; } }
+        if (up) { gx = up.x; gy = up.y; inp.possess = true; }
+      }
 
     }
     // pathing
