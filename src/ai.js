@@ -43,6 +43,28 @@
     return p;
   }
 
+  // Masquerade: fooled, it mills about like one of its pack (ambling between nearby spots) and leaves you be
+  function mill(s, e, wdt) {
+    const ai = e.ai;
+    ai.millT = (ai.millT || 0) - wdt;
+    if (!ai.mill || ai.millT <= 0 || V.dist(e.x, e.y, ai.mill.x, ai.mill.y) < 12) {
+      const a = s.rng.next() * Math.PI * 2, d = 50 + s.rng.next() * 90;
+      ai.mill = { x: V.clamp(e.x + Math.cos(a) * d, 40, s.arena.W - 40), y: V.clamp(e.y + Math.sin(a) * d, 40, s.arena.H - 40) };
+      ai.millT = 0.8 + s.rng.next() * 0.9;
+    }
+    const dx = ai.mill.x - e.x, dy = ai.mill.y - e.y, l = Math.sqrt(dx * dx + dy * dy) || 1;
+    const sp = e.speed * 0.4, accel = e.def.accel || 0.08, maxDv = (e.speed / accel) * wdt;
+    let dvx = dx / l * sp - e.vx, dvy = dy / l * sp - e.vy;
+    const dl = Math.sqrt(dvx * dvx + dvy * dvy);
+    if (dl > maxDv) { dvx *= maxDv / dl; dvy *= maxDv / dl; }
+    e.vx += dvx; e.vy += dvy;
+    PZ.Physics.move(s, e, e.vx * wdt, e.vy * wdt);
+    const vlen = Math.sqrt(e.vx * e.vx + e.vy * e.vy);
+    e.dist += vlen * wdt;
+    if (vlen > 10) e.facing = V.lerpAngle(e.facing, Math.atan2(e.vy, e.vx), 1 - Math.exp(-wdt * 6));
+    if (e.colHit) ai.millT = 0; // bumped a wall: pick another spot
+  }
+
   const LOCK = { arc: 0.65, dash: 0.7, shot: 0.75, blast: 0, detonate: 0, summon: 0, ring: 0, cast: 0 };
 
   function inRange(e, t, d) {
@@ -83,7 +105,7 @@
     }
     // Masquerade: for a moment after you possess one of their kind, they take you for one of their own
     const p = s.player;
-    if (p && p.maskT > 0 && e.state === 'move' && e.team === 'enemy' && e.body === p.body && !e.def.boss) { e.vx *= 0.9; e.vy *= 0.9; return; }
+    if (p && p.maskT > 0 && e.state === 'move' && e.team === 'enemy' && e.body === p.body && !e.def.boss) { mill(s, e, wdt); return; }
     const t = pickTarget(s, e);
 
     // ---- attack in progress

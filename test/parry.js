@@ -288,6 +288,17 @@ function parryBrute(body, ids) {
   const s = PZ.Run.beginFloor(r);
   check('rot starts over on every floor (your host keeps its HP)', s.player.body === 'brute' && s.player.rot === 0 && s.player.hp === 3, 'rot=' + s.player.rot);
 }
+{
+  // Masquerade on a boss floor (the Ossuary Mother's rats): the disguise wears off there too
+  const r = PZ.Run.newRun('masque-mother', 0); r.floor = 4; r.carry = null;
+  const s = PZ.Run.beginFloor(r); s.startPhase = false; grant(s, 'masque');
+  const h = { id: 990, body: 'rat', elite: null, x: s.player.x, y: s.player.y, facing: 0, r: 11, t: 3, max: 3, born: 0 };
+  s.husks.push(h); G.possess(s, h); s.player.invuln = 99;
+  const t0 = s.player.maskT;
+  run(s, () => { s.player.invuln = 99; }, null, Math.round(2.5 / PZ.BALANCE_BASE.step));
+  check('Masquerade: on the Mother\'s floor the disguise wears off after 2 s', t0 > 1.9 && !(s.player.maskT > 0), 'start ' + t0 + ' now ' + s.player.maskT);
+}
+
 // ---------------------------------------------------------------- a Warden's shield breaks, then grows back
 {
   const s = setup('brute'), b = s.bal;
@@ -334,13 +345,18 @@ function masqueScene(perk) {
   const p = s.player; p.invuln = 99;
   const swung = (e) => e.state !== 'move';
   const seen = { early: new Set(), late: new Set() };
-  run(s, () => { for (const e of rats.concat(hound)) if (swung(e)) (s.t - s.possessAt < 1.8 ? seen.early : seen.late).add(e); }, null, Math.round(4 / PZ.BALANCE_BASE.step));
-  return { s, rats, hound, seen };
+  let walked = 0; const x0 = rats.map((e) => [e.x, e.y]);
+  run(s, () => {
+    for (const e of rats.concat(hound)) if (swung(e)) (s.t - s.possessAt < 1.8 ? seen.early : seen.late).add(e);
+    if (s.t - s.possessAt < 1.8) walked = Math.max(walked, ...rats.map((e, i) => Math.hypot(e.x - x0[i][0], e.y - x0[i][1])));
+  }, null, Math.round(4 / PZ.BALANCE_BASE.step));
+  return { s, rats, hound, seen, walked };
 }
 {
   const r = masqueScene(true), base = masqueScene(false);
   check('Masquerade: for 2 s after possessing a rat, the rats leave you be', r.rats.every((e) => !r.seen.early.has(e)), 'early swings=' + [...r.seen.early].map((e) => e.body));
   check('  other kinds are not fooled', r.seen.early.has(r.hound));
+  check('  the fooled rats mill about (they do not freeze)', r.walked > 25, 'moved ' + r.walked.toFixed(0) + ' px');
   check('  and then the rats come for you', r.rats.some((e) => r.seen.late.has(e)), 'late swings=' + [...r.seen.late].map((e) => e.body));
   check('  without it, the rats swing at once', base.rats.some((e) => base.seen.early.has(e)));
 }
