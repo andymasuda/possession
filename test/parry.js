@@ -316,6 +316,18 @@ function parryBrute(body, ids) {
   check('Grave Lantern: husks within reach of you do not fade; far ones do', near && far && near.t === 2.5 && far.t < 1.6, 'near=' + (near ? near.t.toFixed(2) : '-') + ' far=' + (far ? far.t.toFixed(2) : '-'));
 }
 {
+  // Black Tongue: your host's own bolts deal +1 (an archer's bolt, a hydra's quills)
+  const bolt = (body, relic) => {
+    const s = setup(body); if (relic) grant(s, 'tongue');
+    G.beginAttack(s, s.player, 0);
+    run(s, () => ({ wait: true }), () => s.projs.some((p) => p.team === 'player'), 300);
+    const ps = s.projs.filter((p) => p.team === 'player');
+    return ps.length ? Math.min(...ps.map((p) => p.dmg)) + '/' + Math.max(...ps.map((p) => p.dmg)) : 'none';
+  };
+  check('Black Tongue: your host\'s bolts deal +1', bolt('archer', false) === '1/1' && bolt('archer', true) === '2/2' && bolt('quillback', true) === '2/2',
+    'archer ' + bolt('archer', false) + ' -> ' + bolt('archer', true) + ', hydra ' + bolt('quillback', true));
+}
+{
   const s = setup('spirit'); grant(s, 'tongue');
   // rats stand behind the archer: the bolt you send back goes through it and on into them
   const ar = enemy(s, 'archer', 300, 0); const r1 = enemy(s, 'rat', 360, 4); const r2 = enemy(s, 'rat', 420, -4);

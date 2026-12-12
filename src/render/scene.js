@@ -1855,7 +1855,7 @@
         }
         a.alive = true;
         const x = V.lerp(e.px, e.x, alpha), y = V.lerp(e.py, e.y, alpha);
-        PZ.Rigs.updateAnim(a, e, x, y, e.isPlayer ? dtP : dtW);
+        PZ.Rigs.updateAnim(a, e, x, y, e.isPlayer || e.still ? dtP : dtW); // (the Still keeps its own time)
         // struck bodies tremble while the hit-stop holds the world
         if (s.hitStop > 0 && a.flash > 0) { a.x += (Math.random() - 0.5) * 3.2; a.y += (Math.random() - 0.5) * 3.2; }
         if (a.dashing && e.state === 'strike') {
@@ -2040,6 +2040,19 @@
           if (d < R0 + 160) {
             ctx.strokeStyle = G(e.frozen ? 0.45 : 1); ctx.lineWidth = 1.5 * U; ctx.setLineDash([4 * U, 5 * U]);
             ctx.beginPath(); ctx.arc(x, y, R0, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+          }
+          // moving while you look away: a notch on your ring, pointing at it, flickering faster as it nears
+          if (e.unseen && !e.frozen && !(e.wakeIn > 0) && p.alive) {
+            const ppx = V.lerp(p.px, p.x, alpha), ppy = V.lerp(p.py, p.y, alpha), an = Math.atan2(y - ppy, x - ppx);
+            const near = V.clamp(1 - (d - R0) / 400, 0, 1);
+            if (Math.floor(t * (6 + 14 * near)) % 2 || near > 0.85) {
+              const c = Math.cos(an), sn = Math.sin(an), R1 = p.r + 16, R2 = R1 + 9 + 4 * near;
+              ctx.fillStyle = G(1); ctx.beginPath();
+              ctx.moveTo(ppx + c * R2, ppy + sn * R2);
+              ctx.lineTo(ppx + c * R1 - sn * 6, ppy + sn * R1 + c * 6);
+              ctx.lineTo(ppx + c * R1 + sn * 6, ppy + sn * R1 - c * 6);
+              ctx.closePath(); ctx.fill();
+            }
           }
           if (e.grabT > 0) {
             ctx.fillStyle = this.hatchPattern(true);

@@ -619,9 +619,10 @@
         // a fan of `count` bolts (Volley adds two); quills (count > 1) expire at their range
         const n = (a.count || 1) + (e.isPlayer && s.mods.volley ? 2 : 0);
         const spread = a.spread || 0.17;
+        const dmg = a.dmg + (e.isPlayer && s.mods.blackTongue ? 1 : 0); // Black Tongue: +1 on your host's bolts
         for (let i = 0; i < n; i++) {
           const ang = e.adir + (i - (n - 1) / 2) * spread;
-          const p = spawnProj(s, e.x + Math.cos(ang) * (e.r + 4), e.y + Math.sin(ang) * (e.r + 4), ang, a.projSpeed, a.projR, a.dmg, e.team, e.id, a.knock);
+          const p = spawnProj(s, e.x + Math.cos(ang) * (e.r + 4), e.y + Math.sin(ang) * (e.r + 4), ang, a.projSpeed, a.projR, dmg, e.team, e.id, a.knock);
           p.range = a.range; p.srcBody = e.body;
           if (a.count > 1) p.life = a.range / a.projSpeed;
           if (e.isPlayer) p.atk = true;
@@ -1029,7 +1030,7 @@
       updateBells(s, wdt);
       updateRot(s, wdt);
     }
-    // the Still lives in inverted time: it moves while the world is frozen
+    // the Still lives in inverted time: it moves while the world is frozen, or while you look away
     if (s.boss) PZ.Bosses.updateStill(s, dt);
     PZ.Physics.separate(s);
     for (const e of s.entities) if (e.alive) {
@@ -1097,6 +1098,7 @@
 
     // aim
     const aimAng = Math.atan2(input.ay - p.y, input.ax - p.x);
+    if (isFinite(aimAng)) p.aim = aimAng; // where you are looking (the Still moves while you look away)
 
     // movement
     let mx = input.mx, my = input.my;

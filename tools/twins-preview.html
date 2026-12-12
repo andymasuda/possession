@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · the Reaper &amp; the Widow</title>
+<style>
+  body { background: #111; color: #e8e0cc; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 24px; }
+  h1 { letter-spacing: .3em; font-size: 15px; margin: 0 0 4px; }
+  h2 { letter-spacing: .15em; font-size: 13px; margin: 18px 0 6px; }
+  .note { opacity: .7; font-size: 12px; margin: 0 0 12px; max-width: 900px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; }
+  .cell { border: 1px solid #333; }
+  .cell .lbl { font-size: 11px; opacity: .6; padding: 2px 6px; }
+  canvas { display: block; background: #1a1a1a; }
+</style>
+</head>
+<body>
+<h1>THE REAPER &amp; THE WIDOW</h1>
+<p class="note">Drawn by the game's own code (src/anim/rigs.js). Fixed poses at 2.3× zoom; the last row is a live loop at game size, beside a brute and a rat for scale.</p>
+<h2>THE REAPER</h2><div class="row" id="waking"></div>
+<h2>THE WIDOW</h2><div class="row" id="still"></div>
+<h2>GAME SIZE · LIVE</h2><div class="row" id="live"></div>
+
+<script src="../src/vec.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script>
+(function () {
+  const BG = [0x1a, 0x1a, 0x1a], FG = [0xe8, 0xe0, 0xcc];
+  const G = PZ.Rigs.G; // the game's own greys (the post pass tints them to ink & bone)
+  // the stone hatch (the game's is a small diagonal pattern)
+  function hatch() {
+    const c = document.createElement('canvas'); c.width = c.height = 6;
+    const x = c.getContext('2d'); x.fillStyle = G(0.18); x.fillRect(0, 0, 6, 6);
+    x.strokeStyle = G(0.75); x.lineWidth = 1.2; x.beginPath(); x.moveTo(-1, 7); x.lineTo(7, -1); x.stroke();
+    return x.createPattern(c, 'repeat');
+  }
+  const ENEMY = { fill: G(1), detail: G(0), outline: null, lw: 2 };
+  const RAGE = { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 };
+  const PDEF = { waking: { r: 26, speed: 175, spring: { f: 2.6, z: 0.45, r: 0.8 } }, still: { r: 26, speed: 150, spring: { f: 1.4, z: 0.6, r: 0.3 } },
+    brute: { r: 20, speed: 128, spring: { f: 3, z: 0.5, r: 1 } }, rat: { r: 9, speed: 265, spring: { f: 3, z: 0.5, r: 1 } } };
+  function ent(body, facing, o) {
+    const d = PDEF[body];
+    const e = Object.assign({ id: Math.random(), body, r: d.r, speed: d.speed, def: { spring: d.spring }, x: 0, y: 0, vx: 0, vy: 0, facing, adir: facing, state: 'move', st: 0, atk: null, dist: 0 }, o || {});
+    e.anim = PZ.Rigs.createAnim(e);
+    return e;
+  }
+  function settle(e, n) { for (let i = 0; i < (n || 120); i++) PZ.Rigs.updateAnim(e.anim, e, e.x, e.y, 1 / 120); }
+  function cell(parent, label, w, h, draw) {
+    const d = document.createElement('div'); d.className = 'cell';
+    const c = document.createElement('canvas'); c.width = w; c.height = h; d.appendChild(c);
+    const l = document.createElement('div'); l.className = 'lbl'; l.textContent = label; d.appendChild(l);
+    parent.appendChild(d);
+    draw(c.getContext('2d'), w, h);
+  }
+  const Z = +new URLSearchParams(location.search).get('z') || 2.3, K = Z / 2.3; // ?z=5 for a closer look
+  function pose(parent, label, e, P, t) {
+    settle(e);
+    if (t !== undefined) e.anim.t = t;
+    cell(parent, label, 210 * K, 300 * K, (ctx, w, h) => {
+      ctx.save(); ctx.translate(w / 2 - 10 * K, h / 2 + 40 * K); ctx.scale(Z, Z);
+      // the footprint (its collision circle)
+      ctx.strokeStyle = 'rgba(232,224,204,0.18)'; ctx.lineWidth = 1 / Z; ctx.beginPath(); ctx.arc(0, 0, e.r, 0, Math.PI * 2); ctx.stroke();
+      PZ.Rigs.draw(ctx, e.anim, e, P, 1);
+      ctx.restore();
+    });
+  }
+  const W = document.getElementById('waking'), S = document.getElementById('still');
+  const sweep = { kind: 'arc', R: 118, half: 1.4, windup: 0.95, strike: 0.12, recover: 0.45 };
+  const reap = { kind: 'arc', R: 150, half: Math.PI, windup: 0.55, strike: 0.14, recover: 0.6 };
+  pose(W, 'idle, facing right', ent('waking', 0), ENEMY, 1.0);
+  pose(W, 'drifting left', ent('waking', Math.PI, { vx: -150 }), ENEMY, 2.2);
+  pose(W, 'wind-up 40%', ent('waking', 0, { state: 'windup', st: 0.38, atk: sweep }), ENEMY);
+  pose(W, 'wind-up 95%', ent('waking', 0, { state: 'windup', st: 0.9, atk: sweep }), ENEMY);
+  pose(W, 'the blow', ent('waking', 0, { state: 'strike', st: 0.05, atk: sweep }), ENEMY);
+  pose(W, 'recovering', ent('waking', 0, { state: 'recover', st: 0.12, atk: sweep }), ENEMY);
+  pose(W, 'reaping (whirling)', ent('waking', 0, { state: 'strike', st: 0.05, atk: reap }), ENEMY, 0.03);
+  pose(W, 'enraged', ent('waking', Math.PI, {}), RAGE, 0.5);
+  const st = (o) => ent('still', 0, Object.assign({ still: true }, o));
+  pose(S, 'stone', st({ frozen: true }), { fill: hatch(), detail: G(0), outline: G(1), lw: 2.4 / Z * 1.2 });
+  pose(S, 'stone, facing left', ent('still', Math.PI, { still: true, frozen: true }), { fill: hatch(), detail: G(0), outline: G(1), lw: 2.4 / Z * 1.2 });
+  pose(S, 'moving toward you', st({ frozen: false }), ENEMY);
+  pose(S, 'moving, you are above', st({ frozen: false, facing: -0.9 }), ENEMY);
+  pose(S, 'moving, you are below-left', ent('still', 2.4, { still: true, frozen: false }), ENEMY);
+  pose(S, 'reaching (half)', st({ frozen: false, grabT: 0.27 }), ENEMY);
+  pose(S, 'hands closing', st({ frozen: false, grabT: 0.54 }), ENEMY);
+  pose(S, 'enraged', st({ frozen: false }), RAGE);
+
+  // live loop at game size
+  const L = document.getElementById('live');
+  const cv = document.createElement('canvas'); cv.width = 900; cv.height = 300; L.appendChild(cv);
+  const ctx = cv.getContext('2d');
+  const wk = ent('waking', 0, { x: 260, y: 160 }), sl = ent('still', Math.PI, { x: 560, y: 160, still: true, frozen: true });
+  const br = ent('brute', 0, { x: 120, y: 170 }), rt = ent('rat', 0, { x: 780, y: 180 });
+  const seq = [['move', 1.2, null], ['windup', 0.95, sweep], ['strike', 0.12, sweep], ['recover', 0.45, sweep], ['move', 0.8, null], ['windup', 0.55, reap], ['strike', 0.3, reap], ['recover', 0.6, reap]];
+  let k = 0, last = performance.now(), T = 0;
+  wk.state = seq[0][0];
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
+    wk.st += dt;
+    if (wk.st >= seq[k][1]) { k = (k + 1) % seq.length; wk.st = 0; wk.state = seq[k][0]; wk.atk = seq[k][2]; }
+    wk.vx = wk.state === 'move' ? Math.cos(T) * 120 : 0;
+    if (Math.abs(wk.vx) > 10 && wk.state === 'move') wk.facing = wk.vx > 0 ? 0 : Math.PI;
+    sl.frozen = Math.floor(T / 1.5) % 2 === 0; sl.grabT = sl.frozen ? 0 : Math.min(0.55, (T % 1.5) * 0.5);
+    for (const e of [wk, sl, br, rt]) PZ.Rigs.updateAnim(e.anim, e, e.x, e.y, dt);
+    ctx.fillStyle = '#1a1a1a'; ctx.fillRect(0, 0, cv.width, cv.height);
+    PZ.Rigs.draw(ctx, br.anim, br, ENEMY, 1); PZ.Rigs.draw(ctx, rt.anim, rt, ENEMY, 1);
+    PZ.Rigs.draw(ctx, wk.anim, wk, ENEMY, 1);
+    PZ.Rigs.draw(ctx, sl.anim, sl, sl.frozen ? { fill: hatch(), detail: G(0), outline: G(1), lw: 2.4 } : ENEMY, 1);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

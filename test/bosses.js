@@ -74,15 +74,15 @@ function firstStrike(s, m, dist) {
   wk.hp = Math.floor(wk.maxHp * 0.55);
   const evs = [];
   run(s, () => ({ wait: true }), () => s.t > 0.05, 100, evs);
-  check('the Waking, wounded: a phase turn (THE WAKING HUNGERS)', evs.some((e) => e.type === 'bossphase' && e.title === 'THE WAKING HUNGERS') && wk.angry);
+  check('the Waking, wounded: a phase turn (THE REAPER HUNGERS)', evs.some((e) => e.type === 'bossphase' && e.title === 'THE REAPER HUNGERS') && wk.angry);
   st.hp = Math.floor(st.maxHp / 2);
   const evs2 = [];
   run(s, () => ({ wait: true }), () => s.t > 0.2, 100, evs2);
-  check('the Still, wounded: a phase turn (THE STILL STIRS)', evs2.some((e) => e.type === 'bossphase' && e.title === 'THE STILL STIRS') && st.angry);
+  check('the Still, wounded: a phase turn (THE WIDOW STIRS)', evs2.some((e) => e.type === 'bossphase' && e.title === 'THE WIDOW STIRS') && st.angry);
   const evs3 = [];
   G.kill(s, wk, s.player);
   run(s, () => ({ wait: true }), () => true, 1, evs3);
-  check('one twin falls: the other rages (a phase turn)', evs3.some((e) => e.type === 'bossphase' && e.title === 'THE STILL RAGES') && st.enraged);
+  check('one twin falls: the other rages (a phase turn)', evs3.some((e) => e.type === 'bossphase' && e.title === 'THE WIDOW RAGES') && st.enraged);
 }
 // ---------------------------------------------------------------- a parried boss blow stuns it for a second
 // hold the player `dist` below the boss and parry its first blow just before it lands

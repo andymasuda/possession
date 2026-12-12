@@ -18,6 +18,8 @@ const POLICY = require('./policy');
 for (const k in process.env) if (k.startsWith('BAL_') && k.slice(4) in PZ.BALANCE_BASE) PZ.BALANCE_BASE[k.slice(4)] = JSON.parse(process.env[k]);
 // KING_<key>=<json> overrides the Bone King's numbers (KING_crawl='{"speed":140,"revive":0.3}')
 for (const k in process.env) if (k.startsWith('KING_') && k.slice(5) in PZ.Bosses.KING) PZ.Bosses.KING[k.slice(5)] = JSON.parse(process.env[k]);
+// WATCH_<key>=<json> overrides the Still's watching rule (WATCH_pace=0.5)
+for (const k in process.env) if (k.startsWith('WATCH_') && k.slice(6) in PZ.Bosses.WATCH) PZ.Bosses.WATCH[k.slice(6)] = JSON.parse(process.env[k]);
 // same overrides as the ?parry...= URL params, from the environment (parryHost=false node test/sim.js)
 for (const k in process.env) if (/^parry[A-Za-z]+$/.test(k) && k in PZ.BALANCE_BASE) { const v = process.env[k]; PZ.BALANCE_BASE[k] = v === 'true' ? true : v === 'false' ? false : parseFloat(v); }
 
@@ -28,6 +30,7 @@ const FLOOR_LIMIT = 240; // world seconds before we call the bot stuck
 
 // ------------------------------------------------------------------ bot
 const REACT = parseFloat(process.env.REACT || '0.22'); // world-seconds before a telegraph is noticed
+const LOOKDIST = parseFloat(process.env.LOOKDIST || '360'); // how near the unseen Still must be before the bot glances back
 function telegraphThreat(s, e, p) {
   if (e.state !== 'windup' && e.state !== 'strike') return null;
   if (e.state === 'windup' && e.st < Math.min(REACT, e.atk.windup * (e.wmul || 1) * 0.8)) return null;
@@ -75,6 +78,7 @@ function makeBot(s) {
   const grid = PZ.Arena.makeGrid(s.arena, 16, true);
   let flowT = 0, goalX = 0, goalY = 0;
   const pause = { next: 1.5, left: 0 }; // BOTSTILL=1: stop to think now and then, with time frozen
+  const look = { unseen: 0, hold: 0 }; // glances back at the Still
   const dir = { x: 0, y: 0 };
   return function input() {
     const p = s.player;
@@ -119,6 +123,12 @@ function makeBot(s) {
           }
         }
         if (target) { gx = target.x; gy = target.y; }
+        // the twins: fight the Waking from its far side from the Still, so both stay in view
+        const tw = s.boss && s.act === 2 && s.bossUnits && s.bossUnits[1];
+        if (target && target.body === 'waking' && tw && tw.alive && !(tw.wakeIn > 0) && !process.env.NOSIDE) {
+          const dx = target.x - tw.x, dy = target.y - tw.y, l = Math.hypot(dx, dy) || 1;
+          gx = V.clamp(target.x + dx / l * 90, 40, s.arena.W - 40); gy = V.clamp(target.y + dy / l * 90, 40, s.arena.H - 40);
+        }
         // it crawls for the crown: get there first
         if (K && K.crawl && K.crown) { gx = K.crown.x; gy = K.crown.y; }
       }
@@ -223,6 +233,14 @@ function makeBot(s) {
     // a person stops to read the field: every couple of seconds, half a second of frozen time (unless dodging)
     // ...but not when the Still is reaching for it, flickering in, or close: a person would move
     const st = s.boss && s.act === 2 && s.bossUnits && s.bossUnits[1];
+    // the Still moves while you look away: once it has been out of view (and near) for a reaction time, a
+    // glance back at it, for a moment (no swinging at the Waking while you look)
+    if (st && st.alive && !(st.wakeIn > 0)) {
+      const da = Math.abs(V.angDiff(Math.atan2(inp.ay - p.y, inp.ax - p.x), Math.atan2(st.y - p.y, st.x - p.x)));
+      look.unseen = da > PZ.Bosses.WATCH.half && V.dist(st.x, st.y, p.x, p.y) < LOOKDIST ? look.unseen + STEP : 0;
+      if (look.unseen > REACT) look.hold = 0.35;
+      if (look.hold > 0) { look.hold -= STEP; inp.ax = st.x; inp.ay = st.y; inp.attack = false; }
+    }
     const stillDanger = st && st.alive && (st.grabT > 0 || st.blink || V.dist(st.x, st.y, p.x, p.y) < 150);
     if (process.env.BOTSTILL && !dodging && !s.startPhase && !stillDanger) {
       pause.next -= STEP;
@@ -253,6 +271,7 @@ function checkInvariants(s, errors) {
 const GRANT = (process.env.PERKS ? process.env.PERKS.split(',') : []).concat(
   process.env.BUILD ? PZ.PERKS.filter((p) => p.tag === process.env.BUILD).map((p) => p.id) : []);
 const EVC = {}; // event counters (do chain effects actually fire?)
+const STILLC = {}; // STILLSTAT=1: the Still's grabs (by outcome and how it got close), damage to each twin by source, which falls first
 const DEEDC = {}; // runs in which each deed was completed (catches unreachable deeds)
 const DEEDH = {}; // DEEDHIST=1: best progress reached per run, per deed
 const REV = { met: 0, slain: 0, gift: 0 };
@@ -310,6 +329,16 @@ function playRun(seed, tier, opts) {
         PZ.Meta.observe(run, s, s.events);
         let hazard = false;
         for (const ev of s.events) { if (ev.type === 'spikes' || ev.type === 'crackburst') hazard = true; else if (ev.type === 'slam' && ev.id === s.player.id && !hazard) hazard = 'slam'; else if (ev.type === 'rot' && !hazard) hazard = 'rot'; }
+        if (process.env.STILLSTAT && s.boss && s.act === 2) for (const ev of s.events) {
+          if (ev.type === 'hit' && !ev.player) {
+            const u = s.bossUnits.find((b) => b.id === ev.id);
+            if (u) { const k = u.body + (ev.ff ? '<-enemy' : ev.byPlayer ? '<-you' : '<-other'); STILLC[k] = (STILLC[k] || 0) + ev.amount; }
+          }
+          if (!s.twinFirst && (!s.bossUnits[0].alive || !s.bossUnits[1].alive)) { s.twinFirst = true; const k = 'first down: ' + (!s.bossUnits[0].alive ? 'waking' : 'still'); STILLC[k] = (STILLC[k] || 0) + 1; }
+          if (ev.type !== 'grab') continue;
+          const st = s.bossUnits[1], k = (ev.torn ? 'torn' : 'miss') + (st.unseen ? '-unseen' : '-seen') + (s.timeScale < 0.3 ? '-still' : '-moving');
+          STILLC[k] = (STILLC[k] || 0) + 1;
+        }
         for (const ev of s.events) {
           if (ev.type === 'eject') {
             let nd = 1e9; for (const h of s.husks) nd = Math.min(nd, V.dist(h.x, h.y, ev.x, ev.y));
@@ -466,6 +495,7 @@ if (process.env.KINGSTAT) {
   for (const f in HST.dmg || {}) console.log('  damage taken in ' + f + ':', Object.entries(HST.dmg[f]).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + v).join('  '));
   console.log('  guard breaks', HST.guardbreak || 0, ' poise cracks', HST.poise || 0, ' pillars broken', HST.pillarbreak || 0, ' wall dazes', HST.beastdazed || 0, ' crown taken', HST.crowned || 0, ' crowned again', HST.crownrise || 0, ' hits taken', HST.hits || 0);
 }
+if (process.env.STILLSTAT) console.log('still grabs:', JSON.stringify(STILLC), ' ejections on the twins floor:', FS[8] ? (FS[8].ej / FS[8].n).toFixed(2) : '-');
 if (process.env.REVENANT) console.log('revenant: met', REV.met, ' slain', REV.slain, ' gift taken', REV.gift);
 if (process.env.DEEDHIST) for (const id in DEEDH) console.log('  ' + id.padEnd(10), JSON.stringify(DEEDH[id]));
 console.log('autopsy samples:');

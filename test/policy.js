@@ -24,8 +24,9 @@ function value(run, id) {
   let v = PRIOR[id] !== undefined ? PRIOR[id] : p.rarity === 'rare' ? 1.2 : 0.8;
   if (p.parry && !parrying()) v = 0.05; // useless to a bot that never parries
   if (id === 'leaden' && parrying()) v = -0.5; // and a slow parry hurts only one that does
-  // Black Tongue: worth what turns bolts back for you (parries, Riposte, a Warden's shield)
-  if (id === 'tongue') v = 0.3 + (parrying() ? 1.0 : 0) + (run.perks.indexOf('riposte') >= 0 ? 1.5 : 0) + (run.carry && run.carry.body === 'warden' ? 1.0 : 0);
+  // Black Tongue: worth what turns bolts back for you (parries, Riposte, a Warden's shield), and more in a body that shoots
+  const shoots = run.carry && PZ.BODIES[run.carry.body] && PZ.BODIES[run.carry.body].attack && PZ.BODIES[run.carry.body].attack.kind === 'shot';
+  if (id === 'tongue') v = 0.3 + (parrying() ? 1.0 : 0) + (run.perks.indexOf('riposte') >= 0 ? 1.5 : 0) + (run.carry && run.carry.body === 'warden' ? 1.0 : 0) + (shoots ? 1.0 : 0);
   const ri = PZ.Run.resonanceInfo(run, id);
   if (ri && !ri.awake) v += ri.completes ? 3 : ri.have === 1 ? 0.8 : 0.3; // resonances are the big payoffs
   if (p.kind) v *= PZ.Run.synergyWeight(run, p) >= 2 ? 1.3 : 0.6; // forms only matter in fitting bodies

@@ -82,7 +82,7 @@
     { id: 'echo', name: 'Echo', tag: 'relic', rarity: 'relic', desc: 'Every attack you make repeats as a ghost 0.3 s later, dealing 1 damage.', apply: (m) => { m.echo = true; } },
     { id: 'lantern', name: 'Grave Lantern', tag: 'relic', rarity: 'relic', desc: 'Husks within reach of you never fade.', apply: (m) => { m.lantern = true; } },
     { id: 'clock', name: 'Stopped Clock', tag: 'relic', rarity: 'relic', parry: true, desc: 'Your parries stay open 60% longer.', apply: (m) => { m.parryWindowMul *= 1.6; } },
-    { id: 'tongue', name: 'Black Tongue', tag: 'relic', rarity: 'relic', desc: 'Every bolt you turn back pierces and deals +1: parried, riposted, or caught on a Warden\'s shield, which spits it back.', apply: (m) => { m.blackTongue = true; } },
+    { id: 'tongue', name: 'Black Tongue', tag: 'relic', rarity: 'relic', desc: 'Your host\'s bolts deal +1. Every bolt you turn back pierces and deals +1 too: parried, riposted, or caught on a Warden\'s shield, which spits it back.', apply: (m) => { m.blackTongue = true; } },
   ];
 
   const CURSES = [

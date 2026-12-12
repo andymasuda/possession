@@ -1,15 +1,16 @@
-// Boss scripts: the Ossuary Mother (act I), the Waking & the Still (act II), the Bone King (act III).
+// Boss scripts: the Ossuary Mother (act I), the Reaper & the Widow (act II), the Bone King (act III).
+// (In code the act II twins keep their first names: the Waking is the Reaper, the Still is the Widow.)
 (function () {
   const PZ = (globalThis.PZ = globalThis.PZ || {});
   const V = PZ.V;
   const B = PZ.BODIES;
 
-  const NAMES = { 1: 'The Ossuary Mother', 2: 'The Waking & the Still', 3: 'The Bone King' };
-  const SUBTITLES = { 1: 'she births the dead', 2: 'one moves when you move', 3: 'all the dead kneel' };
+  const NAMES = { 1: 'The Ossuary Mother', 2: 'The Reaper & the Widow', 3: 'The Bone King' };
+  const SUBTITLES = { 1: 'she births the dead', 2: 'she moves when you look away', 3: 'all the dead kneel' };
   // codex lines
   const DESCS = {
     1: 'Rats pour from her: husks for you. She blasts close and rings you from afar; wounded, she lurches.',
-    2: 'Keep moving and the Still is stone, but the Waking hunts you. Stop, and the Still is behind you.',
+    2: 'The Reaper hunts you while you move. The Widow moves while you stand still, or look away: keep her in sight.',
     3: 'Only his subjects may touch him: wear one. Parry his sentences. When the crown falls, reach it first.',
   };
 
@@ -83,12 +84,14 @@
     return { kind: 'ring', r0: 105, r1: 280, windup: 1.35 * s.bal.windupMulByAct[1], strike: 0.12, recover: 0.6, cd: 1.6, dmg: 2, knock: 320 };
   }
 
-  // ------------------------------------------------------------------ act 2: the Waking & the Still
+  // ------------------------------------------------------------------ act 2: the Reaper (Waking) & the Widow (Still)
   // The Waking moves with the world: it sweeps, charges, reaps after a charge, and (wounded) throws scythe
-  // waves. The Still moves only in inverted time: while you stand still it creeps, reaches, and if you stop
-  // too often it flickers behind you; its grab tears you out of your body. Every so often they exchange places.
-  const GRAB = { reach: 30, windup: 0.55, knock: 300, creep: 170 };
+  // waves. The Still moves in inverted time: while you stand still it creeps, reaches, and if you stop
+  // too often it flickers behind you; its grab tears you out of your body. It also moves whenever you look
+  // away from it, so the Waking cannot be fought with your back to it. Every so often they exchange places.
+  const GRAB = { reach: 30, windup: 0.55, knock: 300, creep: 190 };
   const BLINK = { at: 1.4, atWounded: 1.0, tell: 0.35, cd: 5, decay: 0.8 }; // stillness it needs to notice you
+  const WATCH = { half: Math.PI / 3, pace: 1 }; // your view: this far either side of your aim, and it is stone; out of it, it creeps at this share of its pace
   const EXCHANGE = { every: 13, tell: 0.8 };
 
   function wakingAtk(s, e, name) {
@@ -143,23 +146,34 @@
     st.grabT = 0; st.blink = null;
   }
 
+  // is the Still inside your view (the cone around where you aim)? No aim to go by counts as watching.
+  function watched(s, st) {
+    const p = s.player;
+    if (p.aim === undefined) return true;
+    return Math.abs(V.angDiff(p.aim, Math.atan2(st.y - p.y, st.x - p.x))) <= WATCH.half;
+  }
+
   // The Still lives in inverted time: real time scaled by how frozen the world is. When you stand still
-  // it creeps toward you and reaches; the moment you move (or hold Space) it is stone. Called every step.
+  // it creeps toward you and reaches; the moment you move (or hold Space) it is stone. But only while you
+  // watch it: look away and it moves with the world as well, and a glance turns it back to stone, even
+  // mid-reach. Called every step.
   function updateStill(s, dt) {
     if (s.act !== 2 || !s.bossUnits) return;
     const st = s.bossUnits[1], p = s.player;
     if (!st || !st.alive || !p.alive || s.outcome) return;
-    if (st.stunT > 0) { st.stunT -= dt; st.frozen = true; return; } // rearing in a phase turn
+    if (st.stunT > 0) { st.stunT -= dt; st.frozen = true; st.unseen = false; return; } // rearing in a phase turn
     // possession and ejection slow-motion are not you standing still; and it turns to stone the instant
     // you move (keyed to the time you ask for, not the time still ramping up)
-    const k = s.possessT > 0 || s.slowmoT > 0 || s.tsTarget > 0.2 ? 0 : Math.max(0, 1 - s.timeScale);
+    const kStill = s.possessT > 0 || s.slowmoT > 0 || s.tsTarget > 0.2 ? 0 : Math.max(0, 1 - s.timeScale);
+    st.unseen = !watched(s, st);
+    const kSeen = st.unseen ? s.timeScale : 0, k = Math.max(kStill, kSeen);
     st.frozen = k < 0.2;
     // how much you have been standing still lately: it builds while you stop, ebbs while you move
-    if (k <= 0) st.stillFor = Math.max(0, (st.stillFor || 0) - dt * BLINK.decay);
+    if (kStill <= 0) st.stillFor = Math.max(0, (st.stillFor || 0) - dt * BLINK.decay);
     const sdt = dt * k;
     if (sdt <= 0) return;
     if (st.wakeIn > 0) { st.wakeIn -= sdt; return; }
-    st.stillFor = (st.stillFor || 0) + sdt;
+    st.stillFor = (st.stillFor || 0) + dt * kStill;
     if (st.grabCd > 0) st.grabCd -= sdt;
     if (st.blinkCd > 0) st.blinkCd -= sdt;
     const G = PZ.Game, mul = st.enraged ? 1.4 : 1, wounded = st.hp <= st.maxHp / 2;
@@ -184,7 +198,7 @@
         st.grabT = 0; st.grabCd = 1.0;
         const torn = d < GRAB.reach + 12;
         G.ev(s, 'grab', { x: st.x + Math.cos(a) * st.r, y: st.y + Math.sin(a) * st.r, ang: a, id: st.id, torn: torn && p.body !== 'spirit' });
-        if (torn) G.damage(s, p, Math.max(1, p.hp), st, Math.cos(a), Math.sin(a), GRAB.knock, { cause: 'the Still' });
+        if (torn) G.damage(s, p, Math.max(1, p.hp), st, Math.cos(a), Math.sin(a), GRAB.knock, { cause: 'the Widow' });
       }
       return;
     }
@@ -197,7 +211,7 @@
       G.ev(s, 'blinkwindup', { x: bx, y: by, id: st.id });
       return;
     }
-    const step = GRAB.creep * mul * (wounded ? 1.3 : 1) * sdt;
+    const step = GRAB.creep * mul * (wounded ? 1.3 : 1) * (kStill >= kSeen ? 1 : WATCH.pace) * sdt;
     PZ.Physics.move(s, st, Math.cos(a) * step, Math.sin(a) * step);
     st.dist += step;
     st.creepSoundT = (st.creepSoundT || 0) - sdt;
@@ -683,7 +697,7 @@
         u.enraged = true;
         u.speed *= 1.3;
         PZ.Game.computeAtk(s, u);
-        phaseTurn(s, u, 3, u.body === 'waking' ? 'THE WAKING RAGES' : 'THE STILL RAGES', 'it is alone now, and faster');
+        phaseTurn(s, u, 3, u.body === 'waking' ? 'THE REAPER RAGES' : 'THE WIDOW RAGES', u.body === 'waking' ? 'it is alone now, and faster' : 'she is alone now, and faster');
       }
       // both twins down: the squires scatter (no essence for stragglers)
       if (allDead(s)) for (const o of s.entities) if (o.alive && o.squire && o.team === 'enemy') { o.summoned = true; PZ.Game.kill(s, o, null); }
@@ -736,8 +750,8 @@
     } else if (s.act === 2) {
       // wounded twins turn a phase: the Waking throws its blades, the Still notices sooner
       const [wk, st] = s.bossUnits;
-      if (wk.alive && !wk.woundTurn && wk.hp <= wk.maxHp * 0.6) { wk.woundTurn = true; phaseTurn(s, wk, 2, 'THE WAKING HUNGERS', 'it throws its blades now'); }
-      if (st.alive && !st.woundTurn && st.hp <= st.maxHp / 2) { st.woundTurn = true; phaseTurn(s, st, 2, 'THE STILL STIRS', 'it notices you sooner'); }
+      if (wk.alive && !wk.woundTurn && wk.hp <= wk.maxHp * 0.6) { wk.woundTurn = true; phaseTurn(s, wk, 2, 'THE REAPER HUNGERS', 'it throws its blades now'); }
+      if (st.alive && !st.woundTurn && st.hp <= st.maxHp / 2) { st.woundTurn = true; phaseTurn(s, st, 2, 'THE WIDOW STIRS', 'she notices you sooner'); }
       wakingUpdate(s);
       exchangeUpdate(s, wdt);
       // squires: fodder, and bodies for you
@@ -765,5 +779,5 @@
     }
   }
 
-  PZ.Bosses = { setup, update, updateStill, allDead, onBossDeath, parried, crawl, label, hint, tileOf, hallSetup, hallUpdate, NAMES, SUBTITLES, DESCS, GRAB, BLINK, KING, DECREES };
+  PZ.Bosses = { setup, update, updateStill, allDead, onBossDeath, parried, crawl, label, hint, tileOf, hallSetup, hallUpdate, NAMES, SUBTITLES, DESCS, GRAB, BLINK, WATCH, KING, DECREES };
 })();

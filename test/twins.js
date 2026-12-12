@@ -77,6 +77,37 @@ const keepTime = () => ({ wait: true });
   check('ejection slow-motion is not you standing still', Math.abs(st.x - x0) < 1e-9);
 }
 {
+  // time flowing, but looking away from it: it moves with the world
+  const s = twinsFloor();
+  const st = still(s); st.wakeIn = 0; waking(s).stunT = 1e9;
+  const away = () => ({ wait: true, ax: 2 * s.player.x - st.x, ay: 2 * s.player.y - st.y });
+  const d0 = V.dist(st.x, st.y, s.player.x, s.player.y);
+  run(s, () => { s.player.invuln = 1; return away(); }, () => s.realT > 1.5, 600);
+  const d1 = V.dist(st.x, st.y, s.player.x, s.player.y);
+  check('look away while time flows and the Still comes for you', d0 - d1 > 120 && !st.frozen && st.unseen, 'closed ' + (d0 - d1).toFixed(0) + ' px');
+  // look back at it: stone again
+  const x0 = st.x, y0 = st.y;
+  run(s, () => ({ wait: true, ax: st.x, ay: st.y }), () => s.realT > 2.5, 600);
+  check('  look back and it is stone', V.dist(x0, y0, st.x, st.y) < 1 && st.frozen && !st.unseen, 'moved ' + V.dist(x0, y0, st.x, st.y).toFixed(1));
+}
+{
+  // its hands close on you from behind, unless you glance back
+  const s = twinsFloor();
+  const st = still(s); st.wakeIn = 0; waking(s).stunT = 1e9;
+  st.x = st.px = s.player.x; st.y = st.py = s.player.y - (st.r + s.player.r + 20);
+  const away = () => ({ wait: true, ax: s.player.x, ay: s.player.y + 100 });
+  const evs = [];
+  run(s, away, () => has(evs, 'grab') || s.realT > 3, 900, evs);
+  check('with your back to it, it reaches and tears you out', has(evs, 'grab') && s.player.body === 'spirit', 'body=' + s.player.body);
+  const s2 = twinsFloor();
+  const st2 = still(s2); st2.wakeIn = 0; waking(s2).stunT = 1e9;
+  st2.x = st2.px = s2.player.x; st2.y = st2.py = s2.player.y - (st2.r + s2.player.r + 20);
+  run(s2, () => ({ wait: true, ax: s2.player.x, ay: s2.player.y + 100 }), () => st2.grabT > 0.2, 900);
+  const g = st2.grabT;
+  run(s2, () => ({ wait: true, ax: st2.x, ay: st2.y }), () => s2.realT > 3, 900);
+  check('  a glance back freezes it mid-reach', Math.abs(st2.grabT - g) < 1e-9 && s2.player.hp === s2.player.maxHp, 'grabT ' + g.toFixed(2) + ' -> ' + st2.grabT.toFixed(2));
+}
+{
   // the Waking: sweeps close in, charges from range
   const s = twinsFloor();
   const wk = waking(s); still(s).wakeIn = 1e9;
@@ -121,8 +152,8 @@ const keepTime = () => ({ wait: true });
   st.x = st.px = 200; st.y = st.py = 200; st.stillFor = 5;
   run(s, standStill, () => !!st.blink, 400);
   const x0 = st.x;
-  run(s, keepTime, () => s.realT > 3, 900);
-  check('move during the flicker and it holds where it was', st.blink && st.x === x0, 'blink pending=' + !!st.blink);
+  run(s, () => ({ wait: true, ax: st.x, ay: st.y }), () => s.realT > 3, 900); // eyes on it
+  check('move during the flicker (watching it) and it holds where it was', st.blink && st.x === x0, 'blink pending=' + !!st.blink);
 }
 {
   // the Waking reaps after a charge when you are close

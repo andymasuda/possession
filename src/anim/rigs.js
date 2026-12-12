@@ -6,6 +6,7 @@
   const V = PZ.V;
   const TAU = Math.PI * 2;
   const BOMB_NECK = 0.38; // the bomber's neck leans this far right of straight up (rad)
+  const UPRIGHT = { waking: true, still: true }; // drawn standing up on screen, mirrored to face left or right
 
   const GRAY = [];
   for (let i = 0; i <= 255; i++) GRAY.push('rgb(' + i + ',' + i + ',' + i + ')');
@@ -75,6 +76,13 @@
       stretchT = 0.94; offT = 0.1 * r;
     }
     if (e.body === 'bomber' && e.state === 'windup') a.swell = p; else a.swell *= Math.exp(-dt * 8);
+    if (UPRIGHT[e.body]) {
+      // upright figures turn by mirroring: to the side they face (or strike toward), keeping it while
+      // they face up or down the screen; the flip itself takes a moment, like a page turning
+      const c = Math.cos(e.state === 'windup' || e.state === 'strike' ? e.adir : e.facing);
+      if (Math.abs(c) > 0.25) a.side = c > 0 ? 1 : -1; else if (!a.side) a.side = 1;
+      a.sx = a.sx === undefined ? a.side : a.sx + (a.side - a.sx) * (1 - Math.exp(-dt * 16));
+    }
     a.axis = axis;
     a.stretch.update(dt, stretchT);
     a.off.update(dt, offT);
@@ -351,40 +359,196 @@
     ctx.moveTo(-0.2 * r, 0.6 * r); ctx.lineTo(-0.9 * r, 1.3 * r); ctx.lineTo(-0.5 * r, 0.4 * r); paint(ctx, P);
   };
 
-  // The Waking: a hooded reaper, its scythe raised through the wind-up
-  RIG.waking = (ctx, r, P, a, e) => {
-    const lift = e.state === 'windup' ? V.ease.outCubic(attackProgress(e)) : e.state === 'strike' ? -0.6 : 0;
+  // ---------------------------------------------------------------- the twins: standing figures
+  // Both are drawn upright on screen (like the bomber) and mirrored to face left or right: a reaper reads
+  // as a reaper side-on, not from above. Local space here: +x is the way it faces, +y is down the screen.
+  function upright(ctx, a) {
+    ctx.rotate(-(a.facing.y + a.lean.y));
+    ctx.scale(a.sx === undefined ? 1 : a.sx, 1);
+  }
+  // the current path as a thick limb or haft with an inked edge: the ink stroke under, the body stroke over
+  function limb(ctx, P, w, ink) {
+    ctx.strokeStyle = ink; ctx.lineWidth = w * 1.6; ctx.stroke();
+    ctx.strokeStyle = P.fill; ctx.lineWidth = w; ctx.stroke();
+  }
+  // a robe's sleeve from the shoulder (sx, sy) to the cuff at (cx, cy): its upper edge follows the arm,
+  // its cloth sags below it and hangs from the cuff, which is dark inside
+  function sleeve(ctx, P, ink, lw, sx, sy, cx, cy, w, drop) {
+    const mx = (sx + cx) / 2, my = (sy + cy) / 2;
     ctx.beginPath();
-    ctx.moveTo(1.0 * r, 0);
-    ctx.quadraticCurveTo(0.2 * r, -1.15 * r, -0.9 * r, -0.7 * r);
-    ctx.lineTo(-0.7 * r, 0); ctx.lineTo(-0.9 * r, 0.7 * r);
-    ctx.quadraticCurveTo(0.2 * r, 1.15 * r, 1.0 * r, 0);
+    ctx.moveTo(sx, sy - w);
+    ctx.quadraticCurveTo(mx, my - w * 1.1, cx, cy - w * 0.5);
+    ctx.lineTo(cx - w * 0.25, cy + w + drop);
+    ctx.quadraticCurveTo(mx, my + w + drop * 1.3, sx - w * 0.3, sy + w);
+    ctx.closePath();
+    ctx.fillStyle = P.fill; ctx.fill();
+    ctx.strokeStyle = ink; ctx.lineWidth = lw; ctx.stroke();
+    ctx.lineWidth = lw * 1.8; ctx.beginPath(); ctx.moveTo(cx - w * 0.05, cy - w * 0.3); ctx.lineTo(cx - w * 0.22, cy + w * 0.6 + drop * 0.8); ctx.stroke();
+  }
+  // bony fingers from (hx, hy) along `an`, curling at the tips: the ink under, the bone over
+  function claws(ctx, P, ink, r, hx, hy, an, spread, L, curl) {
+    ctx.beginPath();
+    for (let f = -1.5; f <= 1.5; f += 1) {
+      const a0 = an + f * spread, mx = hx + Math.cos(a0) * L * 0.6, my = hy + Math.sin(a0) * L * 0.6;
+      ctx.moveTo(hx, hy); ctx.quadraticCurveTo(mx, my, mx + Math.cos(a0 + curl) * L * 0.45, my + Math.sin(a0 + curl) * L * 0.45);
+    }
+    ctx.strokeStyle = ink; ctx.lineWidth = 0.11 * r; ctx.stroke();
+    ctx.strokeStyle = P.fill; ctx.lineWidth = 0.055 * r; ctx.stroke();
+  }
+  // the reaper's poses: [hand x, hand y, haft angle] (×r; angle of the haft's top end, 0 = facing, -π/2 = up)
+  const REAP_IDLE = [0.52, -0.28, -Math.PI / 2 + 0.22];
+  const REAP_RAISED = [0.1, -0.98, -Math.PI / 2 - 0.85];
+  const REAP_SWUNG = [0.8, -0.12, -Math.PI / 2 + 2.1];
+  function lerpPose(A, B, k) { return [A[0] + (B[0] - A[0]) * k, A[1] + (B[1] - A[1]) * k, A[2] + (B[2] - A[2]) * k]; }
+
+  // The Waking: a reaper. A drooping hood with a skull glaring out of its dark, a robe open down the front
+  // over nothing, its hem torn into tatters that stream behind it as it floats, and a scythe in a bony
+  // hand: reared back over its head through the wind-up, swept down through the blow, and (reaping)
+  // whirled all the way round.
+  RIG.waking = (ctx, r, P, a, e) => {
+    upright(ctx, a);
+    const ink = P.detail, bone = P.outline || P.fill, t = a.t;
+    const hole = ink === G(1) ? G(0) : ink; // a face's dark stays dark, even in inverted colours
+    const sp = Math.min(1, Math.hypot(e.vx, e.vy) / Math.max(1, e.speed));
+    // the pose: idle, reared, swung, and back
+    let pose = REAP_IDLE, tilt = 0.06 * sp;
+    if (e.atk && e.state === 'windup') { const k = V.ease.outCubic(attackProgress(e)); pose = lerpPose(REAP_IDLE, REAP_RAISED, k); tilt = -0.12 * k; }
+    else if (e.atk && e.state === 'strike') { pose = REAP_SWUNG; tilt = 0.16; }
+    else if (e.atk && e.state === 'recover') { const k = V.ease.outCubic(V.clamp(e.st / Math.max(0.01, e.atk.recover), 0, 1)); pose = lerpPose(REAP_SWUNG, REAP_IDLE, k); tilt = 0.16 * (1 - k); }
+    if (e.state === 'strike' && e.atk && e.atk.kind === 'arc' && e.atk.half > 3) ctx.scale(Math.cos(t * 30), 1); // the reap: it whirls
+    // it floats: a slow hover, and it leans into its blows from the hem
+    ctx.translate(0, Math.sin(t * 2.4) * 0.06 * r - 0.1 * r);
+    ctx.translate(0, 1.1 * r); ctx.rotate(tilt); ctx.translate(0, -1.1 * r);
+
+    // the robe: a hood drooping forward to a peak at the back, narrow shoulders, flaring to the torn hem
+    const back = -1.0 - 0.25 * sp;
+    ctx.beginPath();
+    ctx.moveTo(0.56 * r, -0.86 * r);
+    ctx.quadraticCurveTo(0.62 * r, -1.4 * r, 0.18 * r, -1.68 * r);
+    ctx.quadraticCurveTo(-0.1 * r, -1.86 * r, -0.54 * r, -1.76 * r);
+    ctx.quadraticCurveTo(-0.44 * r, -1.46 * r, -0.5 * r, -1.15 * r);
+    ctx.quadraticCurveTo(-0.62 * r, -0.95 * r, -0.58 * r, -0.7 * r);
+    ctx.quadraticCurveTo(-0.76 * r, 0.2 * r, back * r, 1.12 * r);
+    const n = 8;
+    for (let i = 1; i <= n; i++) {
+      const u = i / n;
+      const x = (back + (0.72 - back) * u) * r - sp * 0.12 * (1 - u) * r;
+      const y = (i % 2 ? 1.38 - 0.12 * (i % 4 === 1) : 1.08) * r + Math.sin(t * 5 + i * 1.3) * 0.05 * (1 + sp) * r;
+      ctx.lineTo(x, y);
+    }
+    ctx.quadraticCurveTo(0.66 * r, 0.3 * r, 0.4 * r, -0.45 * r);
+    ctx.lineTo(0.42 * r, -0.76 * r);
+    ctx.closePath();
     paint(ctx, P);
-    ctx.fillStyle = P.detail; ctx.beginPath(); ellipse(ctx, 0.35 * r, 0, 0.32 * r, 0.22 * r, 0); ctx.fill();
-    // the scythe: haft from the shoulder, blade sweeping round
-    const ang = -1.2 + lift * 1.6;
-    const hx = Math.cos(ang) * 1.6 * r, hy = Math.sin(ang) * 1.6 * r;
-    ctx.strokeStyle = P.outline || P.fill; ctx.lineWidth = 0.16 * r; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(0, 0.55 * r); ctx.lineTo(hx, hy); ctx.stroke();
-    ctx.lineWidth = 0.22 * r;
-    ctx.beginPath(); ctx.arc(hx - Math.cos(ang) * 0.9 * r, hy - Math.sin(ang) * 0.9 * r, 0.9 * r, ang - 0.2, ang + 1.4); ctx.stroke();
+    // open down the front: only dark inside
+    ctx.fillStyle = ink; ctx.beginPath();
+    ctx.moveTo(0.36 * r, -0.62 * r);
+    ctx.quadraticCurveTo(0.2 * r, 0.3 * r, 0.16 * r, 1.12 * r);
+    ctx.lineTo(0.36 * r, 1.0 * r); ctx.lineTo(0.52 * r, 1.14 * r);
+    ctx.quadraticCurveTo(0.56 * r, 0.3 * r, 0.36 * r, -0.62 * r);
+    ctx.fill();
+    // a fold down the back, and the cord across the chest
+    ctx.strokeStyle = ink; ctx.lineWidth = 0.06 * r; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-0.3 * r, -0.3 * r); ctx.quadraticCurveTo(-0.42 * r, 0.5 * r, (-0.55 - 0.1 * sp) * r, 1.2 * r);
+    ctx.moveTo(-0.52 * r, -0.55 * r); ctx.lineTo(0.42 * r, -0.2 * r);
+    ctx.stroke();
+    // the hood's dark, and the skull in it, the brim's shadow across its brow; slanted sockets, bared teeth
+    ctx.fillStyle = hole; ctx.beginPath(); ellipse(ctx, 0.32 * r, -1.1 * r, 0.25 * r, 0.33 * r, 0.2); ctx.fill();
+    ctx.fillStyle = bone; ctx.beginPath(); ellipse(ctx, 0.38 * r, -1.03 * r, 0.15 * r, 0.18 * r, 0.1); ctx.fill();
+    ctx.fillStyle = hole; ctx.beginPath();
+    ctx.moveTo(0.1 * r, -1.22 * r); ctx.quadraticCurveTo(0.34 * r, -1.5 * r, 0.58 * r, -1.16 * r); ctx.quadraticCurveTo(0.36 * r, -1.1 * r, 0.1 * r, -1.22 * r);
+    ctx.moveTo(0.25 * r, -1.1 * r); ctx.lineTo(0.35 * r, -1.06 * r); ctx.lineTo(0.28 * r, -1.0 * r); ctx.closePath();
+    ctx.moveTo(0.42 * r, -1.06 * r); ctx.lineTo(0.51 * r, -1.1 * r); ctx.lineTo(0.49 * r, -1.0 * r); ctx.closePath();
+    ctx.moveTo(0.43 * r, -0.98 * r); ctx.lineTo(0.4 * r, -0.94 * r); ctx.lineTo(0.46 * r, -0.94 * r); ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = hole; ctx.lineWidth = 0.025 * r; ctx.beginPath();
+    for (let i = 0; i < 4; i++) { const x = (0.31 + i * 0.045) * r; ctx.moveTo(x, -0.91 * r); ctx.lineTo(x, -0.86 * r); }
+    ctx.stroke();
+
+    // the scythe: the haft through the hand, the blade off its top, curving forward and down
+    const hx = pose[0] * r, hy = pose[1] * r, th = pose[2];
+    const ux = Math.cos(th), uy = Math.sin(th), nx = -uy, ny = ux, L = 3.0 * r;
+    const bx = hx - ux * L * 0.42, by = hy - uy * L * 0.42, tx = hx + ux * L * 0.58, ty = hy + uy * L * 0.58;
+    ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(tx, ty); limb(ctx, P, 0.1 * r, ink);
+    ctx.beginPath();
+    ctx.moveTo(tx + ux * 0.1 * r, ty + uy * 0.1 * r);
+    ctx.quadraticCurveTo(tx + nx * 1.1 * r + ux * 0.45 * r, ty + ny * 1.1 * r + uy * 0.45 * r, tx + nx * 1.75 * r - ux * 0.65 * r, ty + ny * 1.75 * r - uy * 0.65 * r);
+    ctx.quadraticCurveTo(tx + nx * 0.9 * r + ux * 0.02 * r, ty + ny * 0.9 * r + uy * 0.02 * r, tx - ux * 0.14 * r, ty - uy * 0.14 * r);
+    ctx.closePath();
+    ctx.fillStyle = bone; ctx.fill();
+    ctx.strokeStyle = ink; ctx.lineWidth = 0.05 * r; ctx.stroke();
+    // the sleeve from the shoulder, and the bony hand closed on the haft
+    const shx = -0.08 * r, shy = -0.66 * r, cx = hx + (shx - hx) * 0.2, cy = hy + (shy - hy) * 0.2;
+    sleeve(ctx, P, ink, 0.05 * r, shx, shy, cx, cy, 0.13 * r, 0.22 * r);
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(hx, hy); limb(ctx, P, 0.08 * r, ink);
+    ctx.beginPath(); circle(ctx, hx, hy, 0.1 * r);
+    ctx.fillStyle = bone; ctx.fill(); ctx.strokeStyle = ink; ctx.lineWidth = 0.045 * r; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(hx - nx * 0.1 * r, hy - ny * 0.1 * r); ctx.lineTo(hx + nx * 0.1 * r, hy + ny * 0.1 * r); ctx.stroke();
   };
 
-  // The Still: tall and thin, long hands reaching. Stone (hatched) while frozen, an open eye while it moves.
+  // The Still: the Waking's twin, a tall veiled mourner. While it is stone (hatched) its hands cover its
+  // face; while it moves they come down and reach for you (toward you, even up or down the screen), long
+  // fingers curling, and under the veil there is a pale weeping mask, its mouth open. No scythe: its
+  // hands are enough.
   RIG.still = (ctx, r, P, a, e) => {
+    upright(ctx, a);
+    const ink = P.detail, bone = P.outline || P.fill, stone = !!e.frozen;
+    const hole = ink === G(1) ? G(0) : ink;
     const reach = e.grabT > 0 ? Math.min(1, e.grabT / 0.55) : 0;
-    ctx.strokeStyle = P.outline || P.fill; ctx.lineWidth = 0.14 * r; ctx.lineCap = 'round';
+    // which way the hands go, in this mirrored space: toward you, tipped up or down the screen
+    const fy = Math.sin(e.facing), fx = Math.abs(Math.cos(e.facing));
+    const aim = V.clamp(Math.atan2(fy, fx), -1.0, 1.0);
+    ctx.translate(0, -0.12 * r);
+    const arm = (sx, sy, ext, lift) => {
+      const L = (1.1 + 0.8 * ext) * r, an = aim + lift;
+      const ex = sx + Math.cos(an) * L * 0.48, ey = sy + Math.sin(an) * L * 0.48 + 0.1 * r;
+      const hx = sx + Math.cos(an) * L, hy = sy + Math.sin(an) * L;
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.lineTo(hx, hy); limb(ctx, P, 0.15 * r, ink);
+      claws(ctx, P, ink, r, hx, hy, Math.atan2(hy - ey, hx - ex), 0.14 + 0.2 * reach, (0.5 + 0.12 * reach) * r, 0.5 - 0.4 * reach);
+    };
+    if (!stone) arm(0.08 * r, -0.92 * r, reach * 0.9, -0.14); // the far arm, behind the veil
+
+    // the veil: a tall hood over a hunched head, falling straight to a heavy hem (stone does not flutter)
     ctx.beginPath();
-    for (const sy of [-1, 1]) {
-      const ex = (0.9 + 0.7 * reach) * r, ey = sy * (0.75 - 0.35 * reach) * r;
-      ctx.moveTo(0.1 * r, sy * 0.45 * r); ctx.lineTo(ex, ey);
-      for (let f = -1; f <= 1; f++) { ctx.moveTo(ex, ey); ctx.lineTo(ex + 0.35 * r, ey + f * 0.14 * r); }
-    }
+    ctx.moveTo(0.46 * r, -0.95 * r);
+    ctx.quadraticCurveTo(0.64 * r, -1.42 * r, 0.26 * r, -1.86 * r);
+    ctx.quadraticCurveTo(-0.04 * r, -2.06 * r, -0.32 * r, -1.82 * r);
+    ctx.quadraticCurveTo(-0.5 * r, -1.5 * r, -0.44 * r, -1.0 * r);
+    ctx.quadraticCurveTo(-0.7 * r, 0.2 * r, -0.86 * r, 1.25 * r);
+    ctx.lineTo(-0.56 * r, 1.18 * r); ctx.lineTo(-0.26 * r, 1.3 * r); ctx.lineTo(0.08 * r, 1.2 * r); ctx.lineTo(0.4 * r, 1.3 * r); ctx.lineTo(0.7 * r, 1.22 * r);
+    ctx.quadraticCurveTo(0.56 * r, 0.1 * r, 0.46 * r, -0.95 * r);
+    ctx.closePath();
+    paint(ctx, P);
+    // long folds of the veil, and where it falls over the shoulders
+    ctx.strokeStyle = ink; ctx.lineWidth = 0.05 * r; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-0.28 * r, -0.7 * r); ctx.quadraticCurveTo(-0.42 * r, 0.3 * r, -0.52 * r, 1.2 * r);
+    ctx.moveTo(0.06 * r, -0.55 * r); ctx.quadraticCurveTo(0.0, 0.4 * r, 0.04 * r, 1.22 * r);
+    ctx.moveTo(0.34 * r, -0.5 * r); ctx.quadraticCurveTo(0.4 * r, 0.4 * r, 0.52 * r, 1.24 * r);
+    ctx.moveTo(-0.44 * r, -1.0 * r); ctx.quadraticCurveTo(0.0, -0.78 * r, 0.46 * r, -0.95 * r);
     ctx.stroke();
-    ctx.beginPath(); ellipse(ctx, -0.1 * r, 0, 0.62 * r, 0.82 * r, 0); paint(ctx, P);
-    ctx.fillStyle = P.detail;
-    if (e.frozen) { ctx.beginPath(); ctx.rect(0.15 * r, -0.05 * r, 0.32 * r, 0.1 * r); ctx.fill(); }
-    else { ctx.beginPath(); circle(ctx, 0.3 * r, 0, 0.17 * r); ctx.fill(); }
+    // the face under the veil: dark; while it moves, a pale mask weeping dark from long eyes, mouth open
+    ctx.fillStyle = hole; ctx.beginPath(); ellipse(ctx, 0.28 * r, -1.36 * r, 0.23 * r, 0.31 * r, 0.12); ctx.fill();
+    if (!stone) {
+      ctx.fillStyle = bone; ctx.beginPath(); ellipse(ctx, 0.33 * r, -1.33 * r, 0.14 * r, 0.23 * r, 0.06); ctx.fill();
+      ctx.fillStyle = hole; ctx.beginPath();
+      ellipse(ctx, 0.28 * r, -1.41 * r, 0.03 * r, 0.075 * r, 0); ellipse(ctx, 0.4 * r, -1.4 * r, 0.026 * r, 0.07 * r, 0);
+      ellipse(ctx, 0.35 * r, -1.2 * r, 0.035 * r, 0.06 * r, 0);
+      ctx.fill();
+      ctx.strokeStyle = hole; ctx.lineWidth = 0.025 * r; ctx.beginPath();
+      ctx.moveTo(0.28 * r, -1.35 * r); ctx.quadraticCurveTo(0.27 * r, -1.25 * r, 0.29 * r, -1.14 * r);
+      ctx.moveTo(0.4 * r, -1.34 * r); ctx.quadraticCurveTo(0.41 * r, -1.26 * r, 0.4 * r, -1.17 * r);
+      ctx.stroke();
+      ctx.fillStyle = bone; ctx.beginPath(); circle(ctx, 0.28 * r, -1.42 * r, 0.014 * r); circle(ctx, 0.4 * r, -1.41 * r, 0.012 * r); ctx.fill();
+      arm(0.02 * r, -0.78 * r, reach, 0.1); // the near arm
+    } else {
+      // both hands pressed over the face, the long fingers up over the brow
+      for (const [sx, sy, hx, hy] of [[0.12, -0.9, 0.22, -1.24], [-0.02, -0.78, 0.38, -1.2]]) {
+        ctx.beginPath(); ctx.moveTo(sx * r, sy * r); ctx.lineTo(0.5 * r, -0.72 * r); ctx.lineTo(hx * r, hy * r); limb(ctx, P, 0.15 * r, ink);
+        claws(ctx, P, ink, r, hx * r, hy * r, -Math.PI / 2 - 0.15, 0.12, 0.42 * r, -0.25);
+      }
+    }
   };
 
   // A weeping shroud: a torn hem, hollow eyes that run, a mouth open in a scream
@@ -722,7 +886,7 @@
     const ax = a.axis;
     const s = a.stretch.y;
     ctx.rotate(ax);
-    if (body !== 'bomber') ctx.scale(s, 1 / Math.max(0.6, s)); // bone doesn't stretch
+    if (body !== 'bomber' && !UPRIGHT[body]) ctx.scale(s, 1 / Math.max(0.6, s)); // bone (and a standing figure) doesn't stretch
     ctx.translate(a.off.y, 0);
     ctx.rotate(-ax);
     ctx.rotate(a.facing.y + a.lean.y);
