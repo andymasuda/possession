@@ -14,7 +14,7 @@
   const PERKS = [
     // ---- Hopper: change bodies constantly ----
     { id: 'swift', name: 'Swift Possession', tag: 'hopper', rarity: 'rare', desc: 'Possession is instant and grants 1 s of grace.', apply: (m) => { m.swiftPossess = true; } },
-    { id: 'hunger', name: 'Hunger', tag: 'hopper', rarity: 'common', desc: 'Every husk you possess wakes at full HP, however faded.', apply: (m) => { m.hunger = true; } },
+    { id: 'hunger', name: 'Hunger', tag: 'hopper', rarity: 'common', desc: 'Husks always wake at full HP.', apply: (m) => { m.hunger = true; } },
     { id: 'lingering', name: 'Lingering', tag: 'hopper', rarity: 'common', desc: 'Husks last 2 s longer.', apply: (m) => { m.huskTimeAdd += 2; } },
     { id: 'fresh', name: 'Fresh Start', tag: 'hopper', rarity: 'common', desc: 'Rot pauses for 6 s after each possession.', apply: (m) => { m.freshStart = true; } },
     { id: 'entrance', name: 'Grand Entrance', tag: 'hopper', rarity: 'common', desc: 'Possessing a husk sends out a shockwave: 1 damage, heavy knockback.', apply: (m) => { m.entrance = true; } },
