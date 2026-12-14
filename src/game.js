@@ -178,8 +178,9 @@
         ev(s, 'ward', { x: t.x, y: t.y, id: t.id, player: true });
         return false;
       }
-      if (m.eternal && !s.run.eternalUsed) {
-        s.run.eternalUsed = true; t.invuln = 2.0;
+      const eAct = s.bal.eternalPerAct ? Math.ceil(s.run.floor / s.bal.actLen) : true; // eternalPerAct: once per act
+      if (m.eternal && s.run.eternalUsed !== eAct) {
+        s.run.eternalUsed = eAct; t.invuln = 2.0;
         ev(s, 'eternal', { x: t.x, y: t.y, id: t.id });
         s.slowmoT = 0.5;
         return false;
@@ -388,7 +389,7 @@
     if (e.elite === 'royal') t = Math.max(t, 6); // a royal body waits for you a while: the court is your key
     const h = {
       id: s.nextId++, body: e.body, elite: e.elite, x: e.x, y: e.y, facing: e.facing, r: e.r,
-      t, max: t, infinite: !!(m.mirror && fromPlayer && !s.bal.mirrorFades), kept: !!(m.mirror && fromPlayer && s.bal.mirrorFades), marked: false, born: s.t,
+      t, max: t, infinite: !!(m.mirror && !s.bal.mirrorFades), kept: !!(m.mirror && s.bal.mirrorFades), marked: false, born: s.t,
     };
     if (e.fellInPit) { h.overPit = true; }
     s.husks.push(h);

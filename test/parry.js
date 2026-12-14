@@ -387,18 +387,19 @@ function masqueScene(perk, opts) {
   check('  and gains no extra max HP', faded.maxHp === fadedBase.maxHp && fresh.maxHp === PZ.BODIES.brute.hp, faded.maxHp + ' / ' + fresh.maxHp);
 }
 {
-  // Mirror: your kills' husks fade like any other, but never disappear; spent, they wake at 1 HP (Hunger: whole)
-  const kept = (perks) => {
+  // Mirror: every husk fades like any other, but never disappears; spent, it wakes at 1 HP (Hunger: whole)
+  const kept = (perks, byEnemy) => {
     const s = setup('brute'); for (const id of perks) grant(s, id);
-    const br = enemy(s, 'brute', 60, 0); G.kill(s, br, s.player);
+    const br = enemy(s, 'brute', 60, 0); G.kill(s, br, byEnemy ? enemy(s, 'bomber', 200, 0) : s.player);
     const h = s.husks.find((x) => x.body === 'brute');
     run(s, () => ({ wait: true }), null, Math.round((s.bal.huskTime + 1.5) / PZ.BALANCE_BASE.step));
     const still = s.husks.indexOf(h) >= 0;
     if (still) { s.player.alive = false; s.player = G.makePlayerHost(s, 'spirit', h.x, h.y, null, null); G.possess(s, h); }
     return { still, hp: still ? s.player.hp : 0, max: still ? s.player.maxHp : 0, t: h.t };
   };
-  const m = kept(['mirror']), mh = kept(['mirror', 'hunger']), none = kept([]);
+  const m = kept(['mirror']), mh = kept(['mirror', 'hunger']), none = kept([]), foe = kept(['mirror'], true), foeNone = kept([], true);
   check('Mirror: a husk of your kill fades but stays', m.still && m.t === 0 && !none.still, 'kept=' + m.still + ' t=' + m.t + ' without=' + none.still);
+  check('  so does one an enemy killed', foe.still && foe.t === 0 && !foeNone.still, 'kept=' + foe.still + ' t=' + foe.t + ' without=' + foeNone.still);
   check('  spent, it wakes at 1 HP', m.hp === 1, m.hp + '/' + m.max);
   check('  with Hunger, it wakes whole', mh.hp === mh.max && mh.max === PZ.BODIES.brute.hp, mh.hp + '/' + mh.max);
 }

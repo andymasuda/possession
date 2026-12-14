@@ -82,7 +82,7 @@
 
   const RELICS = [
     { id: 'legion', name: 'Legion', tag: 'relic', rarity: 'relic', desc: 'Q (or middle-click) uses your previous host\'s attack.', apply: (m) => { m.legion = true; } },
-    { id: 'mirror', name: 'Mirror', tag: 'relic', rarity: 'relic', desc: 'Husks from your own kills fade, but never disappear.', apply: (m) => { m.mirror = true; } },
+    { id: 'mirror', name: 'Mirror', tag: 'relic', rarity: 'relic', desc: 'Husks fade, but never disappear.', apply: (m) => { m.mirror = true; } },
     { id: 'knell', name: 'Death Knell', tag: 'relic', rarity: 'relic', desc: 'Every third kill in a quick chain (each within 3 s) stuns nearby enemies for 1.5 s and marks them: your next hit on each deals +2 damage.', apply: (m) => { m.knell = true; } },
     { id: 'thorns', name: 'Crown of Thorns', tag: 'relic', rarity: 'relic', desc: 'When your host is hurt, nearby enemies take 2 damage and are thrown back.', apply: (m) => { m.thorns = true; } },
     { id: 'heart', name: 'Ossuary Heart', tag: 'relic', rarity: 'relic', desc: 'Every host gains +1 max HP.', apply: (m) => { m.maxHpAdd += 1; } },

@@ -25,7 +25,8 @@
 
     // possession / husks
     huskTime: 2.5,
-    mirrorFades: true, // Mirror: your kills' husks fade like any other but never disappear (spent, they wake at 1 HP; Hunger wakes them whole)
+    eternalPerAct: false, // Eternal Flame: once per act instead of once per run (off; the per-act variant measured +5 pts win)
+    mirrorFades: true, // Mirror: every husk fades but never disappear (spent, they wake at 1 HP; Hunger wakes them whole)
     ejectInvuln: 0.5,
     ejectSlowmo: 0.3, // real seconds
     possessTime: 0.35, // real seconds of choreography (world frozen-ish)
