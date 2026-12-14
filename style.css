@@ -1,11 +1,15 @@
 /* POSSESSION — two colors only. Midtones are dithered patterns, never blended color. */
 :root { --fg: #e8e0cc; --bg: #1a1a1a; --mono: "Cascadia Mono", "JetBrains Mono", Consolas, "SF Mono", Menlo, monospace; --spring: cubic-bezier(.2, 1.5, .35, 1); --out: cubic-bezier(.16, 1, .3, 1); }
 body.pal-ink { --fg: #e8e0cc; --bg: #1a1a1a; }
-body.pal-amber { --fg: #ffb43c; --bg: #1c1206; }
 body.pal-ice { --fg: #bfeaf5; --bg: #0b1630; }
 body.pal-blood { --fg: #e0303a; --bg: #0b0607; }
 body.pal-ash { --fg: #ece7de; --bg: #46423f; }
 body.pal-moss { --fg: #c6d98a; --bg: #141a0f; }
+body.pal-rust { --fg: #e0874c; --bg: #22262b; }
+body.pal-verdigris { --fg: #7fe0c0; --bg: #0a1f1c; }
+body.pal-sepia { --fg: #f0d9b0; --bg: #4a3020; }
+body.pal-ecto { --fg: #b8ffe0; --bg: #1b0f2e; }
+body.pal-phosphor { --fg: #39ff6a; --bg: #04140a; }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--fg); font-family: var(--mono); -webkit-font-smoothing: antialiased; user-select: none; }
@@ -222,7 +226,7 @@ body { cursor: crosshair; }
 /* settings */
 .set { width: min(520px, 90vw); display: flex; flex-direction: column; gap: 18px; }
 .set .line { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 12px; letter-spacing: .25em; text-transform: uppercase; }
-.swatches { display: flex; gap: 10px; }
+.swatches { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; max-width: 290px; } /* two rows of five */
 .sw { width: 46px; height: 46px; border: 1px solid var(--fg); cursor: pointer; position: relative; padding: 0; }
 .sw i { position: absolute; inset: 6px; }
 .sw.on { outline: 2px solid var(--fg); outline-offset: 3px; }

@@ -11,11 +11,15 @@
 
   const PALETTES = {
     ink: { name: 'Ink & Bone', fg: '#e8e0cc', bg: '#1a1a1a' },
-    amber: { name: 'Amber', fg: '#ffb43c', bg: '#1c1206' },
     ice: { name: 'Ice on Navy', fg: '#bfeaf5', bg: '#0b1630' },
     blood: { name: 'Blood on Black', fg: '#e0303a', bg: '#0b0607' },
     ash: { name: 'Ash on Slate', fg: '#ece7de', bg: '#46423f' }, // deed: Last Gasp
     moss: { name: 'Moss on Loam', fg: '#c6d98a', bg: '#141a0f' }, // deed: Ascension
+    rust: { name: 'Rust on Iron', fg: '#e0874c', bg: '#22262b' }, // deed: Skewered
+    verdigris: { name: 'Verdigris', fg: '#7fe0c0', bg: '#0a1f1c' }, // deed: Puppeteer's Feast
+    sepia: { name: 'Sepia', fg: '#f0d9b0', bg: '#4a3020' }, // deed: Untouched
+    ecto: { name: 'Ectoplasm', fg: '#b8ffe0', bg: '#1b0f2e' }, // deed: Laid to Rest
+    phosphor: { name: 'Phosphor', fg: '#39ff6a', bg: '#04140a' }, // deed: Unbroken Guard
   };
   // draw a square sprite at (x, y), D world units a side, cropped to the rect (0, 0)-(W, H): the part of a clip()
   // a frame can have for free (the crop is in world space, so the camera's roll does not matter)

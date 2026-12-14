@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>POSSESSION: new palettes preview</title>
+<style>
+  body { margin: 0; background: #111; color: #ccc; font: 12px/1.4 ui-monospace, Consolas, monospace; padding: 18px; }
+  h1 { font-size: 13px; letter-spacing: .3em; text-transform: uppercase; font-weight: 400; margin: 0 0 4px; }
+  p { margin: 0 0 16px; color: #888; max-width: 900px; }
+  h2 { font-size: 11px; letter-spacing: .3em; text-transform: uppercase; font-weight: 400; color: #888; margin: 22px 0 10px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 14px; }
+  .tile { width: 400px; }
+  .tile canvas { display: block; width: 400px; height: 250px; image-rendering: pixelated; }
+  .cap { display: flex; align-items: center; gap: 10px; padding: 8px 10px; font-size: 11px; letter-spacing: .15em; text-transform: uppercase; }
+  .cap .sw { width: 22px; height: 22px; border: 2px solid; position: relative; flex: none; }
+  .cap .sw i { position: absolute; inset: 0; clip-path: polygon(0 0, 100% 0, 0 100%); }
+  .cap .btn { margin-left: auto; border: 1px solid; padding: 4px 8px; }
+  .cap .hex { opacity: .6; letter-spacing: .05em; text-transform: none; }
+</style>
+</head>
+<body>
+<h1>New palettes: candidates</h1>
+<p>Each tile is one test scene (floor, walls, the halo around you, foes, a husk, a telegraph ring, title text and the full gray ramp),
+run through the game's 8×8 Bayer dither and mapped to the palette's two colours, the way post.js does it. Below each tile are the
+settings swatch and a menu button in that palette. Numbered tiles are new; the top row is what the game ships today.</p>
+
+<h2>Today</h2>
+<div class="grid" id="old"></div>
+<h2>Candidates</h2>
+<div class="grid" id="new"></div>
+
+<script>
+const OLD = [
+  ['ink', 'Ink & Bone', '#e8e0cc', '#1a1a1a'],
+  ['amber', 'Amber', '#ffb43c', '#1c1206'],
+  ['ice', 'Ice on Navy', '#bfeaf5', '#0b1630'],
+  ['blood', 'Blood on Black', '#e0303a', '#0b0607'],
+  ['ash', 'Ash on Slate', '#ece7de', '#46423f'],
+  ['moss', 'Moss on Loam', '#c6d98a', '#141a0f'],
+];
+const NEW = [
+  ['ecto', 'Ectoplasm', '#b8ffe0', '#1b0f2e'],
+  ['lilac', 'Lilac on Plum', '#c9a8ff', '#170c22'],
+  ['verdigris', 'Verdigris', '#7fe0c0', '#0a1f1c'],
+  ['gilt', 'Gilt on Oxblood', '#e8c060', '#3a0a10'],
+  ['rose', 'Rose on Wine', '#ffb3c1', '#2a0d16'],
+  ['cyano', 'Cyanotype', '#f2f6ff', '#1f4fa0'],
+  ['sepia', 'Sepia', '#f0d9b0', '#4a3020'],
+  ['phosphor', 'Phosphor', '#39ff6a', '#04140a'],
+  ['ember', 'Ember', '#ff6a2a', '#120806'],
+  ['rust', 'Rust on Iron', '#e0874c', '#22262b'],
+  ['void', 'White on Void', '#ffffff', '#000000'],
+  ['vellum', 'Ink on Vellum', '#1c1a17', '#e6dcc4'],
+];
+
+const W = 400, H = 250, CELL = 2;
+// the scene in grayscale, drawn once
+function scene() {
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d');
+  // floor: tiles with faint mottling
+  g.fillStyle = '#141414'; g.fillRect(0, 0, W, H);
+  let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let y = 0; y < H; y += 20) for (let x = 0; x < W; x += 20) {
+    const v = 14 + Math.floor(rnd() * 22); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x + 1, y + 1, 18, 18);
+  }
+  // walls
+  g.fillStyle = '#8a8a8a'; g.fillRect(0, 0, W, 26); g.fillRect(0, 0, 22, H);
+  g.fillStyle = '#5a5a5a'; for (let x = 0; x < W; x += 24) g.fillRect(x, 12, 2, 14); g.fillRect(0, 12, W, 2);
+  // halo around you
+  const hx = 150, hy = 140;
+  const rg = g.createRadialGradient(hx, hy, 4, hx, hy, 110);
+  rg.addColorStop(0, 'rgba(255,255,255,0.55)'); rg.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = rg; g.beginPath(); g.arc(hx, hy, 110, 0, Math.PI * 2); g.fill();
+  // you: a bright body with a dark eye slit
+  g.fillStyle = '#f2f2f2'; g.beginPath(); g.arc(hx, hy, 12, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#202020'; g.fillRect(hx + 2, hy - 3, 8, 3);
+  // a husk (dim, waiting)
+  g.fillStyle = '#585858'; g.beginPath(); g.ellipse(95, 190, 14, 8, 0.3, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#b0b0b0'; g.lineWidth = 1.5; g.beginPath(); g.arc(95, 190, 20, 0, Math.PI * 2); g.stroke();
+  // foes
+  for (const [x, y, r] of [[290, 90, 11], [330, 150, 14], [255, 200, 9]]) {
+    g.fillStyle = '#d8d8d8'; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#ffffff'; g.lineWidth = 2; g.stroke();
+    g.fillStyle = '#101010'; g.fillRect(x - r * 0.5, y - 2, r, 3);
+  }
+  // telegraph: a filling ring
+  g.fillStyle = 'rgba(255,255,255,0.22)'; g.beginPath(); g.arc(330, 150, 44, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = '#ffffff'; g.lineWidth = 2; g.beginPath(); g.arc(330, 150, 44, -Math.PI / 2, Math.PI * 0.9); g.stroke();
+  // title
+  g.fillStyle = '#ffffff'; g.font = 'bold 22px Consolas, monospace'; g.fillText('POSSESSION', 200, 58);
+  g.fillStyle = '#9a9a9a'; g.font = '12px Consolas, monospace'; g.fillText('floor 7 · grave 0', 236, 76);
+  // the ramp
+  for (let x = 30; x < W - 8; x++) { const v = Math.round(((x - 30) / (W - 38)) * 255); g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x, H - 18, 1, 12); }
+  return g.getImageData(0, 0, W, H).data;
+}
+// the shader's bayer8, same thresholds
+const bayer2 = (x, y) => { x = Math.floor(x); y = Math.floor(y); return (x * 0.5 + y * y * 0.75) % 1; };
+const bayer4 = (x, y) => bayer2(x / 2, y / 2) * 0.25 + bayer2(x, y);
+const bayer8 = (x, y) => bayer4(x / 2, y / 2) * 0.25 + bayer2(x, y);
+const hex = (h) => [1, 3, 5].map((i) => parseInt(h.substr(i, 2), 16));
+const SRC = scene();
+
+function tile(host, [id, name, fg, bg], n) {
+  const d = document.createElement('div'); d.className = 'tile';
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  const g = c.getContext('2d'), img = g.createImageData(W, H), F = hex(fg), B = hex(bg);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const i = (y * W + x) * 4, L = SRC[i] / 255;
+    const th = bayer8(Math.floor(x / CELL), Math.floor(y / CELL)) + 0.5 / 64;
+    const P = L >= th ? F : B;
+    img.data[i] = P[0]; img.data[i + 1] = P[1]; img.data[i + 2] = P[2]; img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  d.appendChild(c);
+  const cap = document.createElement('div'); cap.className = 'cap';
+  cap.style.background = bg; cap.style.color = fg;
+  cap.innerHTML = `<span class="sw" style="background:${bg};border-color:${fg}"><i style="background:${fg}"></i></span>`
+    + `<span>${n ? n + ' · ' : ''}${name}</span><span class="hex">${fg} / ${bg}</span><span class="btn" style="border-color:${fg}">Descend</span>`;
+  d.appendChild(cap);
+  host.appendChild(d);
+}
+OLD.forEach((p) => tile(document.getElementById('old'), p));
+NEW.forEach((p, i) => tile(document.getElementById('new'), p, i + 1));
+</script>
+</body>
+</html>

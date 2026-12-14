@@ -12,9 +12,11 @@
     { id: 'lances', name: 'Opposite Hours', hint: 'Defeat the Reaper and the Widow', goal: 1, reward: { kind: 'relic', id: 'knell' } },
     { id: 'gasp', name: 'Last Gasp', hint: 'Possess a husk with under 0.25 s left', goal: 1, reward: { kind: 'palette', id: 'ash' } },
     { id: 'ascend', name: 'Ascension', hint: 'Defeat the final boss', goal: 1, reward: { kind: 'palette', id: 'moss' } },
-    { id: 'skewer', name: 'Skewered', hint: 'Kill 3 enemies with one dash', goal: 3 },
-    { id: 'feast', name: "Puppeteer's Feast", hint: 'Have 8 enemies killed by other enemies on one floor', goal: 8 },
-    { id: 'untouched', name: 'Untouched', hint: 'Clear an elite floor without your host being hit', goal: 1 },
+    { id: 'skewer', name: 'Skewered', hint: 'Kill 3 enemies with one dash', goal: 3, reward: { kind: 'palette', id: 'rust' } },
+    { id: 'feast', name: "Puppeteer's Feast", hint: 'Have 8 enemies killed by other enemies on one floor', goal: 8, reward: { kind: 'palette', id: 'verdigris' } },
+    { id: 'untouched', name: 'Untouched', hint: 'Clear an elite floor without your host being hit', goal: 1, reward: { kind: 'palette', id: 'sepia' } },
+    { id: 'rest', name: 'Laid to Rest', hint: 'Slay a revenant, the ghost of one of your deaths', goal: 1, reward: { kind: 'palette', id: 'ecto' } },
+    { id: 'guard', name: 'Unbroken Guard', hint: 'Parry 4 blows in a row, each within 3 s of the last', goal: 4, reward: { kind: 'palette', id: 'phosphor' } },
   ];
   const DEED_BY_ID = {};
   const LOCKED = {}; // reward id -> deed
@@ -45,6 +47,8 @@
           break;
         case 'land': if (e.player && e.kills) progress(run, 'skewer', e.kills); break;
         case 'hit': if (e.player) T.hit = true; break;
+        case 'revenant': progress(run, 'rest', 1); break;
+        case 'deflect': progress(run, 'guard', e.n); break; // n: the parry chain (each within 3 s of the last)
         case 'death':
           if (e.team !== 'enemy' || e.body === 'shade') break;
           // your own multi-kills, on the game's combo window (world time)

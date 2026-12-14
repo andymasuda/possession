@@ -49,6 +49,8 @@
   <div id="watch">
     <div class="row"><b>WATCH</b>&nbsp;<select id="wseed"></select><button id="wrestart">restart</button><button id="wmin">_</button></div>
     <div class="row hideable">speed <span id="wspeeds"></span><button id="wpause">pause</button></div>
+    <div class="row hideable">palette <span id="wpal"></span></div>
+    <div class="row hideable" id="wpals"></div>
     <div id="wstat"></div>
     <div id="wlog"></div>
   </div>
@@ -85,6 +87,7 @@
   // only within one browser: this page first plays seeds out unseen, in your browser, to find ones the bot wins.
   // ?seed=sim-pz-17 watch that seed at once   &nature=wisp &tier=0 &speed=2   &BOTPARRY=1 (any sim knob)
   // ?check=1&seed=..  play it out unseen, result in window.WATCH (tests)    &trace=1 hashes, as the sim's TRACE=1
+  // &pal=ecto  start in that palette ([ and ] step through them)
   (async function () {
     const qs = new URLSearchParams(location.search);
     const tier = parseInt(qs.get('tier') || '0', 10);
@@ -211,6 +214,31 @@
     sel.onchange = () => { if (sel.value) go(sel.value); };
     $('wrestart').onclick = () => { if (qs.get('seed')) go(qs.get('seed')); else location.reload(); };
 
+    // ---- the palettes, switchable while you watch
+    const PALS = Object.keys(PZ.PALETTES);
+    let pal = PALS.indexOf(qs.get('pal')) >= 0 ? qs.get('pal') : 'ink';
+    const setPal = (k) => {
+      pal = k; if (R) { R.settings.palette = k; R.dirty = true; }
+      const p = PZ.PALETTES[k];
+      document.body.style.setProperty('--fg', p.fg); document.body.style.setProperty('--bg', p.bg); // the HUD and banners too
+      $('wpal').textContent = p.name + '  ' + p.fg + ' / ' + p.bg;
+      $('wpals').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.p === k));
+      const q = new URLSearchParams(location.search); q.set('pal', k); history.replaceState(null, '', '?' + q.toString());
+    };
+    for (const k of PALS) {
+      const p = PZ.PALETTES[k], b = document.createElement('button');
+      b.dataset.p = k; b.title = p.name; b.style.cssText = `background:${p.bg};border:2px solid ${p.fg};width:22px;height:20px;padding:0;position:relative`;
+      b.innerHTML = `<i style="position:absolute;inset:0;background:${p.fg};clip-path:polygon(0 0,100% 0,0 100%)"></i>`;
+      b.onclick = () => setPal(k);
+      $('wpals').appendChild(b);
+    }
+    addEventListener('keydown', (ev) => {
+      const d = ev.key === ']' ? 1 : ev.key === '[' ? -1 : 0;
+      if (d) setPal(PALS[(PALS.indexOf(pal) + d + PALS.length) % PALS.length]);
+    });
+    let R = null;
+    setPal(pal);
+
     // ---- no seed: find runs the bot wins, in this browser
     if (!qs.get('seed')) {
       $('start').remove();
@@ -249,7 +277,7 @@
     // ---- watch one seed
     const seed = qs.get('seed');
     { const o = document.createElement('option'); o.textContent = o.value = seed; sel.appendChild(o); }
-    const R = new PZ.Renderer($('view'), { palette: 'ink', shake: 1, reduceMotion: false, fps: false, volume: 0.5, music: 0, taper: true, res: 'auto' });
+    R = new PZ.Renderer($('view'), { palette: pal, shake: 1, reduceMotion: false, fps: false, volume: 0.5, music: 0, taper: true, res: 'auto' });
     R.onBanner = (t, sub) => UI.banner(t, sub);
     R.onEssence = () => UI.bumpEssence && UI.bumpEssence();
     R.onPhase = () => { UI.letterbox(true); setTimeout(() => UI.letterbox(false), 1500); };

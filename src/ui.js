@@ -34,6 +34,10 @@
     if (out.meta.open.blackbell || out.codex.perks.blackbell) out.meta.open.knell = true;
     // the volume sliders became an audio taper (half way = the old 15%): old levels start over at half
     if (d.settings && !d.settings.taper) Object.assign(out.settings, { volume: 0.5, music: 0.5, taper: true });
+    // a deed done before it had a reward (Skewered, Puppeteer's Feast, Untouched) opens that reward now
+    for (const dd of PZ.DEEDS || []) if (dd.reward && out.meta.deeds[dd.id] && out.meta.deeds[dd.id].done) out.meta.open[dd.reward.id] = true;
+    // a palette that was retired (Amber) falls back to the first one
+    if (PZ.PALETTES && !PZ.PALETTES[out.settings.palette]) out.settings.palette = 'ink';
     out.v = VERSION;
     return out;
   }
