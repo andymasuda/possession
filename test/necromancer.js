@@ -130,6 +130,36 @@ function toPhase(s, ph) {
   check('  (it is the procession\'s alone: the last kill brings it down instead)', N.phase === 1);
 }
 
+// ---------------------------------------------------------------- the steed's charge: one you can step out of
+{
+  const s = necroFloor(), N = s.necro, p = s.player, K = s.king;
+  toPhase(s, 2);
+  const h = N.champ, C = NC.charge;
+  // keep well away from it (the charge used to come whenever you did): to the far corner when it closes in
+  const corners = [[150, 160], [1130, 160], [150, 690], [1130, 690]];
+  const charges = [];
+  let cur = null;
+  run(s, () => {
+    p.invuln = 1;
+    if (V.dist(p.x, p.y, h.x, h.y) < 380) { let best = corners[0]; for (const c of corners) if (V.dist(c[0], c[1], h.x, h.y) > V.dist(best[0], best[1], h.x, h.y)) best = c; p.x = p.px = best[0]; p.y = p.py = best[1]; }
+    if (h.pattern === 'charge' && h.state === 'windup' && (!cur || cur.done)) charges.push(cur = { n: K.n, t0: s.t, windup: h.atk.windup * (h.wmul || 1), lockT: null, v: 0, done: false });
+    if (cur && !cur.done) {
+      if (cur.lockT === null && h.locked) cur.lockT = s.t - cur.t0;
+      if (h.state === 'strike') cur.v = h.dashV;
+      if (h.state !== 'windup' && h.state !== 'strike') cur.done = true;
+    }
+    return { wait: true };
+  }, () => s.t > 60 || !h.alive, 12000);
+  const c0 = charges[0] || {};
+  check('the steed still charges (the pillars need it)', charges.length >= 3, 'charges=' + charges.length);
+  check('  its wind-up is long enough to read', c0.windup >= 1.2, 'windup=' + (c0.windup || 0).toFixed(2) + ' s');
+  check('  its aim stops following you halfway through', c0.lockT !== null && Math.abs(c0.lockT - C.lock * c0.windup) < 0.05, 'lock at ' + (c0.lockT || 0).toFixed(2) + ' s');
+  check('  and what is left after that is time to step aside', c0.windup - c0.lockT >= 0.6, (c0.windup - c0.lockT).toFixed(2) + ' s');
+  check('  the dash is slower than the King\'s own', c0.v > 0 && c0.v <= 1100, 'v=' + (c0.v || 0).toFixed(0) + ' px/s');
+  const gaps = charges.slice(1).map((c, i) => c.n - charges[i].n);
+  check('  never back to back, even when you keep away', gaps.length && Math.min(...gaps) >= C.gap, 'gaps ' + gaps.join(' '));
+}
+
 // ---------------------------------------------------------------- his champions
 {
   const s = necroFloor(), N = s.necro, n = N.unit, p = s.player, evs = [];

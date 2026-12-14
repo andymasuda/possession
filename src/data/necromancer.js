@@ -19,6 +19,10 @@
   const NECRO = {
     hp: 8, beastHp: 22, knightHp: 10, // his own HP is only for his last breath; the forms have their own
     champWindup: 1.25, // his champions' wind-ups, on top of the Bone King's (bal.kingWindupMul): over 1 is slower
+    // the steed's charge, gentler than the King's own: a longer wind-up whose aim stops following you halfway
+    // through (lock: its fraction), so there's time to step out of the line; a slower dash (strike: s for its
+    // 760 px); and at least `gap` patterns between charges (it used to charge whenever you kept your distance)
+    charge: { windupMul: 1.35, lock: 0.5, strike: 0.7, gap: 3 },
     speed: 80, keep: 260, // on foot he keeps this far from you (real time)
     pal: {
       cx: 640, cy: 420, rx: 300, ry: 140, // the loop round the hall the procession walks (world time)
@@ -192,7 +196,7 @@
     } else {
       if (K.n % 3 === 0) { BS.kingBegin(s, h, 'storm'); return; }
       if (d < 100) { BS.kingBegin(s, h, 'maul'); return; }
-      if (K.n % 3 === 2 || d >= 360) { BS.kingBegin(s, h, 'charge'); return; }
+      if ((K.n % 3 === 2 || d >= 360) && K.n - (h.chargeN === undefined ? -99 : h.chargeN) >= NECRO.charge.gap) { h.chargeN = K.n; BS.kingBegin(s, h, 'charge'); return; }
       h.pounces = s.bal.bossExtraPattern ? 4 : 3;
       BS.kingBegin(s, h, 'pounce');
     }

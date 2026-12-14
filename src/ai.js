@@ -115,7 +115,7 @@
     // ---- attack in progress
     if (e.state !== 'move') {
       if (e.state === 'windup' && !e.locked && t) {
-        const lockAt = (LOCK[e.atk.kind] || 0) * e.atk.windup * (e.wmul || 1);
+        const lockAt = (e.atk.lock !== undefined ? e.atk.lock : LOCK[e.atk.kind] || 0) * e.atk.windup * (e.wmul || 1); // (atk.lock: its own fraction)
         if (e.st >= lockAt) {
           e.locked = true;
         } else {

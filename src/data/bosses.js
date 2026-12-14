@@ -287,7 +287,11 @@
       case 'pounce': return { kind: 'dash', dist: 300, width: 24, windup: 0.55 * wm, strike: 0.2, recover: 0.15, cd: 0.9, dmg: 2, knock: 300, lead: 0.2, turn: 5 };
       case 'pounce2': return { kind: 'dash', dist: 300, width: 24, windup: 0.4 * wm, strike: 0.2, recover: 0.15, cd: 0.9, dmg: 2, knock: 300, lead: 0.2, turn: 5 };
       case 'maul': return { kind: 'arc', R: 120, half: 65 * D, windup: 0.55 * wm, strike: 0.1, recover: 0.55, cd: 1.2, dmg: 1, knock: 320, lunge: 50 };
-      case 'charge': return { kind: 'dash', dist: 760, width: 30, windup: 0.9 * wm, strike: 0.5, recover: 0.6, cd: 1.0, dmg: 2, knock: 420, pierce: true, lead: 0.15, turn: 3 };
+      case 'charge': {
+        const a = { kind: 'dash', dist: 760, width: 30, windup: 0.9 * wm, strike: 0.5, recover: 0.6, cd: 1.0, dmg: 2, knock: 420, pierce: true, lead: 0.15, turn: 3 };
+        if (s.necro) { const C = PZ.Necro.NECRO.charge; a.windup *= C.windupMul; a.strike = C.strike; a.lock = C.lock; } // (his steed's: see NECRO.charge)
+        return a;
+      }
       case 'storm': return { kind: 'cast', windup: 0.7 * wm, strike: 0.1, recover: 0.5, cd: 1.0, ring: 16 };
     }
   }
