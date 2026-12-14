@@ -11,22 +11,19 @@
   const XF = 4; // loop crossfade, seconds
 
   // gain: level trim per track (1 = as delivered). bed: one of these plays at a time.
-  // start: a boss bed begins every fight at this second of its track (not where it left off), placed so its
-  // swells meet the fight's turns (sim, BOSSTIME=1, 300 runs: real seconds from the floor's start, median)
-  //  boss1: she screams at 34, falls at 65  -> 60: the scream lands on the rise, her death in the climax (105-155)
-  //  boss2: hungers 31, stirs 61, one falls 75, both 86 -> 30: the breakdown (80-88) meets the Widow stirring,
-  //         the rebuild the twin's death, the climax (120-150) the end
-  //  boss3: procession falls 17, the King rises 43, last breath 58, falls 72 -> 5: the hush (45) and the
-  //         entrance (50) meet the King rising; the rest rides the long peak
+  // start: a boss bed begins every fight at this second of its track (not where it left off), struck in by a
+  // bell. Chosen by ear; for reference, the fights' turns (sim, BOSSTIME=1, 300 runs, real s, median):
+  //  boss1: she screams at 34, falls at 65 · boss2: hungers 31, stirs 61, one falls ~75, both 86 ·
+  //  boss3: the procession falls 17, the King rises 43, his last breath 58, he falls 72
   const TRACKS = {
     title: { bed: true, gain: 1 },
     rest: { bed: true, gain: 1 },
     act1: { bed: true, gain: 1 },
     act2: { bed: true, gain: 1 },
     act3: { bed: true, gain: 1 },
-    boss1: { bed: true, gain: 1, start: 60 },
-    boss2: { bed: true, gain: 1, start: 30 },
-    boss3: { bed: true, gain: 1, start: 5 },
+    boss1: { bed: true, gain: 1, start: 47 },
+    boss2: { bed: true, gain: 1, start: 55 },
+    boss3: { bed: true, gain: 1, start: 0 },
     spirit: { gain: 1 },
     tension: { gain: 1 },
     dread: { gain: 1 },
@@ -124,6 +121,7 @@
         this.tone = this.ctx.createBiquadFilter(); this.tone.type = 'lowpass'; this.tone.frequency.value = 18000; this.tone.Q.value = 0.5;
         this.tone.connect(a.comp);
         this.bus = this.ctx.createGain(); this.bus.connect(this.tone);
+        this.bellBus = this.ctx.createGain(); this.bellBus.gain.value = 0; this.bellBus.connect(this.bus); // the boss bell, at the music's volume
       }
       for (const n in TRACKS) this.tracks[n] = new Track(this, n, TRACKS[n]);
       this.tracks.title.make(); this.tracks.rest.make();
@@ -135,6 +133,17 @@
     },
 
     setVolume(v) { this.vol = PZ.Audio.taper(v); },
+
+    // a boss fight begins: a great bell strikes the track in (on the music's bus: the music volume, muffled by frozen time)
+    bossBell() {
+      const A = PZ.Audio;
+      if (!A || !A.ok || !A.bell) return;
+      let bus = A.master;
+      if (this.bellBus) { this.bellBus.gain.setValueAtTime(this.vol * 0.45, this.ctx.currentTime); bus = this.bellBus; }
+      A.bell(82.4, 0.34, 6, bus); A.bell(87.0, 0.16, 5, bus, 0.015); // two bronzes a little apart: it beats as it rings
+      A.tone(41.2, 30, 2.2, 'sine', 0.45, bus);
+      A.noise(0.06, 'bandpass', 1500, 1500, 2, 0.18, bus);
+    },
 
     // a sting plays once, over everything
     sting(t) {
@@ -174,7 +183,7 @@
       if (this.bed !== bed) {
         if (this.bed) T[this.bed].target = 0;
         this.bed = bed;
-        if (T[bed].def.start !== undefined && !T[bed].playing) T[bed].pos = T[bed].def.start; // a boss fight: from its cue, every time
+        if (T[bed].def.start !== undefined && !T[bed].playing) { T[bed].pos = T[bed].def.start; this.bossBell(); } // a boss fight: a bell, then its track from its cue
       }
       T[bed].target = bedLevel;
       for (const n in want) T[n].target = live ? want[n] : 0;
