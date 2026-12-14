@@ -21,6 +21,7 @@
     { id: 'freshblood', name: 'Fresh Blood', tag: 'hopper', rarity: 'rare', desc: 'For 4 s after possessing, your host deals +1 damage.', apply: (m) => { m.freshBlood = true; } },
     { id: 'restless', name: 'Restless', tag: 'hopper', rarity: 'common', desc: 'Swap cooldown is halved.', apply: (m) => { m.swapCdMul *= 0.5; } },
     { id: 'leap', name: 'Soul Leap', tag: 'hopper', rarity: 'rare', desc: 'Your host can swap into a husk from far away: the one nearest your aim.', apply: (m) => { m.soulLeap = true; } },
+    { id: 'carrion', name: 'Carrion', tag: 'hopper', rarity: 'common', desc: 'While your swap recharges, E on a husk eats it: your host heals 1, and the recharge is 3 s shorter.', apply: (m) => { m.carrion = true; } },
     { id: 'masque', name: 'Masquerade', tag: 'hopper', rarity: 'common', desc: 'For 2 s after you possess a husk, enemies of its kind take you for one of their own and fight at your side.', apply: (m) => { m.masque = true; } },
     // ---- Anchor: keep one body ----
     { id: 'embalm', name: 'Embalm', tag: 'anchor', rarity: 'common', desc: 'Rot works half as fast.', apply: (m) => { m.rotMul *= 0.5; } },
@@ -29,7 +30,6 @@
     { id: 'secondskin', name: 'Second Skin', tag: 'anchor', rarity: 'rare', desc: 'Once per floor, a lethal hit leaves your host at 1 HP.', apply: (m) => { m.secondSkin = true; } },
     { id: 'ossify', name: 'Ossify', tag: 'anchor', rarity: 'common', desc: 'While at full HP, your host deals +1 damage.', apply: (m) => { m.ossify = true; } },
     { id: 'retaliate', name: 'Retaliate', tag: 'anchor', rarity: 'rare', desc: 'When your host is hurt, its next attack deals +2 damage.', apply: (m) => { m.retaliate = true; } },
-    { id: 'carrion', name: 'Carrion', tag: 'anchor', rarity: 'common', desc: "When your host can't swap, E on a husk eats it: your host heals 1, and its rot starts over.", apply: (m) => { m.carrion = true; } },
     { id: 'standfast', name: 'Stand Fast', tag: 'anchor', parry: true, rarity: 'common', desc: 'When your host parries, its rot starts over.', apply: (m) => { m.standFast = true; } },
     // ---- Puppeteer: enemies kill each other ----
     { id: 'discord', name: 'Discord', tag: 'puppeteer', rarity: 'common', desc: 'Enemies deal double damage to each other.', apply: (m) => { m.discord = true; } },

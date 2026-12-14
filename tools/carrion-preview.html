@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · Carrion's prompt</title>
+<style>
+  body { background: #111; color: #e8e0cc; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 24px; }
+  h1 { letter-spacing: .3em; font-size: 15px; margin: 0 0 4px; }
+  h2 { letter-spacing: .15em; font-size: 13px; margin: 24px 0 4px; }
+  .note { opacity: .7; font-size: 12px; margin: 0 0 10px; max-width: 1000px; }
+  .cell { border: 1px solid #333; display: inline-block; margin-bottom: 6px; }
+  canvas { display: block; background: #1a1a1a; }
+  .hud { font-size: 12px; opacity: .75; padding: 3px 8px; border-top: 1px solid #333; }
+</style>
+</head>
+<body>
+<h1>CARRION · THE PROMPT</h1>
+<p class="note">The reworked Carrion: <b>while your swap recharges, E on a husk eats it: your host heals 1, and the recharge is 3 s shorter.</b> Its window is the recharge, so the prompt has to say that E eats. Today it shows only the countdown in a dark box. Three ways to show it below. In each: the static states (the first two are unchanged), then a loop where your brute eats two husks, each bite taking 3 s off the recharge with a "−3 s", and the third husk is then ready to swap into. The HUD line under the loop is the same for all three: <i>swap in 5 s · E eats</i>. Drawn with the game's rigs, at game size and at 2×; the post pass's ink &amp; bone tint is applied.</p>
+<div id="designs"></div>
+
+<script src="../src/vec.js"></script>
+<script src="../src/data/bodies.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script>
+(function () {
+  const TAU = Math.PI * 2, B = PZ.BODIES, G = PZ.Rigs.G;
+  const FONT = '"Cascadia Mono", "JetBrains Mono", Consolas, monospace';
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, k) => a + (b - a) * k;
+  const BG = [0x1a, 0x1a, 0x1a], FG = [0xe8, 0xe0, 0xcc];
+  function tint(ctx, w, h) {
+    const img = ctx.getImageData(0, 0, w, h), d = img.data;
+    for (let i = 0; i < d.length; i += 4) { const v = d[i] / 255; d[i] = BG[0] + (FG[0] - BG[0]) * v; d[i + 1] = BG[1] + (FG[1] - BG[1]) * v; d[i + 2] = BG[2] + (FG[2] - BG[2]) * v; }
+    ctx.putImageData(img, 0, 0);
+  }
+  const PLAYER = { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 };
+  const U = 1;
+
+  // ---- a husk, as scene.js drawHusks draws it (rig, vitality ring, HP pips)
+  function drawHusk(ctx, h, t) {
+    const a = h.a || (h.a = { x: 0, y: 0, r: 10, axis: 0, stretch: { y: 0.92 }, off: { y: 0 }, facing: { y: 0 }, lean: { y: 0 }, pop: { y: 1 }, bob: 0, t: 0, chain: null, spin: 0, swell: 0 });
+    const he = { body: h.body, def: B[h.body], state: 'move', atk: null, vx: 0, vy: 0, dist: 0 };
+    const r = B[h.body].r;
+    a.x = h.x; a.y = h.y; a.r = r; a.axis = h.facing; a.facing.y = h.facing; a.pop.y = (1 + 0.035 * Math.sin(t * 3 + h.id)) * (h.scale === undefined ? 1 : h.scale); a.t = t;
+    const lum = 0.25 + 0.42 * h.vit;
+    PZ.Rigs.draw(ctx, a, he, { fill: G(lum), detail: G(0), outline: null, lw: 1.5 * U }, U);
+    if (h.scale !== undefined && h.scale < 0.95) return;
+    ctx.lineWidth = 2 * U; ctx.strokeStyle = G(0.95);
+    ctx.beginPath(); ctx.arc(h.x, h.y, r + 12, -Math.PI / 2, -Math.PI / 2 + TAU * h.vit); ctx.stroke();
+    const mx = B[h.body].hp, hp = Math.max(1, Math.ceil(mx * h.vit));
+    const n = Math.min(mx, 12), sz = 5 * U, gap = 2.5 * U, w = n * sz + (n - 1) * gap, y = h.y + r + 22;
+    ctx.lineWidth = 1 * U;
+    for (let i = 0; i < n; i++) { const px = h.x - w / 2 + i * (sz + gap); if (i < hp) { ctx.fillStyle = G(0.95); ctx.fillRect(px, y - sz / 2, sz, sz); } else { ctx.strokeStyle = G(0.66); ctx.strokeRect(px + 0.5, y - sz / 2 + 0.5, sz - 1, sz - 1); } }
+  }
+  // the box over the husk you touch, as today: ready (white, E) or recharging (dark, the countdown)
+  function box(ctx, bx, by, light, text, pop) {
+    const s = pop || 1;
+    ctx.save(); ctx.translate(bx, by); ctx.scale(s, s);
+    ctx.strokeStyle = G(1); ctx.lineWidth = 1.5 * U; ctx.fillStyle = light ? G(1) : G(0);
+    ctx.beginPath(); ctx.roundRect(-9, -9, 18, 18, 3); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = light ? G(0) : G(1); ctx.font = `bold ${11 * U}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, 0, 0.5); ctx.textBaseline = 'alphabetic';
+    ctx.restore();
+  }
+  const promptAt = (h) => [h.x, h.y - B[h.body].r - 26];
+  function oldPrompt(ctx, h, st) { const [bx, by] = promptAt(h); if (st.ready) box(ctx, bx, by, true, 'E'); else box(ctx, bx, by, false, String(Math.ceil(st.cd))); }
+  // the small countdown beside the box, while E eats (the swap's time still shows)
+  function sideCount(ctx, bx, by, st, dx) {
+    if (st.tether) return;
+    ctx.fillStyle = G(0.75); ctx.font = `${10 * U}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(Math.ceil(st.cd)), bx + (dx || 14), by + 0.5); ctx.textBaseline = 'alphabetic';
+  }
+
+  // ---- the three designs (each draws the prompt for the husk you touch; C also marks every husk)
+  const DESIGNS = [
+    {
+      name: '(a) the bitten box',
+      desc: 'While E eats, the box turns white with an E, as when a swap is ready (E does something now), with a bite taken out of its corner. The countdown sits small beside it.',
+      prompt(ctx, h, st) {
+        const [bx, by] = promptAt(h);
+        if (!st.eat) return oldPrompt(ctx, h, st);
+        box(ctx, bx, by, true, 'E', st.pop);
+        ctx.fillStyle = G(0); ctx.beginPath(); // the bite: three scallops out of the top-right corner
+        for (const [x, y, r] of [[8.5, -4.5, 3], [5, -8.5, 3], [9.5, -9.5, 3.2]]) { ctx.moveTo(bx + x + r, by + y); ctx.arc(bx + x, by + y, r, 0, TAU); }
+        ctx.fill();
+        sideCount(ctx, bx, by, st);
+      },
+    },
+    {
+      name: '(b) the word',
+      desc: 'While E eats, the box turns white with an E, and the word EAT sits beside it, with the countdown after it, small.',
+      prompt(ctx, h, st) {
+        const [bx, by] = promptAt(h);
+        if (!st.eat) return oldPrompt(ctx, h, st);
+        box(ctx, bx, by, true, 'E', st.pop);
+        ctx.fillStyle = G(1); ctx.font = `bold ${10 * U}px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText('EAT', bx + 14, by + 0.5);
+        ctx.textBaseline = 'alphabetic';
+        sideCount(ctx, bx, by, st, 38);
+      },
+    },
+    {
+      name: '(c) teeth on every husk',
+      desc: 'While the window is open, every husk in the hall wears a ring of small teeth outside its vitality ring, so you can see from anywhere that they are food right now; they go when the swap is ready. Touching one gives the white E box, the countdown beside it.',
+      marks: true,
+      prompt(ctx, h, st) {
+        const [bx, by] = promptAt(h);
+        if (!st.eat) return oldPrompt(ctx, h, st);
+        box(ctx, bx, by, true, 'E', st.pop);
+        sideCount(ctx, bx, by, st);
+      },
+    },
+  ];
+  // (c)'s teeth: small triangles pointing in, round the husk outside its ring (one path, filled once)
+  function teeth(ctx, h, t, k) {
+    const r = B[h.body].r + 18, n = 12, sp = t * 0.4;
+    ctx.fillStyle = G(0.85 * k); ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const a = sp + (i / n) * TAU, w = 0.11, o = r + 3.5 * k;
+      ctx.moveTo(h.x + Math.cos(a - w) * o, h.y + Math.sin(a - w) * o);
+      ctx.lineTo(h.x + Math.cos(a) * (o - 5 * k), h.y + Math.sin(a) * (o - 5 * k));
+      ctx.lineTo(h.x + Math.cos(a + w) * o, h.y + Math.sin(a + w) * o);
+      ctx.closePath();
+    }
+    ctx.fill();
+  }
+
+  // ---- static states
+  const STATES = [
+    ['touching · swap ready', { ready: true, cd: 0 }, false],
+    ['recharging · no Carrion', { ready: false, cd: 5 }, false],
+    ['recharging · Carrion: E eats', { ready: false, cd: 5, eat: true }, true],
+    ['Tether + Carrion: E always eats', { ready: false, cd: 0, eat: true, tether: true }, true],
+    ['a husk across the room · window open', { ready: false, cd: 5, eat: true, far: true }, true],
+  ];
+  const CW = 200, CH = 190, Z2 = 1.6;
+
+  // ---- the loop: your brute eats a rat, then a hound, and the archer's husk is ready to swap into
+  const LOOP = 7.5;
+  function loopState(T) {
+    // the recharge counts down (world time: you're moving); each bite takes 3 s off
+    let cd = 8 - T;
+    if (T >= 1.6) cd -= 3;
+    if (T >= 3.7) cd -= 3;
+    cd = Math.max(0, cd);
+    const path = [[60, 120], [175, 120], [175, 120], [300, 95], [300, 95], [420, 120], [420, 120]], times = [0, 1.4, 1.75, 3.5, 3.85, 5.4, LOOP];
+    let i = 0; while (i < times.length - 2 && times[i + 1] <= T) i++;
+    const u = clamp((T - times[i]) / (times[i + 1] - times[i]), 0, 1), e = u * u * (3 - 2 * u);
+    const x = lerp(path[i][0], path[i + 1][0], e), y = lerp(path[i][1], path[i + 1][1], e);
+    return { cd, x, y, moving: path[i][0] !== path[i + 1][0] || path[i][1] !== path[i + 1][1] };
+  }
+
+  const host = document.getElementById('designs');
+  const live = [];
+  for (const D of DESIGNS) {
+    const h2 = document.createElement('h2'); h2.textContent = D.name; host.appendChild(h2);
+    const p = document.createElement('p'); p.className = 'note'; p.textContent = D.desc; host.appendChild(p);
+    // static row
+    const d1 = document.createElement('div'); d1.className = 'cell'; host.appendChild(d1);
+    const sc = document.createElement('canvas'); sc.width = CW * STATES.length; sc.height = CH; d1.appendChild(sc);
+    const sctx = sc.getContext('2d');
+    host.appendChild(document.createElement('br'));
+    // loop
+    const d2 = document.createElement('div'); d2.className = 'cell'; host.appendChild(d2);
+    const lc = document.createElement('canvas'); lc.width = 1000; lc.height = 270; d2.appendChild(lc);
+    const hud = document.createElement('div'); hud.className = 'hud'; d2.appendChild(hud);
+    const brute = { id: 1, body: 'brute', r: B.brute.r, speed: B.brute.speed, def: B.brute, x: 0, y: 0, vx: 0, vy: 0, facing: 0, adir: 0, state: 'move', st: 0, atk: null, dist: 0 };
+    const bruteS = Object.assign({}, brute, { id: 2 });
+    live.push({ D, sctx, lctx: lc.getContext('2d'), hud, brute, ba: PZ.Rigs.createAnim(brute), bs: bruteS, bsa: PZ.Rigs.createAnim(bruteS), fx: [], T: 0, fired: {} });
+  }
+
+  function drawStatic(L, t) {
+    const ctx = L.sctx, D = L.D;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, ctx.canvas.width, CH);
+    STATES.forEach(([label, st], i) => {
+      const x0 = i * CW;
+      ctx.setTransform(Z2, 0, 0, Z2, x0 + CW / 2, 102);
+      const h = { id: 3, body: 'hound', x: 0, y: 0, facing: 2.4, vit: 0.7 };
+      if (D.marks && st.eat && !st.tether) teeth(ctx, h, t, 1);
+      if (D.marks && st.eat && st.tether) teeth(ctx, h, t, 1);
+      drawHusk(ctx, h, t);
+      if (!st.far) {
+        L.bs.facing = -0.6; PZ.Rigs.updateAnim(L.bsa, L.bs, -44, 22, 0);
+        PZ.Rigs.draw(ctx, L.bsa, L.bs, PLAYER, 1);
+        D.prompt(ctx, h, st);
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      if (i) { ctx.fillStyle = G(0.25); ctx.fillRect(x0, 0, 1, CH); }
+    });
+    tint(ctx, ctx.canvas.width, CH);
+    ctx.fillStyle = 'rgba(232,224,204,0.6)'; ctx.font = `11px ${FONT}`; ctx.textAlign = 'left';
+    STATES.forEach(([label], i) => ctx.fillText(label, i * CW + 8, CH - 8));
+  }
+
+  function drawLoop(L, dt, t) {
+    L.T += dt; if (L.T > LOOP) { L.T = 0; L.fired = {}; L.fx = []; }
+    const T = L.T, ctx = L.lctx, D = L.D, S = loopState(T);
+    const huskA = { id: 4, body: 'rat', x: 196, y: 128, facing: 3.0, vit: 0.6 }, huskB = { id: 5, body: 'hound', x: 324, y: 92, facing: 2.2, vit: 0.75 }, huskC = { id: 6, body: 'archer', x: 450, y: 124, facing: 2.8, vit: 0.9 };
+    // bites: the husk shrinks away, a heal rises from you, and "−3 s" floats up from the countdown
+    const bite = (key, at, hk) => { if (T >= at && !L.fired[key]) { L.fired[key] = true; L.fx.push({ kind: 'cut', x: hk.x, y: hk.y - 40, t: 0 }); for (let i = 0; i < 8; i++) L.fx.push({ kind: 'mote', x: S.x + (Math.random() - 0.5) * 20, y: S.y - 10, vy: -40 - Math.random() * 40, t: Math.random() * 0.2 }); } };
+    bite('a', 1.6, huskA); bite('b', 3.7, huskB);
+    const huskScale = (at) => (T < at ? 1 : clamp(1 - (T - at) / 0.25, 0, 1));
+    huskA.scale = huskScale(1.6); huskB.scale = huskScale(3.7);
+    // you
+    const b = L.brute, dx = S.x - (L.lx === undefined ? S.x : L.lx), dy = S.y - (L.ly === undefined ? S.y : L.ly);
+    b.vx = dt > 0 ? dx / dt : 0; b.vy = dt > 0 ? dy / dt : 0; b.x = S.x; b.y = S.y; b.dist += Math.hypot(dx, dy);
+    if (S.moving && Math.hypot(dx, dy) > 0.01) b.facing = Math.atan2(dy, dx);
+    L.lx = S.x; L.ly = S.y;
+    PZ.Rigs.updateAnim(L.ba, b, S.x, S.y, dt);
+    const ready = S.cd <= 0, eat = !ready;
+    const touching = [huskA, huskB, huskC].find((h) => (h.scale === undefined || h.scale > 0.95) && Math.hypot(h.x - S.x, h.y - S.y) < B[h.body].r + b.r + 8);
+    const pop = (at) => 1 + 0.35 * Math.max(0, 1 - Math.abs(T - at - 0.08) / 0.12);
+    const st = { ready, cd: S.cd, eat, pop: Math.max(pop(1.6), pop(3.7)) };
+    const draw = (Z, ox, oy) => {
+      ctx.setTransform(Z, 0, 0, Z, ox, oy);
+      ctx.strokeStyle = G(0.07); ctx.lineWidth = 1; ctx.beginPath(); for (let x = 0; x <= 520; x += 40) { ctx.moveTo(x, 0); ctx.lineTo(x, 230); } for (let y = 0; y <= 230; y += 40) { ctx.moveTo(0, y); ctx.lineTo(520, y); } ctx.stroke();
+      for (const h of [huskA, huskB, huskC]) {
+        if (h.scale !== undefined && h.scale <= 0) continue;
+        const k = eat ? 1 : clamp(1 - (T - 3.7) / 0.25, 0, 1); // (c)'s teeth go as the swap comes ready
+        if (D.marks && k > 0 && (h.scale === undefined || h.scale > 0.95)) teeth(ctx, h, t, k);
+        drawHusk(ctx, h, t);
+      }
+      PZ.Rigs.draw(ctx, L.ba, b, PLAYER, 1);
+      if (touching) D.prompt(ctx, touching, st);
+      for (const f of L.fx) {
+        if (f.kind === 'mote') { const k = 1 - f.t / 0.7; if (k > 0) { ctx.fillStyle = G(k); ctx.beginPath(); ctx.arc(f.x, f.y + f.vy * f.t, 2.5, 0, TAU); ctx.fill(); } }
+        else { const k = 1 - f.t / 0.9; if (k > 0) { ctx.fillStyle = G(k); ctx.font = `bold ${11}px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText('−3 s', f.x + 18, f.y - f.t * 24); } }
+      }
+    };
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, 1000, 270);
+    draw(1, 0, 20);
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = G(0.25); ctx.fillRect(520, 0, 1, 270);
+    // 2× on the part that matters: the prompt over the husk you touch
+    const fxX = touching ? touching.x : S.x, fyY = touching ? touching.y - 20 : S.y - 20;
+    draw(2, 760 - fxX * 2, 140 - fyY * 2);
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(518, 0, 4, 270);
+    for (const f of L.fx) f.t += dt;
+    tint(ctx, 1000, 270);
+    ctx.fillStyle = 'rgba(232,224,204,0.55)'; ctx.font = `11px ${FONT}`; ctx.textAlign = 'left';
+    ctx.fillText('game size', 8, 262); ctx.fillText('2×', 530, 262);
+    ctx.textAlign = 'right'; ctx.fillText(T.toFixed(1) + ' s', 992, 262);
+    const hs = ready ? 'swap ready' : `swap in ${Math.ceil(S.cd)} s · E eats`;
+    if (L.hud.textContent !== 'HUD · ' + hs) L.hud.textContent = 'HUD · ' + hs;
+  }
+
+  let last = 0, t = 0;
+  function frame(now) {
+    const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60; last = now; t += dt;
+    for (const L of live) { drawStatic(L, t); drawLoop(L, dt, t); }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

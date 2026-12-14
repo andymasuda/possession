@@ -1209,6 +1209,10 @@
           case 'huskfade':
             fx.burst(ev.x, ev.y, 6, 40, 0.6, 2, 0.4, { grav: -40 });
             break;
+          case 'devour': // Carrion: a bite takes time off the swap's recharge ("−3 s" rises over the husk it ate)
+            fx.num(ev.x + 18, ev.y - 50, '\u2212' + s.bal.carrionCut + ' s', 11, 1, false, 0.9, 24);
+            fx.burst(ev.x, ev.y, 10, 120, 0.4, 2.5, 0.8, { drag: 4 });
+            break;
         }
       }
       s.events.length = 0;
@@ -1660,16 +1664,27 @@
           ctx.fillText(PZ.BODIES[h.body].name.toUpperCase(), h.x, h.y + h.r + 36);
         }
         // swap prompt: over the husk you touch, or with Soul Leap over the one a leap would take
-        if (leap ? h === leap : p.alive && p.body !== 'spirit' && V.dist(p.x, p.y, h.x, h.y) < h.r + p.r + 6) {
-          const ready = s.swapCd <= 0;
+        // (Carrion: while the swap recharges, or always under Tether, E on the husk you touch eats it: a white
+        // E box with a bite out of its corner, the countdown small beside it)
+        const touch = p.alive && p.body !== 'spirit' && V.dist(p.x, p.y, h.x, h.y) < h.r + p.r + 6;
+        const ready = s.swapCd <= 0 && !s.mods.noSwap, eat = touch && !ready && s.mods.carrion && !h.start;
+        if ((leap ? h === leap : touch) && (eat || !s.mods.noSwap)) {
+          const bx = h.x, by = h.y - h.r - 26, light = ready || eat;
+          ctx.save(); ctx.translate(bx, by);
           ctx.strokeStyle = G(1); ctx.lineWidth = 1.5 * U;
-          const bx = h.x, by = h.y - h.r - 26;
-          ctx.fillStyle = ready ? G(1) : '#000';
-          ctx.beginPath(); ctx.roundRect(bx - 9, by - 9, 18, 18, 3); ctx.fill(); ctx.stroke();
-          ctx.fillStyle = ready ? '#000' : G(1);
+          ctx.fillStyle = light ? G(1) : '#000';
+          ctx.beginPath(); ctx.roundRect(-9, -9, 18, 18, 3); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = light ? '#000' : G(1);
           ctx.font = `bold ${11 * U}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.fillText(ready ? 'E' : Math.ceil(s.swapCd), bx, by + 0.5);
+          ctx.fillText(light ? 'E' : Math.ceil(s.swapCd), 0, 0.5);
+          if (eat) {
+            ctx.fillStyle = '#000'; ctx.beginPath(); // the bite: three scallops out of the top-right corner
+            ctx.moveTo(11.5, -4.5); ctx.arc(8.5, -4.5, 3, 0, TAU); ctx.moveTo(8, -8.5); ctx.arc(5, -8.5, 3, 0, TAU); ctx.moveTo(12.7, -9.5); ctx.arc(9.5, -9.5, 3.2, 0, TAU);
+            ctx.fill();
+            if (!s.mods.noSwap) { ctx.fillStyle = G(0.75); ctx.font = `${10 * U}px ${FONT}`; ctx.textAlign = 'left'; ctx.fillText(Math.ceil(s.swapCd), 14, 0.5); }
+          }
           ctx.textBaseline = 'alphabetic';
+          ctx.restore();
         }
       }
     }

@@ -552,11 +552,11 @@
     ev(s, 'crumble', { x: a.x, y: a.y, id: a.id, body: a.body, facing: a.facing, r: a.r });
     if (s.mods.haunt) blast(s, a.x, a.y, 110, 2, 260, a, 'player', a.id);
   }
-  // Carrion: a host that can't swap eats the husk instead: +1 HP, and its rot starts over
+  // Carrion: while the swap recharges, a host eats the husk instead: +1 HP, and the recharge is shorter
   function devour(s, p, h) {
     s.husks.splice(s.husks.indexOf(h), 1);
     ev(s, 'huskfade', { x: h.x, y: h.y, body: h.body, facing: h.facing, r: h.r });
-    p.rot = 0;
+    s.swapCd = Math.max(0, s.swapCd - s.bal.carrionCut);
     if (p.hp < p.maxHp) p.hp++;
     ev(s, 'heal', { id: p.id, x: p.x, y: p.y });
     ev(s, 'devour', { x: h.x, y: h.y, id: p.id, body: h.body });

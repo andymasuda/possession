@@ -13,7 +13,8 @@ const PRIOR = {
   cleave: 0.8, quick: 0.8, lightstep: 0.5, entrance: 0.7, overkill: 0.7, tithe: 0.6, concussion: 0.5, carto: 0.45,
   vamp: 0.4, executioner: 0.4, retaliate: 0.35, robber: 0.35, legion: 0, skewer: 0.2, ricochet: 0.3,
   volley: 0.4, knell: 0.5, standfast: 1.0, masque: 0.5, misdirect: 0.75, spite: 0.8, payload: 0.1,
-  // the bot never eats a husk, leaps to one or sells a perk: these are worth little to it
+  // the bot never leaps to a husk or sells a perk: worth little to it. Carrion (reworked 2026-12-14, the bot eats
+  // now): PERKTEST=300 put it at -0.49 floors beside Hunger -0.28 and Restless +0.04, so it stays near Hunger
   carrion: 0.3, leap: 0.3,
   // curses, softened (2026-12): all mild for the bot now; kept negative, so a bargain is still weighed as a cost
   baresoul: -0.2, leaden: -0.1, heavy: -0.4, marked: -0.3, thinveil: -0.5, hollowbones: -0.3, hungryrot: -0.3, brittle: -0.7,

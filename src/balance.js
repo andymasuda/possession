@@ -33,6 +33,7 @@
     possessInvuln: 0.35,
     frenzyMul: 0.45, // enemy wind-ups vs. your exposed spirit
     swapCooldown: 8, // world seconds between host-to-host swaps (spirit possession is always free)
+    carrionCut: 3, // Carrion: world seconds a husk eaten takes off the swap's recharge
 
     // spirit parry (prototype): click as a bare spirit. Time flows while you parry, so you commit to it.
     // Tuned by hand in playtests: one window, caught or not.

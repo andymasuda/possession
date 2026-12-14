@@ -178,8 +178,8 @@
     // status
     let st;
     if (p.body === 'spirit') st = s.startPhase ? 'choose a body' : s.parryCd > 0 ? 'exposed — parry recovering' : 'exposed — right-click to parry';
-    else if (s.mods.noSwap) st = 'tethered — no swapping';
-    else st = s.swapCd > 0 ? `swap in ${Math.ceil(s.swapCd)} s` : 'swap ready';
+    else if (s.mods.noSwap) st = 'tethered — no swapping' + (s.mods.carrion ? ' · E eats' : '');
+    else st = s.swapCd > 0 ? `swap in ${Math.ceil(s.swapCd)} s` + (s.mods.carrion ? ' · E eats' : '') : 'swap ready'; // (Carrion: while it recharges, E on a husk eats it)
     if (hud.status !== st) { hud.status = st; $('hud-status').textContent = st; }
     // floor
     const fl = `FLOOR ${run.floor} / ${run.bal.floors} · ACT ${ROMAN[s.act]}`;

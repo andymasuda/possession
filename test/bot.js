@@ -143,6 +143,12 @@ function makeBot(s) {
       }
       // swap to a fresh husk if hurt
       if (p.hp <= KN.swapAt && s.swapCd <= 0 && !s.mods.noSwap) for (const h of s.husks) if (V.dist(h.x, h.y, p.x, p.y) < 160) { gx = h.x; gy = h.y; inp.possess = true; }
+      // Carrion: while the swap recharges, eat a husk close by (it heals, and brings the next swap sooner)
+      if (s.mods.carrion && (s.swapCd > 0 || s.mods.noSwap) && !inp.possess) {
+        let eat = null, ed = 120;
+        for (const h of s.husks) { const d = V.dist(h.x, h.y, p.x, p.y); if (!h.start && d < ed) { ed = d; eat = h; } }
+        if (eat) { gx = eat.x; gy = eat.y; if (ed < eat.r + p.r + 6) inp.possess = true; }
+      }
       // trade up: a much sturdier body within reach
       if (KN.swapUp && s.swapCd <= 0 && !s.mods.noSwap && !inp.possess && !s.boss) {
         let up = null, ud = 160;

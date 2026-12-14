@@ -601,18 +601,24 @@ function masqueScene(perk, opts) {
 // a husk to hand: kill an enemy `dx` from you (as you, so it is yours)
 const huskAt = (s, body, dx, dy) => { const e = enemy(s, body, dx, dy || 0); G.kill(s, e, s.player); return s.husks[s.husks.length - 1]; };
 {
-  // Carrion: a host that can't swap eats the husk: +1 HP, rot starts over
+  // Carrion: while the swap recharges, a host eats the husk: +1 HP, and the recharge is 3 s shorter
   const eat = (perks, opts) => {
     const s = setup('brute'); grant(s, ...perks);
     if (opts.tether) s.mods.noSwap = true;
-    const p = s.player; p.hp = 3; p.rot = 4; s.swapCd = opts.cd;
+    const p = s.player; p.hp = opts.hp || 3; p.rot = 4; s.swapCd = opts.cd;
     const h = huskAt(s, 'rat', 12);
     const evs = run(s, (s, i) => (i === 1 ? { possess: true } : {}), null, 20);
-    return { s, p: s.player, h, evs, gone: s.husks.indexOf(h) < 0 };
+    return { s, p: s.player, h, evs, gone: s.husks.indexOf(h) < 0, cd: s.swapCd };
   };
   const a = eat(['carrion'], { cd: 5 });
   check('Carrion: swap recharging, E on a husk eats it', a.gone && a.p.body === 'brute' && has(a.evs, 'devour'), 'body=' + a.p.body + ' gone=' + a.gone);
-  check('  your host heals 1, and its rot starts over', a.p.hp === 4 && a.p.rot < 0.2, 'hp=' + a.p.hp + ' rot=' + a.p.rot.toFixed(2));
+  check('  your host heals 1, and the recharge is 3 s shorter', a.p.hp === 4 && Math.abs(a.cd - (5 - 3)) < 0.1, 'hp=' + a.p.hp + ' cd=' + a.cd.toFixed(2));
+  check('  (its rot carries on: that was the old Carrion)', a.p.rot > 3.9, 'rot=' + a.p.rot.toFixed(2));
+  const a2 = eat(['carrion'], { cd: 2 });
+  check('  a bite with less than 3 s to go: the swap is ready at once', a2.gone && a2.cd === 0, 'cd=' + a2.cd.toFixed(2));
+  const a3 = eat(['carrion'], { cd: 5, hp: 5 });
+  check('  at full HP it still eats, for the recharge', a3.gone && a3.p.hp === 5 && Math.abs(a3.cd - 2) < 0.1, 'hp=' + a3.p.hp + ' cd=' + a3.cd.toFixed(2));
+  check('  a hopper perk now', PZ.PERK_BY_ID.carrion.tag === 'hopper');
   const b = eat(['carrion'], { cd: 0 });
   check('  swap ready: E swaps as always', b.p.body === 'rat' && !has(b.evs, 'devour'), 'body=' + b.p.body);
   const c = eat([], { cd: 5 });
