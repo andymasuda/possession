@@ -194,7 +194,6 @@
       return true;
     }
 
-    if (t.isPlayer && m.hurtAdd) amount += m.hurtAdd; // Quicksilver: every hit on your host deals more
     // Second skin
     if (t.isPlayer && m.secondSkin && !s.secondSkinUsed && t.hp - amount <= 0) {
       s.secondSkinUsed = true;

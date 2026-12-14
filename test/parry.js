@@ -749,7 +749,7 @@ const huskAt = (s, body, dx, dy) => { const e = enemy(s, body, dx, dy || 0); G.k
   check('Millstone: a rat\'s bite deals 2 instead of 1', plain.dealt === 1 && mill.dealt === 2, plain.dealt + ' -> ' + mill.dealt);
   check('  bonuses are added, then doubled: (1 + Executioner 1) x 2 = 4', both.dealt === 4, 'dealt ' + both.dealt);
   check('  its attacks recover half as fast', Math.abs(mill.cd - plain.cd * 2) < 1e-9, plain.cd + ' -> ' + mill.cd);
-  // Quicksilver: attacks recover twice as fast; every hit on your host deals 1 more damage
+  // Quicksilver: attacks recover twice as fast (no cost)
   const hurt = (perks) => {
     const s = setup('brute'); grant(s, ...perks);
     const rat = enemy(s, 'rat', 40, 0);
@@ -758,11 +758,11 @@ const huskAt = (s, body, dx, dy) => { const e = enemy(s, body, dx, dy || 0); G.k
   };
   const q = hurt(['quicksilver']), q0 = hurt([]);
   check('Quicksilver: attacks recover twice as fast', Math.abs(q.cd - q0.cd / 2) < 1e-9, q0.cd + ' -> ' + q.cd);
-  check('  a rat\'s bite (1) costs your host 2', q.lost === 2 && q0.lost === 1, q.lost + ' vs ' + q0.lost);
-  // both in one run: double damage, the cooldowns cancel out, +1 damage taken
+  check('  and a rat\'s bite still costs your host just 1', q.lost === 1 && q0.lost === 1, q.lost + ' vs ' + q0.lost);
+  // both in one run: double damage, the cooldowns cancel out
   const s2 = setup('rat'); grant(s2, 'millstone', 'quicksilver');
   const base = PZ.BODIES.rat.attack;
-  check('  Millstone and Quicksilver together: double damage at the usual pace', Math.abs(s2.player.atk.cd - base.cd) < 1e-9 && s2.mods.dmgMul === 2 && s2.mods.hurtAdd === 1, 'cd ' + s2.player.atk.cd + ' dmgMul ' + s2.mods.dmgMul);
+  check('  Millstone and Quicksilver together: double damage at the usual pace', Math.abs(s2.player.atk.cd - base.cd) < 1e-9 && s2.mods.dmgMul === 2, 'cd ' + s2.player.atk.cd + ' dmgMul ' + s2.mods.dmgMul);
 }
 
 {

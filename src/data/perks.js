@@ -92,7 +92,7 @@
     { id: 'momentum', name: 'Momentum', tag: 'relic', rarity: 'relic', desc: 'Attacks begun at full speed deal +1 damage.', apply: (m) => { m.momentum = true; } },
     { id: 'pallbearer', name: 'Pallbearer', tag: 'relic', rarity: 'relic', desc: 'The host you swap out of stands up and fights at your side for 5 s, then crumbles.', apply: (m) => { m.pallbearer = true; } },
     { id: 'millstone', name: 'Millstone', tag: 'relic', rarity: 'relic', desc: 'Your host\'s attacks deal double damage, bonuses included, but recover half as fast.', apply: (m) => { m.dmgMul *= 2; m.cdMul *= 2; } },
-    { id: 'quicksilver', name: 'Quicksilver', tag: 'relic', rarity: 'relic', desc: 'Your host\'s attacks recover twice as fast, but every hit on your host deals 1 more damage.', apply: (m) => { m.cdMul *= 0.5; m.hurtAdd += 1; } },
+    { id: 'quicksilver', name: 'Quicksilver', tag: 'relic', rarity: 'relic', desc: 'Your host\'s attacks recover twice as fast.', apply: (m) => { m.cdMul *= 0.5; } },
     { id: 'tongue', name: 'Black Tongue', tag: 'relic', rarity: 'relic', desc: 'Your bolts deal +1 damage, reflected bolts included.', apply: (m) => { m.blackTongue = true; } },
   ];
 
@@ -120,7 +120,7 @@
   function freshMods() {
     return {
       huskTimeAdd: 0, spiritSpeedMul: 1, rotMul: 1, ejectInvuln: 0, dreadDelayAdd: 0,
-      rangeMul: 1, cdMul: 1, dmgMul: 1, hurtAdd: 0, doorsAdd: 0, hostSpeedMul: 1, maxHpAdd: 0, extraElites: 0, hunger: false,
+      rangeMul: 1, cdMul: 1, dmgMul: 1, doorsAdd: 0, hostSpeedMul: 1, maxHpAdd: 0, extraElites: 0, hunger: false,
       swapCdMul: 1, swapCdFlat: 0,
       noSwap: false, ownHuskAdd: 0, foreignHuskSub: 0, // natures
       masque: false, standFast: false, misdirect: false, spite: false, counter: false, payload: false, // Masquerade, parry perks, blast form
