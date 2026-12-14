@@ -15,7 +15,7 @@
       unlocked: 0, records: {}, codex: { bodies: {}, perks: {}, elites: {}, foes: {} }, runs: 0,
       // meta: deeds done/progress, rewards opened, best Grave won per nature, the waiting revenant,
       // your record in each body, bosses met and slain by act
-      meta: { deeds: {}, open: {}, natureWins: {}, revenant: null, laidToRest: 0, lastNature: 'drifter', bodyStats: {}, bosses: {} },
+      meta: { deeds: {}, open: {}, natureWins: {}, revenant: null, laidToRest: 0, lastNature: 'drifter', lastTier: 0, bodyStats: {}, bosses: {} },
     };
   }
   // Every object-valued default is merged one level deep, so keys added later survive old saves.
@@ -306,10 +306,11 @@
     keys((ev) => { if (ev.key === 'Enter' && document.activeElement.tagName !== 'INPUT') { go(null); return true; } });
   }
 
-  // Prepare: choose a nature, then a grave (clicking a grave begins the descent)
+  // Prepare: choose a nature and a grave (both remembered), then Descend
   function prepare(app, onPick) {
     const st = app.store, meta = st.meta;
     let nature = PZ.Meta.metaOpen(meta, meta.lastNature) ? meta.lastNature : 'drifter';
+    let tier = Math.min(meta.lastTier || 0, st.unlocked || 0);
     let nh = '';
     for (const n of PZ.NATURES) {
       const open = PZ.Meta.metaOpen(meta, n.id);
@@ -326,10 +327,11 @@
       const t = PZ.TIERS[i];
       const locked = i > st.unlocked;
       const rec = st.records[i];
-      h += `<button class="tier ${locked ? 'locked' : ''}" data-t="${i}" ${locked ? 'disabled' : ''}><b>${t.name.toUpperCase()}</b><span>${locked ? '— sealed —' : esc(t.desc)}${rec ? `<br>best floor ${rec.best || 0}${rec.score ? ' · ' + rec.score + ' pts' : ''}${rec.wins ? ' · ' + rec.wins + ' wins' : ''}${rec.fastest ? ' · ' + fmtTime(rec.fastest) : ''}` : ''}</span></button>`;
+      h += `<button class="tier ${locked ? 'locked' : i === tier ? 'on' : ''}" data-t="${i}" ${locked ? 'disabled' : ''}><b>${t.name.toUpperCase()}</b><span>${locked ? '— sealed —' : esc(t.desc)}${rec ? `<br>best floor ${rec.best || 0}${rec.score ? ' · ' + rec.score + ' pts' : ''}${rec.wins ? ' · ' + rec.wins + ' wins' : ''}${rec.fastest ? ' · ' + fmtTime(rec.fastest) : ''}` : ''}</span></button>`;
     }
     setScreen(`<div class="scr deep"><h2>Choose your nature</h2><div class="natures">${nh}</div>
-      <h2>Choose your grave</h2><div class="sub dim">tiers stack: each includes all before it</div><div class="tiers">${h}</div><button class="btn ghost" data-a="back">Back</button></div>`);
+      <h2>Choose your grave</h2><div class="sub dim">tiers stack: each includes all before it</div><div class="tiers">${h}</div>
+      <div class="menu"><button class="btn" data-a="descend">Descend</button><button class="btn ghost" data-a="back">Back</button></div></div>`);
     screen().onclick = (ev) => {
       const n = ev.target.closest('[data-n]');
       if (n) {
@@ -337,10 +339,17 @@
         screen().querySelectorAll('.nature[data-n]').forEach((el) => el.classList.toggle('on', el.dataset.n === nature));
       }
       const t = ev.target.closest('[data-t]');
-      if (t && !t.disabled) onPick(parseInt(t.dataset.t, 10), nature);
+      if (t && !t.disabled) {
+        tier = parseInt(t.dataset.t, 10); meta.lastTier = tier; save(st);
+        screen().querySelectorAll('.tier[data-t]').forEach((el) => el.classList.toggle('on', +el.dataset.t === tier));
+      }
+      if (ev.target.closest('[data-a="descend"]')) onPick(tier, nature);
       if (ev.target.closest('[data-a="back"]')) title(app);
     };
-    keys((ev) => { if (ev.key === 'Escape') { title(app); return true; } });
+    keys((ev) => {
+      if (ev.key === 'Escape') { title(app); return true; }
+      if (ev.key === 'Enter') { onPick(tier, nature); return true; }
+    });
   }
 
   // Build info for a perk: progress toward its archetype's resonance, and which bodies a form fits

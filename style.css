@@ -118,7 +118,8 @@ body { cursor: crosshair; }
 .tier { border: 1px solid var(--fg); padding: 12px 14px; cursor: pointer; text-align: left; background: var(--bg); color: var(--fg); font-family: var(--mono); transition: transform .25s var(--spring); }
 .tier b { display: block; letter-spacing: .3em; font-size: 12px; margin-bottom: 6px; }
 .tier span { font-size: 11px; letter-spacing: .05em; line-height: 1.5; }
-.tier:hover, .tier:focus-visible { background: var(--fg); color: var(--bg); outline: none; transform: translateY(-2px); }
+.tier:hover, .tier:focus-visible { outline: none; transform: translateY(-2px); }
+.tier.on { background: var(--fg); color: var(--bg); } /* the grave you will descend into (like .nature.on) */
 .tier.locked { border-style: dotted; cursor: not-allowed; }
 .tier.locked:hover { background: var(--bg); color: var(--fg); transform: none; }
 
