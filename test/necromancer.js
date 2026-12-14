@@ -98,6 +98,38 @@ function toPhase(s, ph) {
   check('  the bar follows the beast now', PZ.Bosses.bar(s)[0] === h.hp && PZ.Bosses.focus(s) === h);
 }
 
+// ---------------------------------------------------------------- he answers each fallen carrier
+{
+  const s = necroFloor('brute', 30), N = s.necro, n = N.unit, p = s.player, evs = [];
+  run(s, safe(s), () => s.t > 1, 500);
+  for (const sl of N.slots) sl.unit.cd = 99; // (his carriers hold their blows: only his burst can hurt you here)
+  const R = NC.pal.retort.R;
+  // stand just inside the burst's reach, ahead of the palanquin, and kill a carrier
+  const near = () => { const h = N.pal.h; p.x = n.x + Math.cos(h) * (R - 30); p.y = n.y + Math.sin(h) * (R - 30); p.vx = p.vy = 0; };
+  near(); p.invuln = 0;
+  G.kill(s, N.slots[4].unit, p);
+  run(s, () => { near(); p.invuln = 1; return { wait: true }; }, () => ids(evs, 'necrocast').some((e) => e.kind === 'flare') || s.realT > 4, 600, evs);
+  const cast = ids(evs, 'necrocast').find((e) => e.kind === 'flare');
+  check('a carrier falls: he answers, a burst gathering at the palanquin', !!cast && cast.R === R, cast ? 'R=' + cast.R : 'no cast');
+  const u0 = N.pal.u, hp0 = p.hp, others = N.slots.filter((sl) => sl.unit && sl.unit.alive).map((sl) => [sl.unit, sl.unit.hp]);
+  run(s, () => { near(); p.invuln = 0; return { wait: true }; }, () => has(evs, 'blast') || s.realT > 6, 600, evs);
+  check('  the procession halts while it gathers (it lands where its ring showed)', Math.abs(N.pal.u - u0) < 1e-6, 'du=' + (N.pal.u - u0).toExponential(1));
+  const b = ids(evs, 'blast')[0];
+  check('  it bursts after ' + NC.pal.retort.tell + ' s, from him', b && b.R === R && V.dist(b.x, b.y, n.x, n.y) < 1);
+  check('  close in, it hurts you', p.hp < hp0, 'hp ' + hp0 + ' -> ' + p.hp);
+  check('  and spares his carriers', others.every(([e, h]) => e.alive && e.hp === h));
+  run(s, safe(s), () => s.realT > 7.5, 400);
+  check('  then the procession walks on', N.pal.u > u0 + 0.01);
+  // out of its reach, it misses
+  const hp1 = p.hp;
+  const far = () => { const h = N.pal.h; p.x = n.x + Math.cos(h) * (R + 40); p.y = n.y + Math.sin(h) * (R + 40); p.vx = p.vy = 0; };
+  G.kill(s, N.slots[1].unit, p);
+  const b0 = ids(evs, 'blast').length;
+  run(s, () => { far(); p.invuln = 0; return { wait: true }; }, () => ids(evs, 'blast').length > b0 || s.realT > 11, 900, evs);
+  check('  step out of its ring and it misses', ids(evs, 'blast').length > b0 && p.hp === hp1, 'hp ' + hp1 + ' -> ' + p.hp);
+  check('  (it is the procession\'s alone: the last kill brings it down instead)', N.phase === 1);
+}
+
 // ---------------------------------------------------------------- his champions
 {
   const s = necroFloor(), N = s.necro, n = N.unit, p = s.player, evs = [];

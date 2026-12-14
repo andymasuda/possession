@@ -270,6 +270,7 @@
     for (const t of list) {
       if (!t.alive || t.id === skipId) continue;
       if (!canHit(team, -1, t)) continue;
+      if (opts.spare && opts.spare(t)) continue; // (a caster's own: the Necromancer's burst spares his carriers)
       if (!V.circleInCircle(t.x, t.y, t.r, x, y, R)) continue;
       const a = Math.atan2(t.y - y, t.x - x);
       damage(s, t, dmg, src, Math.cos(a), Math.sin(a), knock, { team, cause: 'a blast' });

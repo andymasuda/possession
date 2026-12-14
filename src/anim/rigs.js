@@ -894,7 +894,7 @@
     for (let i = 0; i < 6; i++) g.push(stSpring(ch, 'g' + i, T.g[i], T.f, T.z, dt));
     const gx = g[0], gy = g[1], lean0 = g[3], step = g[4], jaw = g[5];
     const crouch = stSpring(ch, 'cr', T.crouch || 0, 4, 0.75, dt), headT = stSpring(ch, 'hd', T.head || 0, 4, 0.55, dt);
-    const vsp = Math.hypot(e.vx, e.vy) / Math.max(1, e.speed);
+    const spd = e.speed || 1, vsp = Math.hypot(e.vx || 0, e.vy || 0) / Math.max(1, spd);
     const dash = e.state === 'strike' && e.atk && e.atk.kind === 'dash';
     const run = stSpring(ch, 'run', dash ? 0 : Math.min(1, vsp), 3, 1, dt);
     let dd = (e.dist || 0) - kb.ld; kb.ld = e.dist || 0; if (!(dd >= 0) || dd > 400 || dash) dd = 0; // (lunging, he skids on planted feet)
@@ -903,7 +903,7 @@
     // the feet: each stays planted where it stood until it falls too far behind where it should be, then
     // steps there in an arc (one foot at a time). Walking, they take turns; striking, the front foot steps
     // into the blow; after, the stance resettles
-    const gyF = 1.25 * r, lead = Math.min(0.3 * r, vsp * e.speed * 0.12), walking = run > 0.2;
+    const gyF = 1.25 * r, lead = Math.min(0.3 * r, vsp * spd * 0.12), walking = run > 0.2;
     const rest0 = (-0.28 - 0.08 * step) * r + lead, rest1 = (0.26 + 0.45 * step) * r + lead; // far (back), near (front)
     if (!kb.feet) kb.feet = [rest0, rest1].map((x) => ({ x, y: gyF, s: -1, x0: x, cx: x, dur: 0.2, lift: 0 }));
     const F = kb.feet;
@@ -1202,7 +1202,7 @@
     const ch = bk.ch, T = steedTargets(e);
     const S = (k, v, f, z) => stSpring(ch, k, v, f, z, dt);
     // the gait, picked by speed and driven by the ground it covers
-    const vsp = Math.hypot(e.vx, e.vy) / Math.max(1, e.speed);
+    const vsp = Math.hypot(e.vx || 0, e.vy || 0) / Math.max(1, e.speed || 1);
     const run = S('run', Math.min(1, vsp * 2.5), 3, 1);
     const g = S('g', T.gallop ? 2 : vsp < 0.4 ? 0 : vsp < 1.3 ? 1 : 2, 2.2, 1);
     const wW = V.clamp(1 - g, 0, 1), wG = V.clamp(g - 1, 0, 1), wT = 1 - wW - wG;
@@ -1522,71 +1522,98 @@
   // The lantern-bearer: a deep hood with living eyes in its dark, a long robe, a crook with a lantern
   // hung from it. He breathes (the only thing down here that does): a few puffs leave the hood now and
   // then. Poses (e.pose, set by necromancer.js): idle, walk, cast (the free hand out, a ring at its
-  // palm), raise (the lantern high, the hand up), kneel. Drawn with his feet at +r.
-  function smallFlame(ctx, x, y, sz, t, k, col) {
-    const f = 1 + 0.18 * Math.sin(t * 13 + (k || 0)) + 0.1 * Math.sin(t * 7.3 + (k || 0) * 2);
-    ctx.fillStyle = col;
-    ctx.beginPath(); ctx.moveTo(x, y - sz * 1.9 * f); ctx.quadraticCurveTo(x + sz * 0.9, y - sz * 0.4, x, y); ctx.quadraticCurveTo(x - sz * 0.9, y - sz * 0.4, x, y - sz * 1.9 * f); ctx.fill();
-  }
-  function lanternCage(ctx, bone, ink, x, y, r, t, glow) {
-    ctx.fillStyle = ink; ctx.strokeStyle = bone; ctx.lineWidth = 0.06 * r;
-    ctx.beginPath(); ctx.rect(x - 0.2 * r, y - 0.25 * r, 0.4 * r, 0.5 * r); ctx.fill(); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(x, y - 0.25 * r); ctx.lineTo(x, y + 0.25 * r); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(x - 0.26 * r, y - 0.28 * r); ctx.lineTo(x, y - 0.42 * r); ctx.lineTo(x + 0.26 * r, y - 0.28 * r); ctx.closePath(); ctx.fillStyle = bone; ctx.fill();
-    smallFlame(ctx, x, y + 0.18 * r, 0.14 * r * glow, t, 0, bone);
-    if (glow > 0.5) { ctx.strokeStyle = G(0.5); ctx.lineWidth = 0.04 * r; ctx.beginPath(); ctx.arc(x, y, 0.55 * r * glow, 0, TAU); ctx.stroke(); }
+  // palm), raise (the lantern high, the hand up), kneel; e.dying for his last breath. Drawn with his feet
+  // at +r. Every pose eases in on springs; his hood's point and his ragged hem trail behind his motion,
+  // and the lantern swings from its hook. The state lives on a.nk and runs on a.t.
+  function solveNecro(a, e) {
+    const r = a.r, t = a.t;
+    const nk = a.nk || (a.nk = { lt: t, ch: {}, lag: {} });
+    const dt = V.clamp(t - nk.lt, 0, 0.05); nk.lt = t;
+    const ch = nk.ch, pose = e.pose || 'idle';
+    const raise = stSpring(ch, 'ra', pose === 'raise' ? 1 : 0, 2.6, 0.7, dt), cast = stSpring(ch, 'ca', pose === 'cast' ? 1 : 0, 3.6, 0.62, dt);
+    const kneel = stSpring(ch, 'kn', pose === 'kneel' ? 1 : 0, 2.2, 0.85, dt), walk = stSpring(ch, 'wa', pose === 'walk' ? 1 : 0, 3, 1, dt);
+    const dy = stSpring(ch, 'dy', e.dying ? 1 : 0, 1.2, 1, dt);
+    const ph = (e.dist || 0) / (0.5 * r);
+    const bob = Math.abs(Math.sin(ph)) * 0.05 * r * walk;
+    const sway = Math.sin(t * 1.3) * 0.05 * r + Math.sin(ph) * 0.04 * r * walk;
+    const lean = 0.16 * walk + 0.12 * cast - 0.1 * raise + 0.25 * dy + 0.08 * kneel;
+    const sy = 1 - 0.3 * kneel - 0.06 * dy;
+    // a point of him (×r, feet at 0): squashed as he kneels, sheared by his lean, swaying
+    const Bp = (x, y) => { const hy = -y * sy; return [x * r + hy * r * lean * 0.3 + sway * hy / 3.2, y * r * sy - bob]; };
+    // the crook: planted beside him; lifted high to raise; his hand on it at its middle
+    const cb = Bp(0.95 + 0.1 * raise + 0.08 * cast, 0.02 - 0.95 * raise - 0.2 * cast);
+    const ctop = [cb[0] + 0.05 * r * raise, cb[1] - (3.7 - 0.9 * kneel) * r];
+    const grip = [lerp(cb[0], ctop[0], 0.48), lerp(cb[1], ctop[1], 0.48)];
+    // the free hand: tucked at his side; out before him to cast; up high to raise
+    const k1 = V.clamp(cast, 0, 1.2), k2 = V.clamp(raise, 0, 1.2), idleH = Bp(0.18, -1.25), castH = Bp(1.35, -2.1), raiseH = Bp(-0.35, -3.55);
+    let hx = lerp(idleH[0], castH[0], k1), hy = lerp(idleH[1], castH[1], k1);
+    hx = lerp(hx, raiseH[0], k2); hy = lerp(hy, raiseH[1], k2);
+    const glow = (1 + 0.6 * V.clamp(raise, 0, 1) + 0.3 * V.clamp(cast, 0, 1)) * (1 - 0.7 * dy);
+    const wind = [-(0.3 * walk + 0.06 * cast) * r, (-0.12 * raise + 0.04 * kneel) * r];
+    const blink = (t % 4.3) < 0.12 || dy > 0.6 ? 0.2 : 1;
+    return { r, t, dt, bk: nk, Bp, cb, ctop, grip, hand: [hx, hy], raise, cast, dy, glow, wind, blink, sway, sy };
   }
   RIG.necro = (ctx, r, P, a, e) => {
     upright(ctx, a);
-    const ink = P.detail, bone = P.outline || P.fill, t = a.t, pose = e.pose || 'idle';
-    const kneel = pose === 'kneel', sy = kneel ? 0.66 : 1;
-    const walk = pose === 'walk' ? Math.sin(e.dist / (0.5 * r)) : 0;
-    const sway = Math.sin(t * 1.3) * 0.04 * r + walk * 0.03 * r;
-    ctx.translate(0, 1.0 * r - Math.abs(walk) * 0.04 * r);
-    // the robe: from the hood's peak down the front, a ragged hem, up the back
-    const hood = [-0.15, -3.15];
-    ctx.beginPath();
-    ctx.moveTo(hood[0] * r + sway, hood[1] * r * sy);
-    ctx.quadraticCurveTo(0.75 * r + sway, (hood[1] + 0.35) * r * sy, 0.55 * r, -2.0 * r * sy);
-    ctx.quadraticCurveTo(0.7 * r, -0.9 * r * sy, (0.95 + walk * 0.08) * r, 0);
-    for (let i = 1; i <= 7; i++) { const u = i / 7; ctx.lineTo((0.95 - 1.9 * u) * r, (i % 2 ? 0.14 : 0) * r); }
-    ctx.quadraticCurveTo(-0.75 * r, -1.0 * r * sy, -0.6 * r, -2.1 * r * sy);
-    ctx.quadraticCurveTo(-0.55 * r, (hood[1] + 0.2) * r * sy, hood[0] * r + sway, hood[1] * r * sy);
+    ctx.translate(0, r - (a.bob || 0)); // (his own bob: a.bob is cancelled)
+    const K = solveNecro(a, e), Bp = K.Bp, t = K.t;
+    const ink = P.detail, bone = P.outline || P.fill, hole = ink === G(1) ? G(0) : ink;
+    let c, q;
+    // the hood's point sways behind his motion; the hem's points trail and flutter
+    const peak = stLag(K, 'peak', [Bp(-0.15, -3.15)], 2.4, 0.45, () => 0.35)[0];
+    const hemA = [];
+    for (let i = 0; i <= 7; i++) { const b = Bp(0.95 - 1.9 * i / 7, 0); hemA.push([b[0], b[1] + (i % 2 ? 0.14 : 0) * r]); }
+    const hem = stLag(K, 'hem', hemA, 2.3, 0.35, () => 0.55);
+    // the robe: from the hood's peak down the front, the ragged hem, up the back
+    ctx.beginPath(); ctx.moveTo(peak[0], peak[1]);
+    c = Bp(0.75, -2.8); q = Bp(0.55, -2.0); ctx.quadraticCurveTo(c[0], c[1], q[0], q[1]);
+    c = Bp(0.7, -0.9); ctx.quadraticCurveTo(c[0], c[1], hem[0][0], hem[0][1]);
+    for (let i = 1; i <= 7; i++) ctx.lineTo(hem[i][0], hem[i][1]);
+    c = Bp(-0.75, -1.0); q = Bp(-0.6, -2.1); ctx.quadraticCurveTo(c[0], c[1], q[0], q[1]);
+    c = Bp(-0.55, -2.95); ctx.quadraticCurveTo(c[0], c[1], peak[0], peak[1]);
     ctx.closePath();
     ctx.fillStyle = P.fill; ctx.fill();
     if (P.outline) { ctx.strokeStyle = P.outline; ctx.lineWidth = P.lw; ctx.stroke(); }
     // folds
-    ctx.strokeStyle = G(0.6); ctx.lineWidth = 0.07 * r; ctx.lineCap = 'round';
-    ctx.beginPath(); ctx.moveTo(-0.2 * r, -1.6 * r * sy); ctx.quadraticCurveTo(-0.3 * r, -0.7 * r * sy, -0.45 * r, 0); ctx.moveTo(0.25 * r, -1.5 * r * sy); ctx.lineTo(0.35 * r, -0.1 * r); ctx.stroke();
+    ctx.strokeStyle = G(0.6); ctx.lineWidth = 0.07 * r; ctx.lineCap = 'round'; ctx.beginPath();
+    q = Bp(-0.2, -1.6); ctx.moveTo(q[0], q[1]); c = Bp(-0.3, -0.7); ctx.quadraticCurveTo(c[0], c[1], (hem[6][0] + hem[5][0]) / 2, hem[6][1] - 0.12 * r);
+    q = Bp(0.25, -1.5); ctx.moveTo(q[0], q[1]); q = Bp(0.35, -0.1); ctx.lineTo(q[0], q[1]); ctx.stroke();
     // the hood's dark, and his eyes: living, they glint (and close, now and then)
-    const hx = 0.28 * r + sway, hy = -2.45 * r * sy;
-    const hole = ink === G(1) ? G(0) : ink;
-    ctx.fillStyle = hole; ctx.beginPath(); ctx.ellipse(hx, hy, 0.3 * r, 0.36 * r * sy, 0.2, 0, TAU); ctx.fill();
-    const blink = (t % 4.3) < 0.12 ? 0.25 : 1;
-    ctx.fillStyle = e.dying ? G(0.5) : G(1); ctx.beginPath();
-    ellipse(ctx, hx + 0.12 * r, hy - 0.04 * r, 0.05 * r, 0.05 * r * blink, 0); ellipse(ctx, hx - 0.06 * r, hy - 0.02 * r, 0.05 * r, 0.05 * r * blink, 0);
+    const hc = Bp(0.28, -2.45), look = K.sway * 0.3, er = 0.05 * r, b = K.blink;
+    ctx.fillStyle = hole; ctx.beginPath(); ctx.ellipse(hc[0], hc[1], 0.3 * r, 0.36 * r * K.sy, 0.2, 0, TAU); ctx.fill();
+    ctx.fillStyle = K.dy > 0.5 ? G(0.5) : G(1); ctx.beginPath();
+    ellipse(ctx, hc[0] + 0.12 * r + look, hc[1] - 0.04 * r, er, er * b, 0); ellipse(ctx, hc[0] - 0.06 * r + look, hc[1] - 0.02 * r, er, er * b, 0);
     ctx.fill();
-    // the crook and its lantern (held high to raise)
-    const raise = pose === 'raise' ? 1 : pose === 'cast' ? 0.45 : 0;
-    const bx = (0.95 + 0.1 * raise) * r, by0 = (0.05 - 0.9 * raise) * r, by1 = (-3.6 - 1.0 * raise) * r * (kneel ? 0.8 : 1);
+    // the crook and its hook; the lantern swings from it
+    const top = K.ctop, hk = [top[0] + 0.5 * r, top[1] - 0.25 * r];
     ctx.strokeStyle = bone; ctx.lineWidth = 0.12 * r;
-    ctx.beginPath(); ctx.moveTo(bx, by0); ctx.lineTo(bx, by1); ctx.quadraticCurveTo(bx + 0.1 * r, by1 - 0.5 * r, bx + 0.5 * r, by1 - 0.25 * r); ctx.stroke();
-    const lx = bx + 0.5 * r + Math.sin(t * 2.2) * 0.06 * r, ly = by1 + 0.25 * r;
-    ctx.lineWidth = 0.05 * r; ctx.beginPath(); ctx.moveTo(bx + 0.5 * r, by1 - 0.25 * r); ctx.lineTo(lx, ly - 0.25 * r); ctx.stroke();
-    lanternCage(ctx, bone, hole, lx, ly, r, t, e.dying ? 0.3 : 1 + raise * 0.6);
+    ctx.beginPath(); ctx.moveTo(K.cb[0], K.cb[1]); ctx.lineTo(top[0], top[1]); ctx.quadraticCurveTo(top[0] + 0.1 * r, top[1] - 0.5 * r, hk[0], hk[1]); ctx.stroke();
+    const L = stLag(K, 'lant', [[hk[0], hk[1] + 0.5 * r]], 1.3, 0.12, () => 1.4)[0];
+    const ldx = L[0] - hk[0], ldy = Math.max(0.1 * r, L[1] - hk[1]), ld = Math.hypot(ldx, ldy), lx = hk[0] + ldx / ld * 0.5 * r, ly = hk[1] + ldy / ld * 0.5 * r; // (a fixed cord: it swings)
+    ctx.lineWidth = 0.05 * r; ctx.beginPath(); ctx.moveTo(hk[0], hk[1]); ctx.lineTo(lx, ly - 0.25 * r); ctx.stroke();
+    // the lantern: a dark cage, its roof, its flame, and a ring of its light
+    ctx.fillStyle = hole; ctx.lineWidth = 0.06 * r;
+    ctx.beginPath(); ctx.rect(lx - 0.2 * r, ly - 0.25 * r, 0.4 * r, 0.5 * r); ctx.fill(); ctx.moveTo(lx, ly - 0.25 * r); ctx.lineTo(lx, ly + 0.25 * r); ctx.stroke();
+    const g = K.glow, f = 1 + 0.18 * Math.sin(t * 13) + 0.1 * Math.sin(t * 7.3), sz = 0.14 * r * Math.min(1.5, g), fy = ly + 0.18 * r;
+    ctx.fillStyle = bone; ctx.beginPath();
+    ctx.moveTo(lx - 0.26 * r, ly - 0.28 * r); ctx.lineTo(lx, ly - 0.42 * r); ctx.lineTo(lx + 0.26 * r, ly - 0.28 * r); ctx.closePath();
+    ctx.moveTo(lx, fy - sz * 1.9 * f); ctx.quadraticCurveTo(lx + sz * 0.9, fy - sz * 0.4, lx, fy); ctx.quadraticCurveTo(lx - sz * 0.9, fy - sz * 0.4, lx, fy - sz * 1.9 * f);
+    ctx.fill();
+    if (g > 0.5) { ctx.strokeStyle = G(0.5); ctx.lineWidth = 0.04 * r; ctx.beginPath(); circle(ctx, lx, ly, 0.55 * r * g); ctx.stroke(); }
     // the hand on the crook, and (casting, raising) the other hand out, a ring at its palm
-    ctx.strokeStyle = bone; ctx.lineWidth = 0.26 * r;
-    ctx.beginPath(); ctx.moveTo(0.4 * r, -1.95 * r * sy); ctx.lineTo(bx - 0.05 * r, by0 + (by1 - by0) * 0.45); ctx.stroke();
-    if (pose === 'cast' || pose === 'raise') {
-      const ax = pose === 'raise' ? -0.45 * r : 1.25 * r, ay = pose === 'raise' ? -3.6 * r * sy : -2.0 * r * sy;
-      ctx.beginPath(); ctx.moveTo(-0.1 * r, -2.0 * r * sy); ctx.lineTo(ax, ay); ctx.stroke();
-      ctx.strokeStyle = G(0.85); ctx.lineWidth = 0.05 * r;
-      ctx.beginPath(); ctx.arc(ax, ay, (0.3 + 0.06 * Math.sin(t * 20)) * r, 0, TAU); ctx.stroke();
+    ctx.strokeStyle = bone; ctx.lineWidth = 0.26 * r; ctx.lineCap = 'round';
+    q = Bp(0.4, -1.95); ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(K.grip[0], K.grip[1]); ctx.stroke();
+    const out = Math.min(1, Math.max(V.clamp(K.cast, 0, 1), V.clamp(K.raise, 0, 1)));
+    if (out > 0.15) {
+      q = Bp(-0.1, -2.0);
+      const ex = lerp(q[0], K.hand[0], out), ey = lerp(q[1], K.hand[1], out);
+      if (Math.hypot(ex - q[0], ey - q[1]) > 1.5) { ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(ex, ey); ctx.stroke(); }   // never a near-zero round-capped line
+      if (out > 0.4) { ctx.strokeStyle = G(0.85); ctx.lineWidth = 0.05 * r; ctx.beginPath(); circle(ctx, K.hand[0], K.hand[1], Math.round((0.3 + 0.06 * Math.sin(t * 20)) * r * out * 2) / 2); ctx.stroke(); }
     }
     // his breath: a few puffs leaving the hood every couple of seconds, drifting up and away
     const ph = (t % 2.4) / 2.4;
     if (ph < 0.55) {
-      const u = ph / 0.55, mx = hx + 0.3 * r, my = hy + 0.15 * r;
+      const u = ph / 0.55, mx = hc[0] + 0.3 * r, my = hc[1] + 0.15 * r;
       for (let i = 0; i < 3; i++) {
         const k = u - i * 0.12; if (k <= 0) continue;
         ctx.fillStyle = G((e.dying ? 0.45 : 0.75) * (1 - k));
@@ -1717,5 +1744,5 @@
     ctx.restore();
   }
 
-  PZ.Rigs = { createAnim, updateAnim, draw, drawSoul, drawCrown, G, GRAY, attackProgress, CHAINS, flamePath, heavyChain, grapnel, diggerHand };
+  PZ.Rigs = { createAnim, updateAnim, draw, drawSoul, drawCrown, G, GRAY, attackProgress, CHAINS, flamePath, heavyChain, grapnel, diggerHand, UPRIGHT };
 })();

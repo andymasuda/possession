@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · The Necromancer, redrawn</title>
+<style>
+  body { background: #111; color: #e8e0cc; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 24px; }
+  h1 { letter-spacing: .3em; font-size: 15px; margin: 0 0 4px; }
+  h2 { letter-spacing: .15em; font-size: 13px; margin: 22px 0 6px; }
+  .note { opacity: .7; font-size: 12px; margin: 0 0 12px; max-width: 1100px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; }
+  .cell { border: 1px solid #333; }
+  .cell .lbl { font-size: 11px; opacity: .6; padding: 2px 6px; }
+  canvas { display: block; background: #1a1a1a; }
+  a { color: #e8e0cc; }
+  .pick a { margin-right: 14px; opacity: .55; }
+  .pick a.on { opacity: 1; text-decoration: none; border-bottom: 1px solid; }
+</style>
+</head>
+<body>
+<h1>THE NECROMANCER · REDRAWN</h1>
+<p class="note">A mockup. The lantern-bearer as he is (the pale robe, the pointed hood, the little eyes in its dark, the crook and lantern), on a new motion system: every pose eases in on springs, his hood's point and his ragged hem sway and trail behind his motion, and the lantern swings from its hook. The three versions add a little more each. The top row is him as he is now, drawn by the game's own code. The post pass's ink &amp; bone tint is applied.</p>
+
+<h2>1 · THREE LOOKS</h2>
+<p class="note">(1) as he is, moving better: only the new motion · (2) + soul-light: he floats a hair off the floor, the lantern lights the air round it, his eyes glow a little, and motes of soul-light rise off his hem · (3) + a capelet and a floppy hood: (2), with a dark tattered capelet over his shoulders and the hood's point a soft, floppy tip with a bead on it.</p>
+<div id="looks"></div>
+
+<h2>2 · THE FIGHT · SIDE BY SIDE</h2>
+<p class="note">One loop through all four: he drifts, walks, casts soul-fire, raises a crowd, kneels to raise a champion, casts, walks, and at the end his last breath.</p>
+<div class="pick" id="speed"></div>
+<div class="row" id="motion"></div>
+
+<h2>3 · GAME SIZE</h2>
+<p class="note">1:1 with the game: beside the King he raises, and you in a brute.</p>
+<div class="row" id="live"></div>
+
+<script src="../src/vec.js"></script>
+<script src="../src/data/bodies.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script>
+(function () {
+  const TAU = Math.PI * 2;
+  const B = PZ.BODIES, G = PZ.Rigs.G;
+  const qs = new URLSearchParams(location.search);
+  const STILL = qs.get('still') === '1';
+  const RATE = qs.get('slow') === '1' ? 0.3 : 1;
+  const link = (o) => { const p = new URLSearchParams(location.search); for (const k in o) { if (o[k] === null) p.delete(k); else p.set(k, o[k]); } return '?' + p.toString(); };
+  document.getElementById('speed').innerHTML = `<a href="${link({ slow: null })}" class="${RATE === 1 ? 'on' : ''}">full speed</a><a href="${link({ slow: 1 })}" class="${RATE !== 1 ? 'on' : ''}">slow motion</a>`;
+  const BG = [0x1a, 0x1a, 0x1a], FG = [0xe8, 0xe0, 0xcc];
+  function tint(ctx, w, h) {
+    const img = ctx.getImageData(0, 0, w, h), d = img.data;
+    for (let i = 0; i < d.length; i += 4) { const v = d[i] / 255; d[i] = BG[0] + (FG[0] - BG[0]) * v; d[i + 1] = BG[1] + (FG[1] - BG[1]) * v; d[i + 2] = BG[2] + (FG[2] - BG[2]) * v; }
+    ctx.putImageData(img, 0, 0);
+  }
+  const P = { fill: G(1), detail: G(0), outline: null, lw: 2 };
+  const FLASH = { fill: G(0), detail: G(1), outline: G(1), lw: 2 };
+  const PLAYER = { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 };
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, k) => a + (b - a) * k;
+  const circle = (ctx, x, y, rr) => { ctx.moveTo(x + rr, y); ctx.arc(x, y, rr, 0, TAU); };
+  function spring(ch, key, target, f, z, dt) {
+    let s = ch[key]; if (!s) s = ch[key] = { x: target, v: 0 };
+    const w = TAU * f, n = Math.ceil(dt * 240), h = n ? dt / n : 0;
+    for (let i = 0; i < n; i++) { s.v += (w * w * (target - s.x) - 2 * z * w * s.v) * h; s.x += s.v * h; }
+    return s.x;
+  }
+  function fillInk(ctx, fill, ink, lw) { ctx.fillStyle = fill; ctx.fill(); if (ink) { ctx.strokeStyle = ink; ctx.lineWidth = lw; ctx.stroke(); } }
+
+  // =====================================================================================================
+  // HIS MOTION (as it would go into rigs.js: reads the entity, keeps its state on a.nk, runs on a.t)
+  // =====================================================================================================
+  function solveNecro(a, e, LK) {
+    const r = a.r, t = a.t;
+    const nk = a.nk || (a.nk = { lt: t, ch: {}, lag: {} });
+    const dt = clamp(t - nk.lt, 0, 0.05); nk.lt = t;
+    const ch = nk.ch, pose = e.pose || 'idle';
+    const S = (k, v, f, z) => spring(ch, k, v, f, z, dt);
+    const raise = S('ra', pose === 'raise' ? 1 : 0, 2.6, 0.7), cast = S('ca', pose === 'cast' ? 1 : 0, 3.6, 0.62);
+    const kneel = S('kn', pose === 'kneel' ? 1 : 0, 2.2, 0.85), walk = S('wa', pose === 'walk' ? 1 : 0, 3, 1), dy = S('dy', e.dying ? 1 : 0, 1.2, 1);
+    const ph = (e.dist || 0) / (0.5 * r);
+    // he floats a hair above the floor (kneeling, he settles onto it); walking, he bobs
+    const hover = (0.16 + 0.05 * Math.sin(t * 1.7)) * r * (1 - kneel) * (1 - 0.6 * dy) * (LK && LK.hover === 0 ? 0 : 1);
+    const bob = Math.abs(Math.sin(ph)) * 0.05 * r * walk;
+    const sway = Math.sin(t * 1.3) * 0.05 * r + Math.sin(ph) * 0.04 * r * walk;
+    const lean = 0.16 * walk + 0.12 * cast - 0.1 * raise + 0.25 * dy + 0.08 * kneel;
+    const sy = 1 - 0.3 * kneel - 0.06 * dy;
+    // a point of him (×r, feet at 0): squashed as he kneels, sheared by his lean, swaying
+    const Bp = (x, y) => { const hy = -y * sy; return [x * r + hy * r * lean * 0.3 + sway * hy / 3.2, y * r * sy - hover - bob]; };
+    const head = Bp(0.15, -2.55), R = 0.72 * r;
+    // the crook: planted beside him; lifted high to raise; the hand on it at its middle
+    const cb = Bp(0.95 + 0.1 * raise + 0.08 * cast, 0.02 - 0.95 * raise - 0.2 * cast);
+    const ctop = [cb[0] + 0.05 * r * raise, cb[1] - (3.7 - 0.9 * kneel) * r];
+    const grip = [lerp(cb[0], ctop[0], 0.48), lerp(cb[1], ctop[1], 0.48)];
+    const shN = Bp(0.3, -1.95), shF = Bp(0.02, -1.98);
+    // the free hand: tucked at his side; out before him to cast; up high to raise
+    const idleH = Bp(0.18, -1.25), castH = Bp(1.35, -2.1), raiseH = Bp(-0.35, -3.55);
+    const k1 = clamp(cast, 0, 1.2), k2 = clamp(raise, 0, 1.2);
+    let hand = [lerp(idleH[0], castH[0], k1), lerp(idleH[1], castH[1], k1)];
+    hand = [lerp(hand[0], raiseH[0], k2), lerp(hand[1], raiseH[1], k2)];
+    const glow = (1 + 0.6 * clamp(raise, 0, 1) + 0.3 * clamp(cast, 0, 1)) * (1 - 0.7 * dy);
+    const wind = [-(0.3 * walk + 0.06 * cast) * r, (-0.12 * raise + 0.04 * kneel) * r];
+    const blink = (t % 4.3) < 0.12 || dy > 0.6 ? 0.2 : 1;
+    return { r, t, dt, nk, Bp, head, R, cb, ctop, grip, shN, shF, hand, raise, cast, kneel, walk, dy, glow, wind, blink, sway, lean, hover, sy, ph };
+  }
+  function lag(K, key, A, f, z, wk) {
+    const r = K.r, dt = K.dt;
+    let st = K.nk.lag[key];
+    if (!st || st.length !== A.length) st = K.nk.lag[key] = A.map((p) => ({ x: 0, y: 0, vx: 0, vy: 0, ax: p[0], ay: p[1] }));
+    const out = [], nn = Math.ceil(dt * 240), h = nn ? dt / nn : 0, lim = 0.6 * r;
+    for (let i = 0; i < A.length; i++) {
+      const s = st[i], p = A[i], k = wk ? wk(i) : 1;
+      s.x -= p[0] - s.ax; s.y -= p[1] - s.ay; s.ax = p[0]; s.ay = p[1];
+      const w = TAU * (f + (i % 3) * 0.3), tx = K.wind[0] * k, ty = K.wind[1] * k;
+      for (let j = 0; j < nn; j++) { s.vx += (w * w * (tx - s.x) - 2 * z * w * s.vx) * h; s.vy += (w * w * (ty - s.y) - 2 * z * w * s.vy) * h; s.x += s.vx * h; s.y += s.vy * h; }
+      s.x = clamp(s.x, -lim, lim); s.y = clamp(s.y, -lim, lim);
+      out.push([p[0] + s.x, p[1] + s.y]);
+    }
+    return out;
+  }
+  // a chain hanging from p0 along dir (rad), n links of len, each lagging the one before
+  function chain(K, key, p0, dir, n, len, f, z, curl) {
+    const out = [p0]; let prev = p0, d = dir;
+    for (let i = 1; i <= n; i++) {
+      d += curl || 0;
+      const q = lag(K, key + i, [[prev[0] + Math.cos(d) * len, prev[1] + Math.sin(d) * len]], f - i * 0.3, z, () => i / n)[0];
+      const dx = q[0] - prev[0], dy = q[1] - prev[1], l = Math.hypot(dx, dy) || 1; // (each link keeps its length: it swings, it doesn't stretch)
+      prev = [prev[0] + dx / l * len, prev[1] + dy / l * len];
+      out.push(prev);
+    }
+    return out;
+  }
+  // the hem: wisps of the robe that hang below him and trail
+  function hemWisps(K, n, x0, x1, lens) {
+    const S = [];
+    for (let i = 0; i < n; i++) {
+      const u = i / (n - 1), a0 = K.Bp(lerp(x0, x1, u), 0);
+      const L = lens[i % lens.length] * K.r;
+      const p1 = lag(K, 'hem1' + i, [[a0[0] - 0.06 * K.r, a0[1] + L * 0.55]], 2.6, 0.35, () => 0.6)[0];
+      const p2 = lag(K, 'hem2' + i, [[p1[0] - 0.06 * K.r, p1[1] + L * 0.55]], 2.1, 0.3, () => 1)[0];
+      S.push([a0, p1, p2]);
+    }
+    return S;
+  }
+  function ribbon(ctx, pts, w0, w1) {
+    const n = pts.length, A = [], Bq = [];
+    for (let i = 0; i < n; i++) {
+      const p0 = pts[Math.max(0, i - 1)], p1 = pts[Math.min(n - 1, i + 1)], dx = p1[0] - p0[0], dy = p1[1] - p0[1], l = Math.hypot(dx, dy) || 1;
+      const w = lerp(w0, w1, i / (n - 1)) / 2, nx = -dy / l * w, ny = dx / l * w;
+      A.push([pts[i][0] + nx, pts[i][1] + ny]); Bq.push([pts[i][0] - nx, pts[i][1] - ny]);
+    }
+    ctx.moveTo(A[0][0], A[0][1]); for (let i = 1; i < n; i++) ctx.lineTo(A[i][0], A[i][1]);
+    for (let i = n - 1; i >= 0; i--) ctx.lineTo(Bq[i][0], Bq[i][1]); ctx.closePath();
+  }
+
+  // ---- shared parts
+  function cols(P) {
+    const flash = P.fill !== G(1);
+    return { flash, robe: flash ? G(0.92) : G(0.24), trim: flash ? G(0) : G(1), hole: flash ? G(0.2) : G(0.03), dim: flash ? G(0.7) : G(0.15), bone: flash ? G(0) : G(1) };
+  }
+  // the robe: from the neck down to a hem of wisps
+  function robe(ctx, K, C, wisps) {
+    const Bp = K.Bp, r = K.r;
+    const nF = Bp(0.42, -2.05), nB = Bp(-0.45, -2.15);
+    ctx.beginPath(); ctx.moveTo(nF[0], nF[1]);
+    let q = Bp(0.68, -1.0), q2 = wisps[0][0]; ctx.quadraticCurveTo(q[0], q[1], q2[0], q2[1]);
+    for (let i = 0; i < wisps.length; i++) {
+      const w = wisps[i]; ctx.lineTo(w[2][0], w[2][1]);
+      if (i < wisps.length - 1) { const v = wisps[i + 1]; ctx.lineTo((w[1][0] + v[1][0]) / 2, (w[1][1] + v[1][1]) / 2 - 0.04 * r); }
+    }
+    const wl = wisps[wisps.length - 1][0];
+    ctx.lineTo(wl[0], wl[1]);
+    q = Bp(-0.82, -1.0); ctx.quadraticCurveTo(q[0], q[1], nB[0], nB[1]);
+    ctx.closePath(); fillInk(ctx, C.robe, C.trim, 0.06 * r);
+    // a fold or two
+    ctx.strokeStyle = C.flash ? G(0.6) : G(0.4); ctx.lineWidth = 0.05 * r; ctx.lineCap = 'round'; ctx.beginPath();
+    q = Bp(-0.1, -1.7); ctx.moveTo(q[0], q[1]); q = Bp(-0.25, -0.9); q2 = Bp(-0.38, -0.12); ctx.quadraticCurveTo(q[0], q[1], q2[0], q2[1]);
+    q = Bp(0.3, -1.55); ctx.moveTo(q[0], q[1]); q = Bp(0.42, -0.15); ctx.lineTo(q[0], q[1]); ctx.stroke();
+  }
+  // the hood: round, its front open on the dark; tip: a lagging chain (or null) from the crown of it
+  function hood(ctx, K, C, tip) {
+    const [cx, cy] = K.head, R = K.R;
+    const H = (x, y) => [cx + x * R, cy + y * R];
+    ctx.beginPath();
+    let p = H(0.5, 0.85); ctx.moveTo(p[0], p[1]);
+    let c = H(1.0, 0.45); p = H(0.88, -0.3); ctx.quadraticCurveTo(c[0], c[1], p[0], p[1]);
+    c = H(0.72, -1.05); p = H(0.0, -1.02); ctx.quadraticCurveTo(c[0], c[1], p[0], p[1]);
+    if (tip) { for (let i = 1; i < tip.length; i++) ctx.lineTo(tip[i][0], tip[i][1]); p = H(-0.72, -0.62); ctx.lineTo(p[0], p[1]); }
+    else { c = H(-0.75, -0.95); p = H(-0.92, -0.25); ctx.quadraticCurveTo(c[0], c[1], p[0], p[1]); }
+    c = H(-1.08, 0.2); p = H(-0.85, 0.65); ctx.quadraticCurveTo(c[0], c[1], p[0], p[1]);
+    c = H(-0.3, 1.05); p = H(0.5, 0.85); ctx.quadraticCurveTo(c[0], c[1], p[0], p[1]);
+    ctx.closePath(); fillInk(ctx, C.robe, C.trim, 0.06 * K.r);
+    // the dark, and his eyes in it: big, living, they glint (and blink)
+    const ox = cx + 0.4 * R, oy = cy + 0.14 * R;
+    ctx.fillStyle = C.hole; ctx.beginPath(); ctx.ellipse(ox, oy, 0.5 * R, 0.6 * R, 0.12, 0, TAU); ctx.fill();
+    ctx.strokeStyle = C.trim; ctx.lineWidth = 0.05 * K.r; ctx.beginPath(); ctx.ellipse(ox, oy, 0.5 * R, 0.6 * R, 0.12, -2.2, 1.2); ctx.stroke();
+    const look = K.sway * 0.25, b = K.blink, dimE = K.dy;
+    const eyes = [[ox + 0.2 * R + look, oy - 0.02 * R, 0.17 * R], [ox - 0.12 * R + look, oy, 0.14 * R]];
+    ctx.fillStyle = G(0.32 * (1 - dimE)); ctx.beginPath(); for (const [x, y, er] of eyes) { ctx.moveTo(x + er * 1.9, y); ctx.ellipse(x, y, er * 1.9, er * 1.9 * Math.max(0.5, b), 0, 0, TAU); } ctx.fill();
+    ctx.fillStyle = C.flash ? G(0) : G(1 - 0.5 * dimE); ctx.beginPath(); for (const [x, y, er] of eyes) { ctx.moveTo(x + er, y); ctx.ellipse(x, y, er, er * b, 0, 0, TAU); } ctx.fill();
+    if (b > 0.5 && dimE < 0.5) { ctx.fillStyle = C.hole; ctx.beginPath(); for (const [x, y, er] of eyes) circle(ctx, x + er * 0.25, y - er * 0.3, er * 0.32); ctx.fill(); }
+    return [ox, oy];
+  }
+  // an arm in its sleeve, from the shoulder to the hand
+  function sleeve(ctx, K, C, sh, hd, dark) {
+    const r = K.r, mid = [lerp(sh[0], hd[0], 0.5) - 0.06 * r, lerp(sh[1], hd[1], 0.5) + 0.1 * r];
+    ctx.beginPath(); ribbon(ctx, [sh, mid, hd], 0.34 * r, 0.24 * r); fillInk(ctx, dark ? C.dim : C.robe, C.trim, 0.05 * r);
+    ctx.beginPath(); circle(ctx, hd[0], hd[1], 0.1 * r); fillInk(ctx, C.bone, C.hole, 0.04 * r);
+  }
+  // the rune ring at his palm while he casts or raises
+  function runeRing(ctx, K, C) {
+    const k = Math.max(clamp(K.cast, 0, 1), clamp(K.raise, 0, 1));
+    if (k < 0.3) return;
+    const r = K.r, [x, y] = K.hand, rr = (0.3 + 0.05 * Math.sin(K.t * 20)) * r * k, sp = K.t * 4;
+    ctx.strokeStyle = C.flash ? G(0) : G(0.85); ctx.lineWidth = 0.05 * r;
+    ctx.beginPath(); circle(ctx, x, y, rr);
+    for (let i = 0; i < 4; i++) { const an = sp + i * TAU / 4; ctx.moveTo(x + Math.cos(an) * rr * 1.15, y + Math.sin(an) * rr * 1.15); ctx.lineTo(x + Math.cos(an + 0.35) * rr * 1.45, y + Math.sin(an + 0.35) * rr * 1.45); }
+    ctx.stroke();
+  }
+  // the lantern hanging from (hx, hy): it swings; a flame (a wisp with a face, if face) and its glow
+  function lantern(ctx, K, C, hk, opts) {
+    const r = K.r;
+    const L = lag(K, 'lant', [[hk[0], hk[1] + 0.42 * r]], 1.3, 0.12, () => 1.4)[0];
+    ctx.strokeStyle = C.trim; ctx.lineWidth = 0.05 * r; ctx.beginPath(); ctx.moveTo(hk[0], hk[1]); ctx.lineTo(L[0], L[1] - 0.24 * r); ctx.stroke();
+    const g = K.glow;
+    ctx.fillStyle = C.flash ? G(0.6) : G(0.36); ctx.beginPath(); circle(ctx, L[0], L[1], 0.52 * r * g); ctx.fill();
+    ctx.fillStyle = C.flash ? G(0.4) : G(0.55); ctx.beginPath(); circle(ctx, L[0], L[1], 0.34 * r * g); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(L[0] - 0.2 * r, L[1] - 0.22 * r); ctx.lineTo(L[0] + 0.2 * r, L[1] - 0.22 * r); ctx.lineTo(L[0] + 0.17 * r, L[1] + 0.26 * r); ctx.lineTo(L[0] - 0.17 * r, L[1] + 0.26 * r); ctx.closePath();
+    ctx.fillStyle = C.hole; ctx.fill(); ctx.strokeStyle = C.trim; ctx.lineWidth = 0.06 * r; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(L[0] - 0.27 * r, L[1] - 0.22 * r); ctx.lineTo(L[0], L[1] - 0.4 * r); ctx.lineTo(L[0] + 0.27 * r, L[1] - 0.22 * r); ctx.closePath(); ctx.fillStyle = C.trim; ctx.fill();
+    const f = 1 + 0.18 * Math.sin(K.t * 13) + 0.1 * Math.sin(K.t * 7.3), sz = 0.15 * r * Math.min(1.4, g), fx = L[0], fy = L[1] + 0.18 * r;
+    ctx.fillStyle = C.flash ? G(0) : G(1); ctx.beginPath(); ctx.moveTo(fx, fy - sz * 2.1 * f); ctx.quadraticCurveTo(fx + sz * 1.05, fy - sz * 0.3, fx, fy); ctx.quadraticCurveTo(fx - sz * 1.05, fy - sz * 0.3, fx, fy - sz * 2.1 * f); ctx.fill();
+    if (opts && opts.face) { ctx.fillStyle = C.hole; ctx.beginPath(); circle(ctx, fx - sz * 0.28, fy - sz * 0.55, sz * 0.16); circle(ctx, fx + sz * 0.22, fy - sz * 0.55, sz * 0.16); ctx.fill(); }
+    return L;
+  }
+  // his breath: a few puffs leaving the hood every couple of seconds
+  function breath(ctx, K, C, mouth) {
+    const r = K.r, ph = (K.t % 2.4) / 2.4;
+    if (ph >= 0.55) return;
+    const u = ph / 0.55, mx = mouth[0] + 0.3 * r, my = mouth[1] + 0.2 * r;
+    for (let i = 0; i < 3; i++) {
+      const k = u - i * 0.12; if (k <= 0) continue;
+      ctx.fillStyle = G((K.dy > 0.5 ? 0.45 : 0.75) * (1 - k));
+      ctx.beginPath(); circle(ctx, mx + (0.3 + k * 1.1) * r, my - k * 0.8 * r, (0.1 + k * 0.25) * r); ctx.fill();
+    }
+  }
+  function crookPole(ctx, K, C) {
+    const r = K.r;
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = C.hole; ctx.lineWidth = 0.2 * r; ctx.beginPath(); ctx.moveTo(K.cb[0], K.cb[1]); ctx.lineTo(K.ctop[0], K.ctop[1]); ctx.stroke();
+    ctx.strokeStyle = C.trim; ctx.lineWidth = 0.12 * r; ctx.stroke();
+  }
+
+  // ---- the lantern-bearer as he is, on the new motion; opts add the touches
+  //   hover: he floats a hair off the floor · glow: the lantern lights the air round it, and his eyes glow
+  //   motes: soul-light rising off his hem · mantle: a dark, tattered capelet · tip: the hood's point flops and swings
+  function drawClassic(ctx, r, P, K, e, o) {
+    const ink = P.detail, bone = P.outline || P.fill, hole = ink === G(1) ? G(0) : ink, Bp = K.Bp, t = K.t, flash = P.fill !== G(1);
+    // soul-light rising off him (behind)
+    if (o.motes && K.dy < 0.5) {
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const ph = (t * 0.35 + i / 6) % 1, x0 = lerp(-0.75, 0.85, (i * 0.37) % 1);
+        const p = Bp(x0, 0); circle(ctx, p[0] + Math.sin(t * 1.8 + i * 2) * 0.12 * r, p[1] - ph * 2.2 * r, (0.07 * (1 - ph) + 0.015) * r);
+      }
+      ctx.fillStyle = flash ? G(0.4) : G(0.62); ctx.fill();
+    }
+    // the hood's point: it sways behind his motion (a floppy tip if o.tip)
+    const pk0 = Bp(-0.15, -3.15);
+    let peak = lag(K, 'peak', [pk0], 2.4, 0.45, () => 0.35)[0], tip = null;
+    if (o.tip) tip = chain(K, 'tip', peak, -Math.PI * 0.62, 2, 0.24 * r, 2.4, 0.35, -0.55);
+    // the hem: its points trail and flutter
+    const hem = [];
+    for (let i = 0; i <= 7; i++) { const u = i / 7, b = Bp(0.95 - 1.9 * u, 0); hem.push(lag(K, 'hem' + i, [[b[0], b[1] + (i % 2 ? 0.14 : 0) * r]], 2.3 + 0.35 * (i % 3), 0.35, () => 0.55)[0]); }
+    // the robe: from the hood's peak down the front, the ragged hem, up the back
+    ctx.beginPath(); ctx.moveTo(peak[0], peak[1]);
+    let c = Bp(0.75, -2.8), q = Bp(0.55, -2.0); ctx.quadraticCurveTo(c[0], c[1], q[0], q[1]);
+    c = Bp(0.7, -0.9); ctx.quadraticCurveTo(c[0], c[1], hem[0][0], hem[0][1]);
+    for (let i = 1; i <= 7; i++) ctx.lineTo(hem[i][0], hem[i][1]);
+    c = Bp(-0.75, -1.0); q = Bp(-0.6, -2.1); ctx.quadraticCurveTo(c[0], c[1], q[0], q[1]);
+    c = Bp(-0.55, -2.95); ctx.quadraticCurveTo(c[0], c[1], peak[0], peak[1]);
+    ctx.closePath();
+    ctx.fillStyle = P.fill; ctx.fill();
+    if (P.outline) { ctx.strokeStyle = P.outline; ctx.lineWidth = P.lw; ctx.stroke(); }
+    if (tip) { ctx.beginPath(); ribbon(ctx, [Bp(-0.2, -2.95), ...tip], 0.3 * r, 0.06 * r); ctx.fillStyle = P.fill; ctx.fill(); if (P.outline) { ctx.strokeStyle = P.outline; ctx.lineWidth = P.lw; ctx.stroke(); } ctx.beginPath(); const tp = tip[tip.length - 1]; circle(ctx, tp[0], tp[1], 0.08 * r); ctx.fillStyle = bone; ctx.fill(); }
+    // folds
+    ctx.strokeStyle = G(0.6); ctx.lineWidth = 0.07 * r; ctx.lineCap = 'round'; ctx.beginPath();
+    q = Bp(-0.2, -1.6); ctx.moveTo(q[0], q[1]); c = Bp(-0.3, -0.7); q = hem[6]; ctx.quadraticCurveTo(c[0], c[1], lerp(q[0], hem[5][0], 0.5), q[1] - 0.12 * r);
+    q = Bp(0.25, -1.5); ctx.moveTo(q[0], q[1]); q = Bp(0.35, -0.1); ctx.lineTo(q[0], q[1]); ctx.stroke();
+    // a dark capelet over his shoulders, its edge torn into tongues that swing
+    if (o.mantle) {
+      const top = [Bp(-0.62, -2.18), Bp(0.5, -2.08)], tongues = [];
+      for (let i = 0; i < 6; i++) { const u = i / 5, b = Bp(lerp(0.62, -0.72, u), -1.5 + Math.sin(u * Math.PI) * 0.12); tongues.push(lag(K, 'cape' + i, [[b[0], b[1] + (i % 2 ? 0.12 : 0) * r]], 2.2 + 0.3 * (i % 3), 0.35, () => 0.7)[0]); }
+      ctx.beginPath(); ctx.moveTo(top[1][0], top[1][1]);
+      c = Bp(0.68, -1.9); ctx.quadraticCurveTo(c[0], c[1], tongues[0][0], tongues[0][1]);
+      for (let i = 1; i < 6; i++) { const m = [(tongues[i - 1][0] + tongues[i][0]) / 2, (tongues[i - 1][1] + tongues[i][1]) / 2 - 0.14 * r]; ctx.lineTo(m[0], m[1]); ctx.lineTo(tongues[i][0], tongues[i][1]); }
+      c = Bp(-0.78, -1.95); ctx.quadraticCurveTo(c[0], c[1], top[0][0], top[0][1]);
+      c = Bp(-0.05, -2.35); ctx.quadraticCurveTo(c[0], c[1], top[1][0], top[1][1]); ctx.closePath();
+      ctx.fillStyle = flash ? G(0.75) : G(0.26); ctx.fill(); ctx.strokeStyle = bone; ctx.lineWidth = 0.05 * r; ctx.stroke();
+      // a clasp
+      q = Bp(0.38, -2.06); ctx.beginPath(); circle(ctx, q[0], q[1], 0.09 * r); ctx.fillStyle = bone; ctx.fill();
+    }
+    // the hood's dark, and his eyes: living, they glint (and close, now and then)
+    const hc = Bp(0.28, -2.45), hx = hc[0], hy = hc[1];
+    ctx.fillStyle = hole; ctx.beginPath(); ctx.ellipse(hx, hy, 0.3 * r, 0.36 * r * K.sy, 0.2, 0, TAU); ctx.fill();
+    const look = K.sway * 0.3, er = (o.glow ? 0.062 : 0.05) * r, b = K.blink;
+    const eyes = [[hx + 0.12 * r + look, hy - 0.04 * r], [hx - 0.06 * r + look, hy - 0.02 * r]];
+    if (o.glow && K.dy < 0.5) { ctx.fillStyle = G(0.3); ctx.beginPath(); for (const [x, y] of eyes) { ctx.moveTo(x + er * 2.2, y); ctx.ellipse(x, y, er * 2.2, er * 2.2 * Math.max(0.5, b), 0, 0, TAU); } ctx.fill(); }
+    ctx.fillStyle = K.dy > 0.5 ? G(0.5) : G(1); ctx.beginPath();
+    for (const [x, y] of eyes) { ctx.moveTo(x + er, y); ctx.ellipse(x, y, er, er * b, 0, 0, TAU); }
+    ctx.fill();
+    // the crook and its lantern (held high to raise); the lantern swings from the hook
+    const bx = K.cb, top = K.ctop, hk = [top[0] + 0.5 * r, top[1] - 0.25 * r];
+    ctx.strokeStyle = bone; ctx.lineWidth = 0.12 * r; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(bx[0], bx[1]); ctx.lineTo(top[0], top[1]); ctx.quadraticCurveTo(top[0] + 0.1 * r, top[1] - 0.5 * r, hk[0], hk[1]); ctx.stroke();
+    const L = lag(K, 'lant', [[hk[0], hk[1] + 0.5 * r]], 1.3, 0.12, () => 1.4)[0];
+    ctx.lineWidth = 0.05 * r; ctx.beginPath(); ctx.moveTo(hk[0], hk[1]); ctx.lineTo(L[0], L[1] - 0.25 * r); ctx.stroke();
+    const glow = K.glow;
+    if (o.glow) { ctx.fillStyle = flash ? G(0.5) : G(0.3); ctx.beginPath(); circle(ctx, L[0], L[1], 0.62 * r * glow); ctx.fill(); ctx.fillStyle = flash ? G(0.35) : G(0.42); ctx.beginPath(); circle(ctx, L[0], L[1], 0.4 * r * glow); ctx.fill(); }
+    ctx.fillStyle = hole; ctx.strokeStyle = bone; ctx.lineWidth = 0.06 * r;
+    ctx.beginPath(); ctx.rect(L[0] - 0.2 * r, L[1] - 0.25 * r, 0.4 * r, 0.5 * r); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(L[0], L[1] - 0.25 * r); ctx.lineTo(L[0], L[1] + 0.25 * r); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(L[0] - 0.26 * r, L[1] - 0.28 * r); ctx.lineTo(L[0], L[1] - 0.42 * r); ctx.lineTo(L[0] + 0.26 * r, L[1] - 0.28 * r); ctx.closePath(); ctx.fillStyle = bone; ctx.fill();
+    { const f = 1 + 0.18 * Math.sin(t * 13) + 0.1 * Math.sin(t * 7.3), sz = 0.14 * r * Math.min(1.5, glow), fx = L[0], fy = L[1] + 0.18 * r;
+      ctx.fillStyle = bone; ctx.beginPath(); ctx.moveTo(fx, fy - sz * 1.9 * f); ctx.quadraticCurveTo(fx + sz * 0.9, fy - sz * 0.4, fx, fy); ctx.quadraticCurveTo(fx - sz * 0.9, fy - sz * 0.4, fx, fy - sz * 1.9 * f); ctx.fill(); }
+    if (!o.glow && glow > 0.5) { ctx.strokeStyle = G(0.5); ctx.lineWidth = 0.04 * r; ctx.beginPath(); circle(ctx, L[0], L[1], 0.55 * r * glow); ctx.stroke(); }
+    // the hand on the crook, and (casting, raising) the other hand out, a ring at its palm
+    ctx.strokeStyle = bone; ctx.lineWidth = 0.26 * r; ctx.lineCap = 'round';
+    q = Bp(0.4, -1.95); ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(K.grip[0], K.grip[1]); ctx.stroke();
+    const out = Math.max(clamp(K.cast, 0, 1), clamp(K.raise, 0, 1));
+    if (out > 0.15) {
+      q = Bp(-0.1, -2.0); ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(lerp(q[0], K.hand[0], Math.min(1, out)), lerp(q[1], K.hand[1], Math.min(1, out))); ctx.stroke();
+      if (out > 0.4) {
+        const [x, y] = K.hand, rr = (0.3 + 0.06 * Math.sin(t * 20)) * r * Math.min(1, out);
+        ctx.strokeStyle = G(0.85); ctx.lineWidth = 0.05 * r; ctx.beginPath(); circle(ctx, x, y, rr);
+        if (o.glow) for (let i = 0; i < 4; i++) { const an = t * 4 + i * TAU / 4; ctx.moveTo(x + Math.cos(an) * rr * 1.2, y + Math.sin(an) * rr * 1.2); ctx.lineTo(x + Math.cos(an + 0.35) * rr * 1.5, y + Math.sin(an + 0.35) * rr * 1.5); }
+        ctx.stroke();
+      }
+    }
+    // his breath: a few puffs leaving the hood every couple of seconds
+    const ph = (t % 2.4) / 2.4;
+    if (ph < 0.55) {
+      const u = ph / 0.55, mx = hx + 0.3 * r, my = hy + 0.15 * r;
+      for (let i = 0; i < 3; i++) {
+        const k = u - i * 0.12; if (k <= 0) continue;
+        ctx.fillStyle = G((K.dy > 0.5 ? 0.45 : 0.75) * (1 - k));
+        ctx.beginPath(); circle(ctx, mx + (0.3 + k * 1.1) * r, my - k * 0.8 * r, (0.1 + k * 0.25) * r); ctx.fill();
+      }
+    }
+  }
+
+  const LOOKS = [
+    { name: '(1) as he is, moving better', draw: (c, r, P, K, e) => drawClassic(c, r, P, K, e, {}), hover: 0 },
+    { name: '(2) + soul-light', draw: (c, r, P, K, e) => drawClassic(c, r, P, K, e, { glow: true, motes: true }), hover: 1 },
+    { name: '(3) + capelet and a floppy hood', draw: (c, r, P, K, e) => drawClassic(c, r, P, K, e, { glow: true, motes: true, mantle: true, tip: true }), hover: 1 },
+  ];
+  function rig(ctx, r, Pp, a, e, LK) {
+    ctx.rotate(-(a.facing.y + a.lean.y)); ctx.scale(a.sx === undefined ? 1 : a.sx, 1);
+    ctx.translate(0, r - (a.bob || 0));
+    const K = solveNecro(a, e, LK);
+    ctx.lineJoin = 'round';
+    LK.draw(ctx, r, Pp, K, e);
+  }
+
+  // =====================================================================================================
+  // THE PAGE
+  // =====================================================================================================
+  function mkE() { const d = B.necro; return { id: 2, body: 'necro', r: d.r, speed: d.speed, def: d, x: 0, y: 0, vx: 0, vy: 0, facing: 0, adir: 0, state: 'move', st: 0, atk: null, dist: 0, pose: 'idle', dying: false }; }
+  function drawOn(ctx, a, e, fn) {
+    ctx.save();
+    ctx.translate(a.x + a.rx.y, a.y + (a.bob || 0) + a.ry.y);
+    ctx.rotate(a.axis); ctx.translate(a.off.y, 0); ctx.rotate(-a.axis);
+    ctx.rotate(a.facing.y + a.lean.y);
+    ctx.scale(a.pop.y, a.pop.y); ctx.lineJoin = 'round';
+    fn(ctx); ctx.restore();
+  }
+  const drawVer = (ctx, a, e, L, Pp) => (L ? drawOn(ctx, a, e, (c) => rig(c, a.r, Pp || P, a, e, L)) : PZ.Rigs.draw(ctx, a, e, Pp || P, 1));
+  const VERS = [['now', null], ...LOOKS.map((L) => [L.name, L])];
+  function cell(parent, label, w, h, draw) {
+    const d = document.createElement('div'); d.className = 'cell';
+    const c = document.createElement('canvas'); c.width = w; c.height = h; d.appendChild(c);
+    const l = document.createElement('div'); l.className = 'lbl'; l.textContent = label; l.style.width = (w - 12) + 'px'; d.appendChild(l);
+    parent.appendChild(d);
+    const ctx = c.getContext('2d'); ctx.lineJoin = 'round';
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h); draw(ctx, w, h); tint(ctx, w, h);
+  }
+  const scratch = document.createElement('canvas').getContext('2d');
+  function floor(ctx, x0, w, y, dist, z) {
+    ctx.strokeStyle = G(0.3); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + w, y);
+    const sp = 46; for (let x = -((dist * z) % sp); x < w; x += sp) { if (x < 0) continue; ctx.moveTo(x0 + x, y); ctx.lineTo(x0 + x - 8, y + 7); }
+    ctx.stroke();
+  }
+
+  // ---- 1. poses
+  const POSES = [['idle', 'idle', 0], ['walk', 'walk', 0.8], ['cast (soul-fire)', 'cast', 0], ['raise (a crowd)', 'raise', 0], ['kneel (a champion)', 'kneel', 0], ['last breath', 'kneel', 0, true], ['hit flash', 'idle', 0, false, true]];
+  const Z1 = 2.2;
+  const looksEl = document.getElementById('looks');
+  for (const [vn, L] of VERS) {
+    const row = document.createElement('div'); row.className = 'row'; row.style.marginBottom = '10px'; looksEl.appendChild(row);
+    for (const [pn, pose, v, dying, flash] of POSES) cell(row, vn + ' · ' + pn, 172, 290, (ctx, w, h) => {
+      const e = mkE(); const a = PZ.Rigs.createAnim(e);
+      e.pose = pose; e.dying = !!dying; e.vx = v * e.speed;
+      for (let i = 0; i < 100; i++) { e.dist += Math.abs(e.vx) / 60; PZ.Rigs.updateAnim(a, e, 0, 0, 1 / 60); if (L) { scratch.save(); drawVer(scratch, a, e, L); scratch.restore(); } }
+      ctx.save(); ctx.translate(w / 2 - 22, h - 40 - 1.0 * e.r * Z1); ctx.scale(Z1, Z1);
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.arc(0, 0, e.r, 0, TAU); ctx.stroke();
+      drawVer(ctx, a, e, L, flash ? FLASH : P); ctx.restore();
+      ctx.strokeStyle = G(0.3); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(8, h - 40); ctx.lineTo(w - 8, h - 40); ctx.stroke();
+    });
+  }
+
+  // ---- 2 & 3. the loop
+  const TL = [['drifting', 'idle', 1.6, 0], ['walking', 'walk', 1.8, 0.8], ['soul-fire', 'cast', 0.75, 0], ['', 'idle', 0.9, 0], ['RISE: a crowd', 'raise', 1.3, 0], ['walking', 'walk', 1.4, 0.8],
+    ['he kneels: a champion', 'kneel', 2.7, 0], ['', 'idle', 0.8, 0], ['soul-fire', 'cast', 0.75, 0], ['', 'idle', 0.8, 0], ['his last breath', 'kneel', 2.6, 0, true]];
+  const TLT = TL.reduce((s, x) => s + x[2], 0);
+  function drive(e, T) {
+    let u = T % TLT, i = 0; while (u > TL[i][2]) { u -= TL[i][2]; i++; }
+    const s = TL[i]; e.pose = s[1]; e.vx = s[3] * e.speed; e.dying = !!s[4]; return s[0];
+  }
+  const Z = 2.6, PW = 330, PH = 330;
+  const mcv = document.createElement('canvas'); mcv.width = PW * 4; mcv.height = PH; document.getElementById('motion').appendChild(mcv);
+  const mctx = mcv.getContext('2d'); mctx.lineJoin = 'round';
+  const LW = 330, LH = 230;
+  const lcv = document.createElement('canvas'); lcv.width = LW * 3; lcv.height = LH; document.getElementById('live').appendChild(lcv);
+  const lctx = lcv.getContext('2d'); lctx.lineJoin = 'round';
+  const e = mkE();
+  const anims = VERS.map(() => PZ.Rigs.createAnim(e)), lanims = LOOKS.map(() => PZ.Rigs.createAnim(e));
+  const you = { id: 1, body: 'brute', r: B.brute.r, speed: B.brute.speed, def: B.brute, x: 0, y: 0, vx: 0, vy: 0, facing: Math.PI, adir: Math.PI, state: 'move', st: 0, atk: null, dist: 0 };
+  const youA = PZ.Rigs.createAnim(you);
+  const king = { id: 3, body: 'kingRisen', r: B.kingRisen.r, speed: B.kingRisen.speed, def: B.kingRisen, x: 0, y: 0, vx: 0, vy: 0, facing: 0, adir: 0, state: 'move', st: 0, atk: null, pattern: null, dist: 0, stunT: 0, vulnT: 0 };
+  const kingA = PZ.Rigs.createAnim(king);
+  let last = 0, T = 0, label = '';
+  function frame(now) {
+    const dt = (last ? Math.min(0.05, (now - last) / 1000) : 1 / 60) * RATE; last = now; T += dt;
+    label = drive(e, T); e.dist += Math.abs(e.vx) * dt;
+    for (const a of anims) PZ.Rigs.updateAnim(a, e, 0, 0, dt);
+    for (const a of lanims) PZ.Rigs.updateAnim(a, e, 0, 0, dt);
+    PZ.Rigs.updateAnim(youA, you, 0, 0, dt); PZ.Rigs.updateAnim(kingA, king, 0, 0, dt);
+    mctx.fillStyle = '#000'; mctx.fillRect(0, 0, mcv.width, mcv.height);
+    VERS.forEach(([vn, L], i) => {
+      const x0 = i * PW, gy = PH - 40;
+      floor(mctx, x0 + 6, PW - 12, gy, e.dist, Z);
+      mctx.save(); mctx.translate(x0 + PW / 2 - 30, gy - 1.0 * e.r * Z); mctx.scale(Z, Z); drawVer(mctx, anims[i], e, L); mctx.restore();
+      mctx.fillStyle = G(0.75); mctx.font = '12px Consolas, monospace'; mctx.fillText(vn, x0 + 10, 18);
+      mctx.fillStyle = G(1); mctx.fillText(label, x0 + 10, PH - 12);
+      if (i) { mctx.fillStyle = G(0.25); mctx.fillRect(x0, 0, 1, PH); }
+    });
+    tint(mctx, mcv.width, mcv.height);
+    lctx.fillStyle = '#000'; lctx.fillRect(0, 0, lcv.width, lcv.height);
+    LOOKS.forEach((L, i) => {
+      const x0 = i * LW, gy = LH - 40;
+      floor(lctx, x0 + 6, LW - 12, gy, e.dist, 1);
+      lctx.save(); lctx.translate(x0 + 70, gy - 1.25 * king.r); PZ.Rigs.draw(lctx, kingA, king, P, 1); lctx.restore();
+      lctx.save(); lctx.translate(x0 + LW / 2 + 10, gy - e.r); drawVer(lctx, lanims[i], e, L); lctx.restore();
+      lctx.save(); lctx.translate(x0 + LW - 40, gy - 4); PZ.Rigs.draw(lctx, youA, you, PLAYER, 1); lctx.restore();
+      lctx.fillStyle = G(0.75); lctx.font = '12px Consolas, monospace'; lctx.fillText(L.name, x0 + 10, 18);
+      if (i) { lctx.fillStyle = G(0.25); lctx.fillRect(x0, 0, 1, LH); }
+    });
+    tint(lctx, lcv.width, lcv.height);
+    if (!STILL) requestAnimationFrame(frame);
+  }
+  if (STILL) { const t0 = Number(qs.get('t') || 3); for (let k = 0; k < t0 * 60; k++) frame(k * (1000 / 60)); } else requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

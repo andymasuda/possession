@@ -1026,7 +1026,7 @@
           // ---- the Necromancer
           case 'necrocast':
             if (ev.kind === 'crowd') { this.kingText = { text: spaced('RISE'), t: 1.8 }; A.scrape(); cam.addTrauma(0.15); fx.wave(ev.x, ev.y - 40, 900, 8, 0.8); }
-            else if (ev.kind === 'flare') { fx.ring(ev.x, ev.y, 115, 20, ev.tell, 2, 1); }
+            else if (ev.kind === 'flare') { fx.ring(ev.x, ev.y, ev.R || 115, 20, ev.tell, 2, 1); }
             else fx.ring(ev.x, ev.y - 40, 40, 6, ev.tell, 1.5, 0.9);
             break;
           case 'soulfire':
@@ -2063,7 +2063,9 @@
         PZ.Rigs.updateAnim(a, e, x, y, e.isPlayer || e.still || e.living ? dtP : dtW); // (the Still and the Necromancer keep their own time)
         // struck bodies tremble while the hit-stop holds the world
         if (s.hitStop > 0 && a.flash > 0) { a.x += (Math.random() - 0.5) * 3.2; a.y += (Math.random() - 0.5) * 3.2; }
-        if (a.dashing && e.state === 'strike') {
+        // (not for the standing figures: the King and his steed draw their own motion, and a copy of their whole
+        // rig per stamp, ten alive at once, is far too heavy)
+        if (a.dashing && e.state === 'strike' && !PZ.Rigs.UPRIGHT[e.body]) {
           a.stampT -= e.isPlayer ? dtP : Math.max(dtW, 0.001);
           if (a.stampT <= 0) { this.fx.stamp(a, e, 0.22, 0.55); a.stampT = 0.022; }
         }

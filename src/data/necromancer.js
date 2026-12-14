@@ -2,7 +2,8 @@
 // The only living thing down here, and the reason the dead get up. He keeps living time: his dead freeze
 // when you stop, as everything does, but he doesn't. His casts, his walk and his soul-fire run on real time.
 //  I · THE PROCESSION: six of his dead carry him round the hall on a palanquin. He can't be reached up
-//      there. Kill his carriers (he raises new ones into empty places, slowly); at three left it falls.
+//      there. Kill his carriers (he raises new ones into empty places, slowly); at two left it falls.
+//      Each carrier you kill, he answers: the procession halts and soul-fire bursts from the palanquin.
 //  II · THE STEED: he kneels and raises the King's steed (the King's beast patterns: pounce, maul, shriek, charge).
 //  III · THE KING: when the steed falls, he raises its rider: the Bone King on his feet, with his
 //      sentence (three blows; parry all three to break his guard), his thrust and his blades.
@@ -24,11 +25,12 @@
       speed: 62, // px/s at the palanquin's centre with all six carriers; slower with fewer
       slots: [[-80, -78], [0, -78], [80, -78], [-80, 78], [0, 78], [80, 78]], // [ahead, beside] of its centre
       bodies: ['brute', 'warden', 'brute', 'warden', 'brute', 'warden'],
-      fallAt: 3, // carriers left when it falls
+      fallAt: 2, // carriers left when it falls
+      retort: { R: 190, tell: 0.75 }, // a carrier falls: the procession halts and a burst leaves the palanquin (real s)
       reraise: 10, reraiseAdd: 4, // real s from a carrier's death to a ring for a new one in its place (each time longer)
     },
     // soul-fire from his lantern: a fan of slow bolts that fly on living time (they don't wait for you)
-    bolt: { every: [0, 3.6, 0, 0, 3.6], // (none while a champion stands: his will goes into holding it together)
+    bolt: { every: [0, 2.8, 0, 0, 3.6], // (none while a champion stands: his will goes into holding it together)
             tell: 0.75, n: [0, 3, 3, 3, 3], spread: 0.26, speed: 230, r: 8, life: 4.5 },
     // the mass raise: a crowd out of the floor at once (the rings wait on world time, like every raise)
     crowd: { first: 10, every: 21, tell: 1.3, n: [0, 4, 4, 3, 3], cap: 7, bodies: ['rat', 'rat', 'hound', 'leech', 'archer', 'brute', 'bomber', 'hound'] },
@@ -105,9 +107,10 @@
     const N = s.necro, P = NECRO.pal, pl = N.pal, p = s.player;
     const alive = carriersAlive(N);
     if (alive <= P.fallAt) { fall(s); return; }
-    // the palanquin: slower, and listing toward its empty places, as its carriers fall
-    const k = alive / 6;
-    pl.u += (P.speed * (0.35 + 0.65 * k) * wdt) / ((P.rx + P.ry) / 2);
+    // the palanquin: slower, and listing toward its empty places, as its carriers fall (and halted while he
+    // answers a fallen carrier, so his burst lands where its ring showed)
+    const k = (N.cast && N.cast.kind === 'flare') ? 0 : alive / 6;
+    if (k) pl.u += (P.speed * (0.35 + 0.65 * k) * wdt) / ((P.rx + P.ry) / 2);
     pl.x = P.cx + Math.cos(pl.u) * P.rx; pl.y = P.cy + Math.sin(pl.u) * P.ry;
     pl.h = Math.atan2(Math.cos(pl.u) * P.ry, -Math.sin(pl.u) * P.rx);
     let lean = 0;
@@ -146,7 +149,7 @@
     }
     G().cancelRaises(s, (r) => r.opts.carrier !== undefined);
     n.anchored = false; n.pose = 'kneel';
-    N.cast = null; N.stunT = 1.3;
+    N.cast = null; N.stunT = 1.3; N.retort = 0;
     G().ev(s, 'palfall', { x: pl.x, y: pl.y, h: pl.h, id: n.id });
     PZ.Bosses.phaseTurn(s, n, 2, 'THE PROCESSION FALLS', 'he raises the King\'s steed');
     N.next = 'kingBeast';
@@ -279,7 +282,7 @@
     // the carriers he raises into empty places (only while carried; his casts don't hold it up)
     if (carried(N)) for (const sl of N.slots) {
       if ((sl.unit && sl.unit.alive) || sl.pend) continue;
-      if (sl.unit && !sl.unit.alive) { sl.unit = null; sl.t = NECRO.pal.reraise + NECRO.pal.reraiseAdd * (N.reraised || 0); }
+      if (sl.unit && !sl.unit.alive) { sl.unit = null; sl.t = NECRO.pal.reraise + NECRO.pal.reraiseAdd * (N.reraised || 0); N.retort = (N.retort || 0) + 1; }
       sl.t -= dt;
       if (sl.t <= 0) {
         const [x, y] = slotPos(N, sl.i);
@@ -298,6 +301,8 @@
       if (c.t >= c.tell) { N.cast = null; release(s, c); }
       return;
     }
+    // carried: each carrier you've killed, he answers with a burst from the palanquin
+    if (carried(N) && N.retort > 0) { N.retort--; begin(s, 'flare'); return; }
     // on foot (from the beast on): he keeps his distance, behind his champion if he has one
     if (!carried(N)) walk(s, n, dt, d, a);
     if (N.phase === 4 && d < NECRO.flare.near + p.r && !(N.flareCd > 0)) { begin(s, 'flare'); return; }
@@ -325,10 +330,11 @@
   }
   function begin(s, kind) {
     const N = s.necro, n = N.unit;
-    const tell = kind === 'crowd' ? NECRO.crowd.tell : kind === 'flare' ? NECRO.flare.tell : NECRO.bolt.tell;
+    const ret = kind === 'flare' && carried(N);
+    const tell = kind === 'crowd' ? NECRO.crowd.tell : ret ? NECRO.pal.retort.tell : kind === 'flare' ? NECRO.flare.tell : NECRO.bolt.tell;
     N.cast = { kind, t: 0, tell };
-    n.pose = kind === 'crowd' ? 'raise' : 'cast';
-    G().ev(s, 'necrocast', { x: n.x, y: n.y, id: n.id, kind, tell });
+    n.pose = kind === 'crowd' || ret ? 'raise' : 'cast';
+    G().ev(s, 'necrocast', { x: n.x, y: n.y, id: n.id, kind, tell, R: ret ? NECRO.pal.retort.R : kind === 'flare' ? NECRO.flare.R : 0 });
   }
   function release(s, c) {
     const N = s.necro, n = N.unit, p = s.player, Gm = G();
@@ -342,7 +348,8 @@
       Gm.ev(s, 'soulfire', { x: n.x, y: n.y - 30, ang: a, id: n.id });
     } else if (c.kind === 'flare') {
       N.flareCd = NECRO.flare.cd;
-      Gm.blast(s, n.x, n.y, NECRO.flare.R, 1, 340, n, 'enemy', n.id);
+      if (carried(N)) Gm.blast(s, n.x, n.y, NECRO.pal.retort.R, 1, 340, n, 'enemy', n.id, { spare: (t) => t.carrier !== undefined });
+      else Gm.blast(s, n.x, n.y, NECRO.flare.R, 1, 340, n, 'enemy', n.id);
     } else crowd(s);
   }
   // a crowd out of the floor: rings at the hall's spawn places, away from you (bodies for you, no essence)
