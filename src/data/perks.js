@@ -70,7 +70,6 @@
     { id: 'ricochet', name: 'Ricochet', tag: 'form', kind: 'shot', rarity: 'common', desc: 'Your bolts bounce off walls twice: shots, parried bolts, shrapnel, echoes.', apply: (m) => { m.ricochet = true; } },
     { id: 'payload', name: 'Payload', tag: 'form', kind: 'blast', rarity: 'common', desc: 'Your Bomber host explodes 30% wider, and the ejection grace after is 1 s.', apply: (m) => { m.payload = true; } },
     { id: 'shrapnel', name: 'Shrapnel', tag: 'form', kind: 'blast', rarity: 'common', desc: 'Explosions you cause (a Bomber host, Haunt) fling 6 bolts.', apply: (m) => { m.shrapnel = true; } },
-    { id: 'undertow', name: 'Undertow', tag: 'form', kind: 'hook', rarity: 'common', desc: 'What your hook drags in arrives stunned for 1 s.', apply: (m) => { m.undertow = true; } },
     { id: 'mercies', name: 'Small Mercies', tag: 'form', kind: 'small', rarity: 'common', desc: 'Hosts born with 2 HP or less deal +1 damage.', apply: (m) => { m.mercies = true; } },
     // ---- Economy / route ----
     { id: 'robber', name: 'Grave Robber', tag: 'economy', rarity: 'common', desc: '+1 essence for each elite you kill and each floor you clear clean.', apply: (m) => { m.robber = true; } },
@@ -132,7 +131,7 @@
       momentum: false, gorge: false, corpseBloom: false, juggernaut: false, concussion: false, executioner: false, overkill: false,
       cleave: false, riposte: false, gore: false, skewer: false, volley: false, ricochet: false, shrapnel: false, mercies: false,
       robber: false, tithe: false,
-      undertow: false, carrion: false, pyre: false, deathThroes: false, soulLeap: false, headhunter: false, secondLook: false, pallbearer: false,
+      carrion: false, pyre: false, deathThroes: false, soulLeap: false, headhunter: false, secondLook: false, pallbearer: false,
       legion: false, mirror: false, knell: false, thorns: false, eternal: false, echo: false,
       marionette: false, poltergeist: false, reaper: false,
       tags: {}, resonant: {},

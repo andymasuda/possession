@@ -62,7 +62,8 @@
     pallbearerTime: 5, // Pallbearer: world seconds the host you left fights at your side
     hookHeavyHp: 5, // a hook drags anything born with less HP to its thrower; at this or more (a boss, a carrier) it drags the thrower instead
     hookHold: 0.4, // world seconds a Gravedigger stands still to haul in what it caught
-    undertowStun: 1, // Undertow: world seconds what your hook drags in is stunned
+    hookFollow: 1.2, // your Gravedigger's hook: world seconds after a catch in which your next attack is the grapnel swing
+    hookStun: 0.6, // your Gravedigger's hook: world seconds what it drags in is stunned (was the Undertow perk, 1 s)
     headhunterMax: 5, // Headhunter: most essence a Keyholder kill pays (1 for each enemy still standing)
     concussionStun: 1, // Concussion: world seconds added to every stun you cause (parries, knells, a dazed beast, a broken guard)
     rotMul: 1.0,

@@ -1301,8 +1301,16 @@
     // attacks
     const parrying = p.parryT > 0 || p.parryRec > 0;
     if (p.body !== 'spirit' && p.atk) {
-      if (p.state === 'move' && p.cd <= 0 && input.attack && !locked && !parrying) {
+      // the Gravedigger's follow-up: soon after its hook catches, the next attack swings the grapnel, cooldown or not
+      const follow = p.hookFollowT > s.t && p.def.follow && p.atk.kind === 'hook' && !p.legionRestore;
+      if (p.state === 'move' && (p.cd <= 0 || follow) && input.attack && !locked && !parrying) {
         s.consumed.attack = true;
+        if (follow) {
+          const tmpE = { atk: null, def: { attack: p.def.follow }, team: 'player', isPlayer: true };
+          computeAtk(s, tmpE);
+          p.legionRestore = p.atk; p.atk = tmpE.atk; p.hookFollowT = 0; // (put back the moment the swing is done, below)
+          ev(s, 'hookfollow', { id: p.id, x: p.x, y: p.y });
+        }
         beginAttack(s, p, aimAng);
       }
       if (p.state !== 'move') updateAttack(s, p, dt);
@@ -1486,6 +1494,7 @@
     const o = entityById(s, pr.ownerId, true);
     ev(s, 'hooked', { x: t.x, y: t.y, id: t.id, owner: pr.ownerId });
     if (!o || !t.alive) return;
+    if (o.isPlayer && o.def.follow) o.hookFollowT = s.t + s.bal.hookFollow; // follow it up: the grapnel swing is ready
     const d = V.dist(o.x, o.y, t.x, t.y) || 1, gap = d - o.r - t.r - 6;
     if (gap <= 0) return;
     const ux = (t.x - o.x) / d, uy = (t.y - o.y) / d, v = gap * 9; // knockback decays at 9/s: this carries it the gap
@@ -1494,9 +1503,9 @@
     if (heavy) { o.kx += ux * v; o.ky += uy * v; o.knockT = Math.max(o.knockT || 0, 0.3); ev(s, 'haul', { id: o.id, to: t.id }); return; }
     t.kx -= ux * v; t.ky -= uy * v; t.knockT = Math.max(t.knockT || 0, 0.3);
     ev(s, 'haul', { id: t.id, to: o.id });
-    // Undertow: what your hook drags in arrives stunned
-    if (o.isPlayer && s.mods.undertow && !t.def.unkillable) {
-      const stun = s.bal.undertowStun + stunAdd(s);
+    // your hook: what it drags in arrives stunned
+    if (o.isPlayer && !t.def.unkillable) {
+      const stun = s.bal.hookStun + stunAdd(s);
       t.state = 'move'; t.st = 0; t.cd = Math.max(t.cd, stun); t.stunT = Math.max(t.stunT || 0, stun);
     }
   }

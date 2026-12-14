@@ -48,16 +48,13 @@ function throwAt(perks, setupFn) {
 {
   const r = throwAt([], (s) => { const a = enemy(s, 'archer', 250, 0); a.speed = 0; return { a }; });
   check('your hook catches an archer: it comes to your feet', V.dist(r.a.x, r.a.y, r.p.x, r.p.y) < 70 && r.a.hp === r.a.maxHp - 1, 'd=' + V.dist(r.a.x, r.a.y, r.p.x, r.p.y).toFixed(0) + ' hp=' + r.a.hp);
-  const u = throwAt(['undertow'], (s) => { const a = enemy(s, 'archer', 250, 0); a.speed = 0; return { a }; });
-  const plain = throwAt([], (s) => { const a = enemy(s, 'archer', 250, 0); a.speed = 0; return { a, s }; });
-  check('  Undertow: it arrives stunned', u.a.stunT > 0 || u.evs.some((e) => e.type === 'haul'), 'stunT=' + (u.a.stunT || 0).toFixed(2));
 }
 {
-  const s = setup('digger'); grant(s, 'undertow');
+  const s = setup('digger');
   const a = enemy(s, 'archer', 250, 0); a.speed = 0;
   let stunAt = null;
   run(s, (s, i) => (i === 1 ? { attack: true, ax: 1000, ay: 400 } : { ax: 1000, ay: 400 }), () => { if (stunAt === null && a.stunT > 0) stunAt = a.stunT; return s.t > 1.2; }, 1500);
-  check('Undertow: what your hook drags in is stunned for 1 s', stunAt !== null && Math.abs(stunAt - 1) < 0.05, 'stun ' + (stunAt === null ? 'none' : stunAt.toFixed(2)));
+  check('what your hook drags in is stunned for 0.6 s', stunAt !== null && Math.abs(stunAt - PZ.BALANCE_BASE.hookStun) < 0.05, 'stun ' + (stunAt === null ? 'none' : stunAt.toFixed(2)));
 }
 {
   const r = throwAt([], (s) => { const b = enemy(s, 'brute', 250, 0); b.speed = 0; return { b }; });
@@ -90,6 +87,27 @@ function throwAt(perks, setupFn) {
   const pal = PZ.Necro.slotPos(s.necro, 3);
   check('hooking one of the Necromancer\'s carriers drags you to it, not it off the pole', has(evs, 'haul') && V.dist(c.x, c.y, pal[0], pal[1]) < 30, 'carrier off its place by ' + V.dist(c.x, c.y, pal[0], pal[1]).toFixed(0));
 }
-check('Undertow fits the Gravedigger (its form perk)', PZ.formBodies('hook').join() === 'digger');
+{
+  // follow it up: once your hook catches, your next attack swings the grapnel at once (cooldown or not)
+  const s = setup('digger');
+  const b = enemy(s, 'brute', 250, 0); b.speed = 0; // heavy: you are dragged to it
+  const evs = [];
+  let pressed = false, hpBefore = null;
+  run(s, (s, i) => {
+    if (i === 1) return { attack: true, ax: 1000, ay: 400 };
+    if (!pressed && has(evs, 'haul') && s.player.state === 'move') { pressed = true; hpBefore = b.hp; return { attack: true, ax: b.x, ay: b.y }; }
+    return { ax: b.x, ay: b.y };
+  }, () => s.t > 2, 2000, evs);
+  const swing = evs.find((e) => e.type === 'strike' && e.id === s.player.id && e.kind === 'arc');
+  check('after a catch, your next attack swings the grapnel at once', has(evs, 'hookfollow') && !!swing, 'pressed=' + pressed + ' swing=' + !!swing);
+  check('  it lands for 2', hpBefore !== null && hpBefore - b.hp === 2, 'hp ' + hpBefore + ' -> ' + b.hp);
+  check('  then the hook is back in your hand', s.player.atk.kind === 'hook' && !s.player.legionRestore, 'atk=' + s.player.atk.kind);
+  // a miss readies nothing: the hook's cooldown holds
+  const m = setup('digger');
+  const evs2 = [];
+  run(m, (s, i) => (i === 1 || i === 60 ? { attack: true, ax: 1000, ay: 400 } : { ax: 1000, ay: 400 }), () => m.t > 1.2, 1500, evs2);
+  check('  a miss readies no swing', !has(evs2, 'hookfollow') && !evs2.some((e) => e.type === 'strike' && e.kind === 'arc'));
+}
+check('no perk is left that fits only the hook', !PZ.PERKS.some((p) => p.kind === 'hook'));
 
 summary('Gravedigger scenarios');

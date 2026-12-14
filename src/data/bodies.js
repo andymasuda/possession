@@ -98,6 +98,8 @@
       desc: 'Throws a hook on a chain and drags what it catches to its feet. A heavy catch drags it instead.',
       // the hook flies like a bolt to its range; on a catch, game.js hookCatch does the dragging
       attack: { kind: 'hook', windup: 0.9, pWindup: 0.16, strike: 0.05, recover: 0.35, cd: 1.6, dmg: 1, projSpeed: 620, projR: 8, range: 300, knock: 0 },
+      // yours only: once your hook catches something, your next attack (soon after, at once) swings the grapnel
+      follow: { kind: 'arc', R: 64, half: 75 * D, windup: 0.12, pWindup: 0.12, strike: 0.1, recover: 0.3, cd: 1.0, dmg: 2, knock: 260, lunge: 20 },
       ai: { engage: 290, keep: 150, style: 'kite' },
       spring: { f: 3, z: 0.45, r: 1 }, accel: 0.08, aimSlow: 0.5,
     },
