@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · The Bone King, ruined</title>
+<style>
+  body { background: #111; color: #e8e0cc; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 24px; }
+  h1 { letter-spacing: .3em; font-size: 15px; margin: 0 0 4px; }
+  h2 { letter-spacing: .15em; font-size: 13px; margin: 22px 0 6px; }
+  .note { opacity: .7; font-size: 12px; margin: 0 0 12px; max-width: 1100px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; }
+  .cell { border: 1px solid #333; }
+  .cell .lbl { font-size: 11px; opacity: .6; padding: 2px 6px; }
+  canvas { display: block; background: #1a1a1a; }
+  a { color: #e8e0cc; }
+  .pick a { margin-right: 14px; opacity: .55; }
+  .pick a.on { opacity: 1; text-decoration: none; border-bottom: 1px solid; }
+</style>
+</head>
+<body>
+<h1>THE BONE KING · RUINED</h1>
+<p class="note">A mockup. The risen King (phase III of the Necromancer's fight) in three ruined, decayed looks, all on one new motion system. Each pose eases in on springs, and every blow whips past its mark with a smear of the blade before settling, while the windups stay locked to the fight's timing, so parries read the same. His feet step instead of sliding: he steps into each blow and his stance resettles after. His cape and rags hang with their own weight, and flakes of him drift off as he fights. The top row of each section is the King as he is now, drawn by the game's own code. The post pass's ink &amp; bone tint is applied.</p>
+
+<h2>1 · THREE LOOKS</h2>
+<p class="note">(1) the rotted regent: his regalia gone to rot: a moth-eaten mantle with an ermine collar, a stained robe, dried skin still on the skull, a beard of grave-hair, a tall corroded crown with its jewel gone · (2) the broken knight: the plate he wore, ruined: the breastplate burst open over his ribs, a pauldron lost, the skull cracked, the crown slipped and broken, a notched sword with its point snapped, a cape in shreds · (3) the hollow crown: there is almost nothing left of him: a see-through ribcage like his steed's, rags hanging from the bones, a chain of office swinging, and the crown grown into his skull as thorns. Ash rises off him.</p>
+<div id="looks"></div>
+
+<h2>2 · THE FIGHT · SIDE BY SIDE</h2>
+<p class="note">One scripted fight loops through all four: he walks in, gives his sentence (cut, counter-cut, cleave), walks, thrusts, plants his sword for the blades, walks, cuts again; his guard breaks, he roars, he stands.</p>
+<div class="pick" id="speed"></div>
+<div class="row" id="motion"></div>
+
+<h2>3 · GAME SIZE · IN THE FIGHT</h2>
+<p class="note">1:1 with the game: the Necromancer behind, you in a brute.</p>
+<div class="row" id="live"></div>
+
+<script src="../src/vec.js"></script>
+<script src="../src/data/bodies.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script src="beast-rig.js"></script>
+<script>
+(function () {
+  const TAU = Math.PI * 2;
+  const B = PZ.BODIES, G = PZ.Rigs.G, M = PZ.BeastMock;
+  const { spring, stateProgress, bonesPath, inked, circle, clamp, lerp, smooth } = M;
+  const qs = new URLSearchParams(location.search);
+  const STILL = qs.get('still') === '1';
+  const RATE = qs.get('slow') === '1' ? 0.3 : 1;
+  const link = (o) => { const p = new URLSearchParams(location.search); for (const k in o) { if (o[k] === null) p.delete(k); else p.set(k, o[k]); } return '?' + p.toString(); };
+  document.getElementById('speed').innerHTML = `<a href="${link({ slow: null })}" class="${RATE === 1 ? 'on' : ''}">full speed</a><a href="${link({ slow: 1 })}" class="${RATE !== 1 ? 'on' : ''}">slow motion</a>`;
+  const BG = [0x1a, 0x1a, 0x1a], FG = [0xe8, 0xe0, 0xcc];
+  function tint(ctx, w, h) {
+    const img = ctx.getImageData(0, 0, w, h), d = img.data;
+    for (let i = 0; i < d.length; i += 4) { const v = d[i] / 255; d[i] = BG[0] + (FG[0] - BG[0]) * v; d[i + 1] = BG[1] + (FG[1] - BG[1]) * v; d[i + 2] = BG[2] + (FG[2] - BG[2]) * v; }
+    ctx.putImageData(img, 0, 0);
+  }
+  const P = { fill: G(1), detail: G(0) };
+  const PLAYER = { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 };
+  const easeOut = (k) => 1 - Math.pow(1 - k, 3), easeInOut = (k) => (k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2);
+
+  // =====================================================================================================
+  // THE KING'S MOTION (written as it would go into rigs.js: it reads the entity, keeps its state on a.bk)
+  // =====================================================================================================
+  // poses: [grip x, grip y, blade angle, lean, step, jaw] (×r; the angle 0 = the way he faces, +π/2 = down).
+  // The same keys as the game's rig, with the blades reworked: he raises the sword point-down, then drives it
+  const KP = {
+    idle: [0.5, -0.15, 1.05, 0, 0, 0], cutUp: [-0.15, -1.05, -2.3, -0.08, 0, 0.3], cutDown: [0.75, -0.3, 0.55, 0.12, 1, 0],
+    ctrLow: [-0.25, 0.15, 2.5, 0.05, 0, 0], ctrUp: [0.75, -0.95, -0.7, -0.06, 0.6, 0], cleaveUp: [0.05, -1.35, -1.55, -0.12, 0, 0.5],
+    cleaveDown: [0.85, -0.15, 0.35, 0.2, 1, 0], thrustBack: [-0.35, -0.55, 0.05, -0.1, -0.2, 0.2], thrustOut: [0.95, -0.55, 0.0, 0.15, 1.2, 0],
+    bladesUp: [0.32, -1.5, 1.5, -0.1, 0, 0.5], bladesDown: [0.62, -0.98, 1.45, 0.12, 0.45, 0.85],
+    broken: [0.45, 0.05, 1.3, -0.16, -0.3, 0.6], roar: [0.62, -0.98, 1.45, -0.14, 0.2, 0.95],
+  };
+  // each pattern: [the pose it winds up from, the pose it winds up to, the pose it strikes to]
+  const KSEQ = {
+    cut: ['idle', 'cutUp', 'cutDown'], counter: ['cutDown', 'ctrLow', 'ctrUp'], cleave: ['ctrUp', 'cleaveUp', 'cleaveDown'],
+    thrust: ['idle', 'thrustBack', 'thrustOut'], blades: ['idle', 'bladesUp', 'bladesDown'], decree: ['idle', 'bladesUp', 'bladesDown'],
+  };
+  const lerpN = (A, Bq, k) => A.map((v, i) => v + (Bq[i] - v) * k);
+  // where he is headed, and how hard the springs pull him there. A windup follows its progress closely (it
+  // is the parry's tell, so it keeps the fight's timing); a blow is a fast spring that overshoots (the whip
+  // and follow-through); a recovery eases back
+  function kingTarget(e, t) {
+    if (e.stunT > 0 && e.vulnT > 0) return { g: KP.broken, f: 3.2, z: 0.6, crouch: 0.6, head: 0.4 + Math.sin(t * 1.7) * 0.12, broken: 1 };
+    if (e.stunT > 0 && e.state === 'move') return { g: KP.roar, f: 4, z: 0.7, head: -0.45, roar: 1 };
+    const seq = e.atk && e.state !== 'move' ? KSEQ[e.pattern] || KSEQ.cut : null;
+    if (!seq) return { g: KP.idle, f: 3, z: 0.85 };
+    const k = stateProgress(e);
+    if (e.state === 'windup') return { g: lerpN(KP[seq[0]], KP[seq[1]], easeOut(k)), f: 8, z: 0.9, tremble: k > 0.8, crouch: 0.25 * k };
+    if (e.state === 'strike') return { g: KP[seq[2]], f: 11, z: 0.55, strike: 1, crouch: 0.2 };
+    return { g: lerpN(KP[seq[2]], KP.idle, easeInOut(k)), f: 4.5, z: 0.9 };
+  }
+  // two bones from a to t; of the two ways the joint can bend, the one given by pick (-1: the lower)
+  function ik2(a, t, l1, l2, bend) {
+    let dx = t[0] - a[0], dy = t[1] - a[1], d = Math.hypot(dx, dy) || 1;
+    const dc = clamp(d, Math.abs(l1 - l2) + 1, (l1 + l2) * 0.999);
+    const th = Math.atan2(dy, dx), al = Math.acos(clamp((l1 * l1 + dc * dc - l2 * l2) / (2 * l1 * dc), -1, 1));
+    let an = th - bend * al;
+    if (bend === 0) { const a1 = th - al, a2 = th + al; an = Math.sin(a1) > Math.sin(a2) ? a1 : a2; } // the elbow hangs low
+    return [[a[0] + Math.cos(an) * l1, a[1] + Math.sin(an) * l1], [a[0] + dx / d * dc, a[1] + dy / d * dc]];
+  }
+  function solveKing(a, e, LK) {
+    const r = a.r, t = a.t;
+    const bk = a.bk || (a.bk = { lt: t, ch: {}, ld: e.dist || 0, feet: null, trail: [], flakes: [], lag: {}, wasStrike: false, ashT: 0, wx: a.x, wy: a.y });
+    const dt = clamp(t - bk.lt, 0, 0.05); bk.lt = t;
+    const ch = bk.ch, T = kingTarget(e, t);
+    const S = (k, v, f, z) => spring(ch, k, v, f, z, dt);
+    const g = T.g.map((v, i) => S('g' + i, v, T.f, T.z));
+    const [gx, gy, ba0, lean0, step, jaw] = g;
+    const crouch = S('cr', T.crouch || 0, 4, 0.75), headT = S('hd', T.head || 0, 4, 0.55);
+    const vsp = Math.hypot(e.vx, e.vy) / Math.max(1, e.speed);
+    const dash = e.state === 'strike' && e.atk && e.atk.kind === 'dash';
+    const run = S('run', dash ? 0 : Math.min(1, vsp), 3, 1);
+    let dd = (e.dist || 0) - bk.ld; bk.ld = e.dist || 0; if (!(dd >= 0) || dd > 400 || dash) dd = 0; // (lunging, he skids on planted feet)
+    const breath = Math.sin(t * 1.5) * (1 - run);
+    const ba = ba0 + (T.tremble ? Math.sin(t * 70) * 0.03 : 0);
+    // the feet: each stays planted where it stood until it falls too far behind where it should be, then
+    // steps there in an arc (only one foot at a time). Walking, they take turns; striking, the front foot
+    // steps into the blow; after, the stance resettles
+    const gyF = 1.25 * r, lead = Math.min(0.3 * r, vsp * e.speed * 0.12);
+    const rest = [(-0.28 - 0.08 * step) * r + lead, (0.26 + 0.45 * step) * r + lead]; // far (back), near (front)
+    const walking = run > 0.2;
+    if (!bk.feet) bk.feet = rest.map((x) => ({ x, y: gyF, s: -1, x0: x, dur: 0.2, lift: 0 }));
+    for (const f of bk.feet) if (f.s < 0) f.x -= dd;
+    let stepping = bk.feet.some((f) => f.s >= 0);
+    bk.feet.forEach((f, i) => {
+      if (f.s < 0) return;
+      f.s += dt / f.dur;
+      const tx = rest[i] + (walking ? 0.18 * r : 0);
+      if (f.s >= 1) { f.s = -1; f.x = tx; f.y = gyF; return; }
+      f.cx = lerp(f.x0, tx, smooth(f.s)); f.y = gyF - f.lift * Math.sin(Math.PI * f.s);
+    });
+    if (!stepping) {
+      const th = walking ? 0.36 * r : 0.07 * r;
+      let best = -1, bd = th;
+      bk.feet.forEach((f, i) => { const d = Math.abs(f.x - rest[i]); if (d > bd) { bd = d; best = i; } });
+      if (best >= 0) { const f = bk.feet[best]; f.s = 0; f.x0 = f.x; f.cx = f.x; f.dur = walking ? 0.26 : 0.15; f.lift = (walking ? 0.15 : 0.1) * r * Math.min(1, bd / (0.25 * r)); }
+    }
+    const feet = bk.feet.map((f) => [f.s >= 0 ? f.cx : f.x, f.s >= 0 ? f.y : gyF]);
+    const inAir = bk.feet.reduce((m, f) => Math.max(m, f.s >= 0 ? Math.sin(Math.PI * f.s) : 0), 0);
+    // the body: lean rotates him about his feet (as in the game's rig); the hips drop as his stance widens
+    const lean = lean0 + Math.sin(t * 1.1) * 0.01 + (walking ? Math.sin(t * 6) * 0.015 : 0);
+    const spread = Math.abs(feet[1][0] - feet[0][0]);
+    const O = [step * 0.1 * r, crouch * 0.16 * r + Math.max(0, spread - 0.7 * r) * 0.35 - inAir * 0.03 * r + breath * 0.012 * r];
+    const lc = Math.cos(lean), ls = Math.sin(lean);
+    const U = (x, y) => { const px = x * r, py = y * r - 1.25 * r; return [px * lc - py * ls + O[0], px * ls + py * lc + 1.25 * r + O[1]]; };
+    const hip = U(0, 0.25), hipN = [hip[0] + 0.08 * r, hip[1]], hipF = [hip[0] - 0.08 * r, hip[1] - 0.02 * r];
+    const legN = ik2(hipN, [feet[1][0] - 0.04 * r, feet[1][1] - 0.09 * r], 0.55 * r, 0.55 * r, 1);
+    const legF = ik2(hipF, [feet[0][0] - 0.04 * r, feet[0][1] - 0.09 * r], 0.55 * r, 0.55 * r, 1);
+    // the arms on the grip: the near hand at the grip, the far hand lower on the hilt
+    const bang = ba + lean, bc = Math.cos(bang), bs = Math.sin(bang);
+    const grip = U(gx, gy), handF = [grip[0] - bc * 0.2 * r, grip[1] - bs * 0.2 * r];
+    const shN = U(0.08, -0.85), shF = U(-0.18, -0.82);
+    const armN = ik2(shN, grip, 0.52 * r, 0.5 * r, 0), armF = ik2(shF, handF, 0.52 * r, 0.5 * r, 0);
+    const head = U(0.15, -1.42), headAng = lean + headT + (T.broken ? 0.35 : 0) + Math.sin(t * 61) * 0.02 * (T.roar || 0);
+    // the blade's smear: where its tip and middle were over the last few frames of a blow
+    const L = (LK.blade || 2.4) * r, tip = [grip[0] + bc * L, grip[1] + bs * L], midB = [grip[0] + bc * L * 0.45, grip[1] + bs * L * 0.45];
+    const swinging = e.state === 'strike' || (e.state === 'recover' && e.st < 0.08);
+    if (dt > 0) { if (swinging && !dash) { bk.trail.push([grip[0], grip[1], bang]); if (bk.trail.length > 8) bk.trail.shift(); } else if (bk.trail.length) bk.trail.shift(); }
+    // flakes of him: a scatter shaken off as each blow lands, and a slow drift of ash
+    const sx = a.sx === undefined ? 1 : a.sx;
+    const mx = (a.x - bk.wx) * sx, my = a.y - bk.wy; bk.wx = a.x; bk.wy = a.y;
+    for (const f of bk.flakes) { f.x -= mx; f.y -= my; f.vy += (LK.ashRises ? -30 : 50) * dt; f.vx *= Math.exp(-dt * 1.5); f.x += f.vx * dt; f.y += f.vy * dt; f.life -= dt; }
+    bk.flakes = bk.flakes.filter((f) => f.life > 0);
+    if (e.state === 'strike' && !bk.wasStrike && dt > 0) for (let i = 0; i < 7; i++) { const u = 0.2 + i * 0.12; bk.flakes.push({ x: grip[0] + bc * L * u, y: grip[1] + bs * L * u, vx: (Math.random() - 0.5) * 60 - bc * 40, vy: -Math.random() * 50, life: 0.8 + Math.random() * 0.6, s: 0.03 + Math.random() * 0.025 }); }
+    bk.wasStrike = e.state === 'strike';
+    bk.ashT -= dt;
+    if (bk.ashT < 0 && dt > 0) { bk.ashT = LK.ashRises ? 0.09 : 0.22; const q = LK.ashRises ? U(-0.1 + Math.random() * 0.5, -0.9 + Math.random() * 1.0) : U(-0.4 - Math.random() * 0.3, 0.2 + Math.random() * 0.8); bk.flakes.push({ x: q[0], y: q[1], vx: -10 - Math.random() * 20, vy: LK.ashRises ? -20 : 0, life: 1.4, s: 0.02 + Math.random() * 0.02 }); }
+    if (bk.flakes.length > 40) bk.flakes.splice(0, bk.flakes.length - 40);
+    const stepV = ch.g4 ? ch.g4.v : 0;
+    const wind = [-(run * 0.18 + Math.max(0, stepV) * 0.06) * r, 0];
+    return { r, t, dt, bk, U, lean, hip, legN, legF, hipN, hipF, feet, grip, handF, shN, shF, armN, armF, bang, L, tip, head, headAng, jaw, wind,
+      trail: bk.trail, flakes: bk.flakes, broken: T.broken || 0, roar: T.roar || 0, run };
+  }
+  // points that hang from anchors: they keep their place in space as he moves, then spring back (each at its
+  // own rate, so cloth ripples), blown back by the wind of his motion
+  function lagPts(K, key, A, f, z, wk) {
+    const r = K.r, dt = K.dt;
+    let st = K.bk.lag[key];
+    if (!st || st.length !== A.length) st = K.bk.lag[key] = A.map((p) => ({ x: 0, y: 0, vx: 0, vy: 0, ax: p[0], ay: p[1] }));
+    const out = [], nn = Math.ceil(dt * 240), h = nn ? dt / nn : 0, lim = 0.5 * r;
+    for (let i = 0; i < A.length; i++) {
+      const s = st[i], p = A[i], k = wk ? wk(i) : 1;
+      s.x -= p[0] - s.ax; s.y -= p[1] - s.ay; s.ax = p[0]; s.ay = p[1];
+      const w = TAU * (f + (i % 3) * 0.3), tx = K.wind[0] * k, ty = K.wind[1] * k;
+      for (let j = 0; j < nn; j++) { s.vx += (w * w * (tx - s.x) - 2 * z * w * s.vx) * h; s.vy += (w * w * (ty - s.y) - 2 * z * w * s.vy) * h; s.x += s.vx * h; s.y += s.vy * h; }
+      s.x = clamp(s.x, -lim, lim); s.y = clamp(s.y, -lim, lim);
+      out.push([p[0] + s.x, p[1] + s.y]);
+    }
+    return out;
+  }
+  // strips of cloth hanging from anchors: a chain of lagging points each, so they swing and trail
+  // (flare: how far back the rearmost strip swings out per segment, as a fraction of its length; a cape
+  // falls back from his shoulders in a fan, so it reads side-on)
+  function strips(K, key, anchors, segs, segLen, f, z, flare) {
+    const out = anchors.map((p) => [p]), n = anchors.length, fl = flare || 0;
+    let prev = anchors;
+    for (let l = 1; l <= segs; l++) {
+      const rest = prev.map((p, i) => [p[0] - (0.12 + fl * (n > 1 ? 1 - i / (n - 1) : 1)) * segLen[i] + Math.sin(K.t * 2 + i + l) * 0.01 * K.r, p[1] + segLen[i] * (1 - 0.3 * fl * (n > 1 ? 1 - i / (n - 1) : 1))]);
+      prev = lagPts(K, key + l, rest, f - l * 0.35, z, () => l / segs);
+      prev.forEach((p, i) => out[i].push(p));
+    }
+    return out;
+  }
+  function rig(ctx, r, P, a, e, LK) {
+    ctx.rotate(-(a.facing.y + a.lean.y)); ctx.scale(a.sx === undefined ? 1 : a.sx, 1);
+    ctx.translate(0, -(a.bob || 0));
+    const K = solveKing(a, e, LK);
+    LK.draw(ctx, r, P, K, e);
+    // the smear, then the flakes
+    if (K.trail.length > 1) smear(ctx, K);
+    ctx.fillStyle = G(0.62); ctx.beginPath();
+    for (const f of K.flakes) { const s = f.s * r * Math.min(1, f.life * 2); ctx.moveTo(f.x, f.y - s); ctx.lineTo(f.x + s * 0.7, f.y); ctx.lineTo(f.x, f.y + s); ctx.lineTo(f.x - s * 0.7, f.y); ctx.closePath(); }
+    ctx.fill();
+  }
+
+  // ---- drawing helpers
+  // the blade's smear: the sweep its edge made over the last few frames, the angle eased between samples so
+  // it curves with the swing; brightest and widest at the blade, thinning to nothing behind
+  function smear(ctx, K) {
+    const tr = K.trail, n = tr.length, L = K.L, out = [], inn = [];
+    for (let i = 0; i < n - 1; i++) {
+      const A = tr[i], Bq = tr[i + 1];
+      let da = Bq[2] - A[2]; da -= Math.round(da / TAU) * TAU;
+      for (let j = 0; j < 4; j++) {
+        const u = j / 4, gx = lerp(A[0], Bq[0], u), gy = lerp(A[1], Bq[1], u), an = A[2] + da * u, k = (i + u) / (n - 1);
+        out.push([gx + Math.cos(an) * L * 1.02, gy + Math.sin(an) * L * 1.02]);
+        const ri = lerp(0.95, 0.35, k); inn.push([gx + Math.cos(an) * L * ri, gy + Math.sin(an) * L * ri]);
+      }
+    }
+    const Z = tr[n - 1]; out.push([Z[0] + Math.cos(Z[2]) * L * 1.02, Z[1] + Math.sin(Z[2]) * L * 1.02]); inn.push([Z[0] + Math.cos(Z[2]) * L * 0.35, Z[1] + Math.sin(Z[2]) * L * 0.35]);
+    ctx.beginPath(); ctx.moveTo(out[0][0], out[0][1]);
+    for (let i = 1; i < out.length; i++) ctx.lineTo(out[i][0], out[i][1]);
+    for (let i = inn.length - 1; i >= 0; i--) ctx.lineTo(inn[i][0], inn[i][1]);
+    ctx.closePath(); ctx.globalAlpha = 0.32; ctx.fillStyle = G(0.9); ctx.fill(); ctx.globalAlpha = 1;
+  }
+  // a hanging sheet of cloth from columns of lagging points (strips()), its hem torn: between each pair of
+  // columns a slit runs up (depth: a fraction of the length), leaving tongues of cloth that swing apart
+  function tatter(ctx, S_, depth, fill, edge, lw) {
+    const n = S_.length, m = S_[0].length - 1;
+    ctx.beginPath(); ctx.moveTo(S_[0][0][0], S_[0][0][1]);
+    for (let i = 1; i < n; i++) ctx.lineTo(S_[i][0][0], S_[i][0][1]);
+    for (let k = 1; k <= m; k++) ctx.lineTo(S_[n - 1][k][0], S_[n - 1][k][1]);
+    for (let i = n - 1; i > 0; i--) {
+      const d = depth(i), kk = Math.max(0, m * (1 - d)), k0 = Math.floor(kk), f = kk - k0, k1 = Math.min(m, k0 + 1);
+      const p = S_[i], q = S_[i - 1];
+      const sx = (lerp(p[k0][0], p[k1][0], f) + lerp(q[k0][0], q[k1][0], f)) / 2, sy = (lerp(p[k0][1], p[k1][1], f) + lerp(q[k0][1], q[k1][1], f)) / 2;
+      ctx.lineTo(sx, sy); ctx.lineTo(q[m][0], q[m][1]);
+    }
+    for (let k = m - 1; k >= 1; k--) ctx.lineTo(S_[0][k][0], S_[0][k][1]);
+    ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = edge; ctx.lineWidth = lw; ctx.stroke();
+  }
+  function ribbonPath(ctx, pts, w0, w1) {
+    const n = pts.length, A = [], Bq = [];
+    for (let i = 0; i < n; i++) {
+      const p0 = pts[Math.max(0, i - 1)], p1 = pts[Math.min(n - 1, i + 1)], dx = p1[0] - p0[0], dy = p1[1] - p0[1], l = Math.hypot(dx, dy) || 1;
+      const w = lerp(w0, w1, i / (n - 1)) / 2, nx = -dy / l * w, ny = dx / l * w;
+      A.push([pts[i][0] + nx, pts[i][1] + ny]); Bq.push([pts[i][0] - nx, pts[i][1] - ny]);
+    }
+    ctx.moveTo(A[0][0], A[0][1]); for (let i = 1; i < n; i++) ctx.lineTo(A[i][0], A[i][1]);
+    for (let i = n - 1; i >= 0; i--) ctx.lineTo(Bq[i][0], Bq[i][1]); ctx.closePath();
+  }
+  function drawStrips(ctx, S_, w0, w1, fill, edge, lw) {
+    ctx.beginPath(); for (const s of S_) ribbonPath(ctx, s, w0, w1);
+    ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = edge; ctx.lineWidth = lw; ctx.stroke();
+  }
+  // into the lean frame: what's drawn there uses the same coordinates (×r) as the game's rig
+  function inLean(ctx, K, fn) {
+    const r = K.r, o = K.U(0, 1.25); // the pivot (his feet), with the body's offset
+    ctx.save(); ctx.translate(o[0], o[1]); ctx.rotate(K.lean); ctx.translate(0, -1.25 * r); fn(); ctx.restore();
+  }
+  function leg(ctx, K, l, hip, col, ink, w) {
+    bonesPath(ctx, col, ink, w * 1.1, [hip, l[0]]); bonesPath(ctx, col, ink, w, [l[0], l[1]]);
+  }
+  function foot(ctx, ft, col, ink, r, plated) {
+    const x = ft[0], y = ft[1];
+    ctx.beginPath(); ctx.moveTo(x - 0.16 * r, y); ctx.lineTo(x + 0.26 * r, y); ctx.quadraticCurveTo(x + 0.12 * r, y - 0.16 * r, x - 0.08 * r, y - 0.15 * r); ctx.closePath();
+    inked(ctx, col, ink, (plated ? 0.04 : 0.03) * r);
+  }
+  // a plate along a bone, from A to B
+  function plate(ctx, A, Bq, w, col, ink, r, off) {
+    const dx = Bq[0] - A[0], dy = Bq[1] - A[1], l = Math.hypot(dx, dy) || 1, nx = -dy / l, ny = dx / l, o = off || 0;
+    ctx.beginPath();
+    ctx.moveTo(A[0] + dx * 0.08 + nx * (w + o), A[1] + dy * 0.08 + ny * (w + o)); ctx.lineTo(A[0] + dx * 0.92 + nx * (w * 0.8 + o), A[1] + dy * 0.92 + ny * (w * 0.8 + o));
+    ctx.lineTo(A[0] + dx * 0.92 - nx * (w * 0.8 - o), A[1] + dy * 0.92 - ny * (w * 0.8 - o)); ctx.lineTo(A[0] + dx * 0.08 - nx * (w - o), A[1] + dy * 0.08 - ny * (w - o)); ctx.closePath();
+    inked(ctx, col, ink, 0.035 * r);
+  }
+  // the greatsword from the grip, along ang. o: notched, snapped, rust, ornate, brokenGuard
+  function sword(ctx, K, ink, bone, o) {
+    const r = K.r, g = K.grip, c = Math.cos(K.bang), s = Math.sin(K.bang), nx = -s, ny = c, w = 0.1 * r, L = K.L;
+    const P_ = (u, v) => [g[0] + c * u + nx * v, g[1] + s * u + ny * v];
+    bonesPath(ctx, G(0.35), ink, 0.07 * r, [P_(-0.42 * r, 0), g]);
+    const pm = P_(-0.47 * r, 0);
+    ctx.beginPath(); circle(ctx, pm[0], pm[1], (o.ornate ? 0.1 : 0.08) * r); inked(ctx, bone, ink, 0.03 * r);
+    if (o.ornate) { ctx.fillStyle = ink; ctx.beginPath(); circle(ctx, pm[0], pm[1], 0.04 * r); ctx.fill(); }
+    ctx.beginPath();
+    let q = P_(0, w); ctx.moveTo(q[0], q[1]);
+    if (o.snapped) { q = P_(L * 0.84, w * 0.8); ctx.lineTo(q[0], q[1]); q = P_(L * 0.9, w * 0.1); ctx.lineTo(q[0], q[1]); q = P_(L * 0.86, -w * 0.3); ctx.lineTo(q[0], q[1]); q = P_(L * 0.88, -w * 0.8); ctx.lineTo(q[0], q[1]); }
+    else { q = P_(L * 0.85, w * 0.8); ctx.lineTo(q[0], q[1]); q = P_(L, 0); ctx.lineTo(q[0], q[1]); q = P_(L * 0.85, -w * 0.8); ctx.lineTo(q[0], q[1]); }
+    if (o.notched) for (const u of [0.66, 0.46, 0.3]) { q = P_(L * (u + 0.04), -w * 0.85); ctx.lineTo(q[0], q[1]); q = P_(L * u, -w * 0.2); ctx.lineTo(q[0], q[1]); q = P_(L * (u - 0.04), -w * 0.9); ctx.lineTo(q[0], q[1]); }
+    q = P_(0, -w); ctx.lineTo(q[0], q[1]); ctx.closePath();
+    inked(ctx, bone, ink, 0.04 * r);
+    ctx.strokeStyle = ink; ctx.lineWidth = 0.03 * r; ctx.beginPath(); q = P_(0.15 * r, 0); ctx.moveTo(q[0], q[1]); q = P_(L * 0.66, 0); ctx.lineTo(q[0], q[1]); ctx.stroke();
+    if (o.rust) { ctx.fillStyle = G(0.5); ctx.beginPath(); for (let i = 0; i < 7; i++) { const u = 0.15 + i * 0.1; q = P_(L * u, (i % 2 ? 0.45 : -0.4) * w); circle(ctx, q[0], q[1], (0.018 + (i % 3) * 0.008) * r); } ctx.fill(); }
+    const ga = o.brokenGuard ? [P_(0, 0.32 * r), P_(-0.02 * r, -0.1 * r), P_(0.08 * r, -0.16 * r)] : [P_(0, 0.32 * r), P_(0, -0.32 * r)];
+    bonesPath(ctx, bone, ink, 0.09 * r, ga);
+    ctx.beginPath(); circle(ctx, g[0], g[1], 0.1 * r); inked(ctx, bone, ink, 0.04 * r);
+  }
+  // a skull side-on, facing +x, (0, 0) the cranium's centre. o: crack, skin, jawSkew
+  function skull(ctx, ink, bone, R, jaw, o) {
+    const ja = 0.08 + jaw * 0.75 + (o.jawSkew || 0);
+    ctx.save(); ctx.translate(-0.05 * R, 0.6 * R); ctx.rotate(ja);
+    ctx.beginPath(); ctx.moveTo(-0.1 * R, -0.1 * R); ctx.lineTo(0.95 * R, 0.05 * R); ctx.lineTo(0.9 * R, 0.3 * R); ctx.lineTo(0.05 * R, 0.32 * R); ctx.closePath(); inked(ctx, bone, ink, 0.08 * R);
+    ctx.strokeStyle = ink; ctx.lineWidth = 0.05 * R; ctx.beginPath(); for (let i = 0; i < 5; i++) { const tx = (0.35 + i * 0.13) * R; ctx.moveTo(tx, 0.02 * R); ctx.lineTo(tx, 0.13 * R); } ctx.stroke();
+    ctx.restore();
+    ctx.beginPath(); ctx.ellipse(0, 0, R, R * 0.9, 0, 0, TAU);
+    ctx.moveTo(0.2 * R, 0.25 * R); ctx.lineTo(0.95 * R, 0.3 * R); ctx.lineTo(0.92 * R, 0.68 * R); ctx.lineTo(0.2 * R, 0.72 * R); ctx.closePath();
+    inked(ctx, bone, ink, 0.08 * R);
+    ctx.fillStyle = bone; ctx.beginPath(); ctx.ellipse(0, 0, R * 0.94, R * 0.84, 0, 0, TAU); ctx.fill();
+    if (o.skin) { // dried skin still on the skull: a dark, leathery cap, torn at its edge
+      ctx.beginPath(); ctx.moveTo(-0.96 * R, 0.2 * R); ctx.quadraticCurveTo(-0.95 * R, -0.85 * R, 0.1 * R, -0.9 * R); ctx.quadraticCurveTo(0.6 * R, -0.85 * R, 0.82 * R, -0.45 * R);
+      ctx.lineTo(0.55 * R, -0.35 * R); ctx.lineTo(0.4 * R, -0.5 * R); ctx.lineTo(0.15 * R, -0.3 * R); ctx.lineTo(-0.1 * R, -0.45 * R); ctx.lineTo(-0.35 * R, -0.1 * R); ctx.lineTo(-0.6 * R, -0.25 * R); ctx.lineTo(-0.7 * R, 0.25 * R); ctx.closePath();
+      ctx.fillStyle = G(0.45); ctx.fill(); ctx.strokeStyle = ink; ctx.lineWidth = 0.05 * R; ctx.stroke();
+    }
+    ctx.fillStyle = ink; ctx.beginPath(); ctx.moveTo(0.14 * R, -0.24 * R); ctx.lineTo(0.74 * R, -0.04 * R); ctx.lineTo(0.64 * R, 0.3 * R); ctx.lineTo(0.38 * R, 0.36 * R); ctx.lineTo(0.18 * R, 0.16 * R); ctx.closePath();
+    ctx.moveTo(0.82 * R, 0.32 * R); ctx.lineTo(0.95 * R, 0.48 * R); ctx.lineTo(0.78 * R, 0.5 * R); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = G(0.85); ctx.beginPath(); circle(ctx, 0.47 * R, 0.1 * R, 0.065 * R); ctx.fill(); // the spark he put in it
+    ctx.strokeStyle = ink; ctx.lineWidth = 0.05 * R; ctx.beginPath(); for (let i = 0; i < 5; i++) { const tx = (0.35 + i * 0.13) * R; ctx.moveTo(tx, 0.6 * R); ctx.lineTo(tx, 0.72 * R); } ctx.stroke();
+    if (o.crack) { ctx.lineWidth = 0.07 * R; ctx.beginPath(); ctx.moveTo(-0.2 * R, -0.88 * R); ctx.lineTo(-0.05 * R, -0.6 * R); ctx.lineTo(-0.22 * R, -0.42 * R); ctx.lineTo(-0.08 * R, -0.18 * R); ctx.moveTo(-0.05 * R, -0.6 * R); ctx.lineTo(0.15 * R, -0.55 * R); ctx.stroke(); }
+  }
+  // a crown, its band's centre at (0, 0). o: broken (a point snapped), tall, corroded, gem (an empty setting)
+  function crownK(ctx, ink, bone, R, o) {
+    const h = o.tall || 1;
+    ctx.beginPath(); ctx.moveTo(-0.72 * R, 0.12 * R); ctx.lineTo(0.72 * R, 0.12 * R); ctx.lineTo(0.72 * R, -0.16 * R);
+    for (let i = 4; i >= 0; i--) {
+      const tx = (-0.72 + i * 0.36) * R, top = (i % 2 ? -0.6 : -0.82) * R * h;
+      ctx.lineTo(tx + 0.18 * R, -0.16 * R);
+      if (o.broken === i) { ctx.lineTo(tx + 0.1 * R, top * 0.45); ctx.lineTo(tx - 0.02 * R, top * 0.6); ctx.lineTo(tx - 0.1 * R, top * 0.4); }
+      else ctx.lineTo(tx, top);
+      ctx.lineTo(tx - 0.18 * R, -0.16 * R);
+    }
+    ctx.lineTo(-0.72 * R, -0.16 * R); ctx.closePath(); inked(ctx, bone, ink, 0.08 * R);
+    ctx.strokeStyle = ink; ctx.lineWidth = 0.06 * R; ctx.beginPath(); ctx.moveTo(-0.7 * R, -0.03 * R); ctx.lineTo(0.7 * R, -0.03 * R); ctx.stroke();
+    if (o.corroded) { ctx.fillStyle = G(0.5); ctx.beginPath(); for (let i = 0; i < 8; i++) circle(ctx, (-0.6 + i * 0.17) * R, (-0.25 - (i % 3) * 0.12) * R * h, (0.04 + (i % 2) * 0.03) * R); ctx.fill(); }
+    if (o.gem) { ctx.fillStyle = ink; ctx.beginPath(); ctx.ellipse(0, -0.02 * R, 0.12 * R, 0.08 * R, 0, 0, TAU); ctx.fill(); }
+    if (o.crack) { ctx.strokeStyle = ink; ctx.lineWidth = 0.06 * R; ctx.beginPath(); ctx.moveTo(0.2 * R, 0.12 * R); ctx.lineTo(0.3 * R, -0.1 * R); ctx.lineTo(0.22 * R, -0.3 * R); ctx.stroke(); }
+  }
+  function placeHead(ctx, K, fn) { ctx.save(); ctx.translate(K.head[0], K.head[1]); ctx.rotate(K.headAng); fn(); ctx.restore(); }
+
+  // ---- (1) THE ROTTED REGENT
+  function drawRegent(ctx, r, P, K, e) {
+    const ink = P.detail, bone = P.fill, dim = G(0.6), t = K.t, U = K.U;
+    // the mantle, heavy, moth-eaten, hanging behind him to his heels
+    const anc = []; for (let i = 0; i < 6; i++) anc.push(U(-0.5 + i * 0.12, -0.98 + Math.abs(i - 2.5) * 0.02));
+    const mS = strips(K, 'mantle', anc, 3, anc.map((_, i) => (0.62 + 0.05 * ((i * 5) % 3)) * r), 2.4, 0.35, 0.25);
+    tatter(ctx, mS, (i) => [0, 0.2, 0.32, 0.12, 0.28, 0.18][i], G(0.24), bone, 0.045 * r);
+    ctx.fillStyle = G(0.1); ctx.beginPath(); for (let i = 0; i < 4; i++) { const s = mS[1 + i], q = s[2]; ctx.ellipse(q[0], q[1], 0.05 * r, 0.07 * r, 0, 0, TAU); ctx.moveTo(q[0] + 0.1 * r, q[1]); } ctx.fill(); // moth holes
+    leg(ctx, K, K.legF, K.hipF, dim, ink, 0.12 * r); foot(ctx, K.feet[0], dim, ink, r);
+    bonesPath(ctx, dim, ink, 0.1 * r, [K.shF, K.armF[0], K.armF[1]]);
+    leg(ctx, K, K.legN, K.hipN, bone, ink, 0.13 * r); foot(ctx, K.feet[1], bone, ink, r);
+    inLean(ctx, K, () => {
+      // the robe: long, stained, torn at the hem; a belt with its chain
+      ctx.beginPath(); ctx.moveTo(-0.36 * r, -0.95 * r); ctx.quadraticCurveTo(0.2 * r, -1.08 * r, 0.42 * r, -0.85 * r); ctx.quadraticCurveTo(0.55 * r, -0.1 * r, 0.5 * r, 0.75 * r);
+      for (let i = 1; i <= 7; i++) { const u = i / 7; ctx.lineTo(lerp(0.5, -0.45, u) * r + Math.sin(t * 2 + i) * 0.01 * r, (0.75 + (i % 2 ? 0.12 : 0) - u * 0.05) * r); }
+      ctx.quadraticCurveTo(-0.5 * r, -0.2 * r, -0.36 * r, -0.95 * r); ctx.closePath();
+      inked(ctx, G(0.64), ink, 0.05 * r);
+      ctx.fillStyle = G(0.46); ctx.beginPath(); ctx.ellipse(0.2 * r, 0.35 * r, 0.12 * r, 0.2 * r, 0.3, 0, TAU); ctx.moveTo(-0.08 * r, -0.4 * r); ctx.ellipse(-0.2 * r, -0.4 * r, 0.1 * r, 0.14 * r, -0.2, 0, TAU); ctx.moveTo(0.35 * r, 0.62 * r); ctx.ellipse(0.25 * r, 0.62 * r, 0.1 * r, 0.06 * r, 0, 0, TAU); ctx.fill();
+      ctx.strokeStyle = G(0.4); ctx.lineWidth = 0.04 * r; ctx.beginPath(); ctx.moveTo(-0.1 * r, 0.1 * r); ctx.quadraticCurveTo(-0.15 * r, 0.45 * r, -0.25 * r, 0.8 * r); ctx.moveTo(0.25 * r, 0.1 * r); ctx.lineTo(0.3 * r, 0.75 * r); ctx.stroke();
+      ctx.fillStyle = ink; ctx.beginPath(); ctx.rect(-0.42 * r, -0.04 * r, 0.92 * r, 0.1 * r); ctx.fill();
+      ctx.beginPath(); ctx.rect(0.1 * r, -0.07 * r, 0.14 * r, 0.16 * r); inked(ctx, bone, ink, 0.03 * r);
+      // the ermine collar: a fat bone-white band, its black tails gone patchy
+      ctx.beginPath(); ctx.moveTo(-0.46 * r, -0.9 * r); ctx.quadraticCurveTo(-0.05 * r, -1.22 * r, 0.42 * r, -0.92 * r); ctx.lineTo(0.38 * r, -0.74 * r); ctx.quadraticCurveTo(-0.05 * r, -0.98 * r, -0.4 * r, -0.72 * r); ctx.closePath();
+      inked(ctx, bone, ink, 0.05 * r);
+      ctx.fillStyle = ink; ctx.beginPath(); for (const [x, y] of [[-0.32, -0.86], [-0.12, -0.96], [0.1, -0.96], [0.3, -0.86]]) { ctx.moveTo(x * r, y * r - 0.04 * r); ctx.lineTo(x * r + 0.025 * r, y * r + 0.04 * r); ctx.lineTo(x * r - 0.025 * r, y * r + 0.04 * r); ctx.closePath(); } ctx.fill();
+    });
+    sword(ctx, K, ink, bone, { ornate: true, rust: true });
+    // the near arm: a wide sleeve to the elbow, then bare bone
+    const sh = K.shN, el = K.armN[0], hd = K.armN[1];
+    ctx.beginPath(); ctx.moveTo(sh[0] - 0.12 * r, sh[1] - 0.04 * r); ctx.lineTo(el[0] + 0.1 * r, el[1] - 0.06 * r); ctx.lineTo(el[0] + 0.04 * r, el[1] + 0.24 * r); ctx.lineTo(el[0] - 0.12 * r, el[1] + 0.16 * r); ctx.lineTo(sh[0] - 0.14 * r, sh[1] + 0.2 * r); ctx.closePath();
+    inked(ctx, G(0.24), bone, 0.035 * r);
+    bonesPath(ctx, bone, ink, 0.1 * r, [el, hd]);
+    ctx.beginPath(); circle(ctx, hd[0], hd[1], 0.1 * r); inked(ctx, bone, ink, 0.04 * r);
+    // the neck, the skull in its dried skin, the beard of grave-hair, the tall crown
+    bonesPath(ctx, bone, ink, 0.1 * r, [K.U(0.05, -1.0), K.U(0.12, -1.2)]);
+    const R = 0.3 * r, hc = Math.cos(K.headAng), hs = Math.sin(K.headAng);
+    const chin = (x, y) => [K.head[0] + x * R * hc - y * R * hs, K.head[1] + x * R * hs + y * R * hc];
+    const bA = [chin(0.2, 0.95), chin(0.45, 1.0), chin(0.7, 0.95)];
+    const bS = strips(K, 'beard', bA, 3, [0.16 * r, 0.18 * r, 0.14 * r], 2.8, 0.4);
+    placeHead(ctx, K, () => { skull(ctx, ink, bone, R, K.jaw, { skin: true }); ctx.save(); ctx.translate(-0.05 * R, -0.66 * R); ctx.rotate(-0.25); crownK(ctx, ink, bone, R, { tall: 1.5, corroded: true, gem: true }); ctx.restore(); });
+    drawStrips(ctx, bS, 0.07 * r, 0.01 * r, G(0.55), ink, 0.02 * r);
+  }
+
+  // ---- (2) THE BROKEN KNIGHT
+  function drawKnight(ctx, r, P, K, e) {
+    const ink = P.detail, bone = P.fill, dim = G(0.6), t = K.t, U = K.U, steel = P.fill === G(1) ? G(0.7) : P.fill, steelD = P.fill === G(1) ? G(0.48) : dim;
+    // the cape in shreds
+    const anc = []; for (let i = 0; i < 6; i++) anc.push(U(-0.4 + i * 0.07, -0.97 + i * 0.01));
+    const cS = strips(K, 'cape', anc, 3, anc.map((_, i) => (0.68 + 0.16 * Math.sin(i * 2.1)) * r), 2.5, 0.35, 0.5);
+    tatter(ctx, cS, (i) => [0, 0.6, 0.35, 0.7, 0.45, 0.5][i], G(0.26), bone, 0.035 * r);
+    leg(ctx, K, K.legF, K.hipF, dim, ink, 0.13 * r); plate(ctx, K.legF[0], K.legF[1], 0.09 * r, steelD, ink, r, 0.03 * r); foot(ctx, K.feet[0], dim, ink, r, true);
+    bonesPath(ctx, dim, ink, 0.1 * r, [K.shF, K.armF[0], K.armF[1]]);
+    leg(ctx, K, K.legN, K.hipN, bone, ink, 0.14 * r); plate(ctx, K.legN[0], K.legN[1], 0.1 * r, steel, ink, r, 0.03 * r); foot(ctx, K.feet[1], bone, ink, r, true);
+    ctx.beginPath(); circle(ctx, K.legN[0][0], K.legN[0][1], 0.12 * r); inked(ctx, steel, ink, 0.04 * r);
+    inLean(ctx, K, () => {
+      // the far shoulder: its pauldron lost, bare bone
+      ctx.beginPath(); ctx.ellipse(-0.2 * r, -0.86 * r, 0.16 * r, 0.1 * r, -0.4, 0, TAU); inked(ctx, dim, ink, 0.035 * r);
+      // tassets: two on, the third hanging by a corner
+      for (let i = 0; i < 2; i++) { ctx.beginPath(); ctx.roundRect((-0.38 + i * 0.05) * r, (0.0 + i * 0.16) * r, (0.8 - i * 0.06) * r, 0.24 * r, 0.06 * r); inked(ctx, steel, ink, 0.04 * r); }
+      ctx.save(); ctx.translate(0.36 * r, 0.32 * r); ctx.rotate(0.55 + Math.sin(t * 2.3) * 0.08); ctx.beginPath(); ctx.roundRect(-0.6 * r, 0, 0.6 * r, 0.22 * r, 0.06 * r); inked(ctx, steel, ink, 0.04 * r); ctx.restore();
+      // the cuirass, burst open over his ribs
+      ctx.beginPath(); ctx.moveTo(-0.36 * r, -0.98 * r); ctx.quadraticCurveTo(0.2 * r, -1.08 * r, 0.42 * r, -0.85 * r);
+      ctx.quadraticCurveTo(0.6 * r, -0.4 * r, 0.38 * r, 0.05 * r); ctx.lineTo(-0.34 * r, 0.05 * r); ctx.quadraticCurveTo(-0.46 * r, -0.5 * r, -0.36 * r, -0.98 * r);
+      inked(ctx, steel, ink, 0.05 * r);
+      ctx.beginPath(); ctx.moveTo(0.02 * r, -0.78 * r); ctx.lineTo(0.18 * r, -0.86 * r); ctx.lineTo(0.3 * r, -0.76 * r); ctx.lineTo(0.47 * r, -0.72 * r); ctx.lineTo(0.43 * r, -0.5 * r); ctx.lineTo(0.48 * r, -0.36 * r); ctx.lineTo(0.3 * r, -0.3 * r); ctx.lineTo(0.2 * r, -0.4 * r); ctx.lineTo(0.06 * r, -0.36 * r); ctx.lineTo(0.08 * r, -0.55 * r); ctx.closePath();
+      ctx.fillStyle = G(0.1); ctx.fill();
+      ctx.strokeStyle = bone; ctx.lineWidth = 0.05 * r; ctx.lineCap = 'round'; ctx.beginPath();
+      for (let i = 0; i < 3; i++) { const y = (-0.72 + i * 0.14) * r; ctx.moveTo(0.1 * r, y); ctx.quadraticCurveTo(0.3 * r, y - 0.04 * r, 0.42 * r, y + 0.05 * r); }
+      ctx.stroke();
+      ctx.strokeStyle = ink; ctx.lineWidth = 0.035 * r; ctx.beginPath();
+      ctx.moveTo(0.06 * r, -0.36 * r); ctx.lineTo(-0.05 * r, -0.2 * r); ctx.lineTo(0.0, -0.05 * r); ctx.moveTo(0.02 * r, -0.78 * r); ctx.lineTo(-0.12 * r, -0.86 * r); ctx.lineTo(-0.2 * r, -0.7 * r);
+      ctx.moveTo(-0.3 * r, -0.4 * r); ctx.lineTo(-0.18 * r, -0.3 * r); ctx.stroke();
+      ctx.fillStyle = G(0.46); ctx.beginPath(); for (const [x, y, s] of [[-0.25, -0.6, 0.04], [-0.1, -0.15, 0.03], [0.3, -0.12, 0.035], [-0.28, -0.2, 0.025]]) circle(ctx, x * r, y * r, s * r); ctx.fill();
+    });
+    sword(ctx, K, ink, bone, { notched: true, snapped: true });
+    bonesPath(ctx, bone, ink, 0.11 * r, [K.shN, K.armN[0], K.armN[1]]);
+    plate(ctx, K.armN[0], K.armN[1], 0.08 * r, steel, ink, r);
+    ctx.beginPath(); circle(ctx, K.armN[1][0], K.armN[1][1], 0.1 * r); inked(ctx, bone, ink, 0.04 * r);
+    // the near pauldron: dented, its spikes broken but one
+    inLean(ctx, K, () => {
+      ctx.beginPath(); ctx.arc(0.04 * r, -0.86 * r, 0.3 * r, Math.PI * 0.95, Math.PI * 1.55); ctx.lineTo(0.1 * r, -1.1 * r); ctx.lineTo(0.18 * r, -1.02 * r); ctx.arc(0.04 * r, -0.86 * r, 0.3 * r, Math.PI * 1.75, Math.PI * 2.1); ctx.closePath();
+      inked(ctx, steel, ink, 0.05 * r);
+      ctx.beginPath(); ctx.moveTo(-0.2 * r, -1.02 * r); ctx.lineTo(-0.38 * r, -1.28 * r); ctx.lineTo(-0.1 * r, -1.1 * r); ctx.moveTo(0.02 * r, -1.14 * r); ctx.lineTo(0.05 * r, -1.24 * r); ctx.lineTo(0.12 * r, -1.13 * r); inked(ctx, steel, ink, 0.035 * r);
+    });
+    bonesPath(ctx, bone, ink, 0.1 * r, [K.U(0.05, -1.0), K.U(0.12, -1.2)]);
+    const R = 0.3 * r;
+    placeHead(ctx, K, () => { skull(ctx, ink, bone, R, K.jaw, { crack: true, jawSkew: 0.18 }); ctx.save(); ctx.translate(-0.25 * R, -0.62 * R); ctx.rotate(-0.42); crownK(ctx, ink, bone, R, { broken: 3, crack: true }); ctx.restore(); });
+  }
+
+  // ---- (3) THE HOLLOW CROWN
+  function drawHollow(ctx, r, P, K, e) {
+    const ink = P.detail, bone = P.fill, dim = G(0.6), t = K.t, U = K.U;
+    // the rags of a mantle, from his shoulders
+    const anc = []; for (let i = 0; i < 5; i++) anc.push(U(-0.36 + i * 0.08, -0.96));
+    const mS = strips(K, 'mantle', anc, 3, anc.map((_, i) => (0.7 + 0.2 * Math.sin(i * 2.7)) * r), 2.3, 0.33, 0.55);
+    tatter(ctx, mS, (i) => [0, 0.65, 0.5, 0.75, 0.6][i], G(0.2), bone, 0.035 * r);
+    leg(ctx, K, K.legF, K.hipF, dim, ink, 0.11 * r); foot(ctx, K.feet[0], dim, ink, r);
+    bonesPath(ctx, dim, ink, 0.09 * r, [K.shF, K.armF[0], K.armF[1]]);
+    leg(ctx, K, K.legN, K.hipN, bone, ink, 0.12 * r); foot(ctx, K.feet[1], bone, ink, r);
+    ctx.beginPath(); circle(ctx, K.legN[0][0], K.legN[0][1], 0.08 * r); inked(ctx, bone, ink, 0.03 * r);
+    inLean(ctx, K, () => {
+      // the ribcage: dark inside, his ribs, spine, breastbone, collarbone; the pelvis below
+      ctx.beginPath(); ctx.moveTo(-0.3 * r, -0.92 * r); ctx.quadraticCurveTo(0.15 * r, -1.02 * r, 0.38 * r, -0.85 * r); ctx.quadraticCurveTo(0.52 * r, -0.45 * r, 0.32 * r, -0.2 * r); ctx.quadraticCurveTo(0.0, -0.1 * r, -0.28 * r, -0.25 * r); ctx.quadraticCurveTo(-0.4 * r, -0.6 * r, -0.3 * r, -0.92 * r); ctx.closePath();
+      ctx.fillStyle = G(0.14); ctx.fill();
+      bonesPath(ctx, bone, ink, 0.09 * r, [[-0.22 * r, -0.95 * r], [-0.28 * r, -0.6 * r], [-0.2 * r, -0.2 * r], [-0.12 * r, 0.1 * r]]);
+      ctx.lineCap = 'round';
+      for (const [col, w] of [[ink, 0.09], [bone, 0.05]]) {
+        ctx.strokeStyle = col; ctx.lineWidth = w * r; ctx.beginPath();
+        for (let i = 0; i < 5; i++) { const y = (-0.85 + i * 0.13) * r; ctx.moveTo(-0.24 * r, y); ctx.quadraticCurveTo(0.25 * r, y - 0.08 * r, 0.32 * r - i * 0.02 * r, y + 0.14 * r); }
+        ctx.stroke();
+      }
+      bonesPath(ctx, bone, ink, 0.05 * r, [[0.3 * r, -0.86 * r], [0.34 * r, -0.45 * r]]);
+      bonesPath(ctx, bone, ink, 0.06 * r, [[-0.28 * r, -0.95 * r], [0.05 * r, -0.98 * r], [0.32 * r, -0.9 * r]]);
+      ctx.beginPath(); ctx.ellipse(-0.02 * r, 0.12 * r, 0.3 * r, 0.12 * r, 0.1, 0, TAU); inked(ctx, bone, ink, 0.04 * r);
+      ctx.fillStyle = ink; ctx.beginPath(); ctx.ellipse(0.06 * r, 0.14 * r, 0.08 * r, 0.05 * r, 0, 0, TAU); ctx.fill();
+    });
+    // rags hanging from his belt, over his legs
+    const ra = [U(0.06, 0.1), U(0.17, 0.11), U(0.28, 0.1)];
+    const rS = strips(K, 'rags', ra, 3, [0.5 * r, 0.62 * r, 0.44 * r], 2.6, 0.35);
+    tatter(ctx, rS, (i) => [0, 0.45, 0.7][i], G(0.3), bone, 0.03 * r);
+    const rb = [U(-0.3, 0.06), U(-0.2, 0.08)];
+    const rbS = strips(K, 'ragb', rb, 3, [0.34 * r, 0.44 * r], 2.4, 0.35);
+    tatter(ctx, rbS, () => 0.5, G(0.2), bone, 0.03 * r);
+    // the chain of office, swinging across his ribs, its medallion at the bottom
+    const c0 = U(-0.22, -0.92), c1 = U(0.32, -0.88);
+    const sag = lagPts(K, 'chain', [[(c0[0] + c1[0]) / 2 + 0.02 * r, Math.max(c0[1], c1[1]) + 0.45 * r]], 2.0, 0.25, () => 0.8)[0];
+    ctx.beginPath(); for (let i = 1; i < 9; i++) { const u = i / 9, v = 1 - u, x = v * v * c0[0] + 2 * v * u * sag[0] + u * u * c1[0], y = v * v * c0[1] + 2 * v * u * sag[1] + u * u * c1[1]; circle(ctx, x, y, 0.035 * r); }
+    ctx.strokeStyle = bone; ctx.lineWidth = 0.025 * r; ctx.stroke();
+    const md = [0.25 * c0[0] + 0.5 * sag[0] + 0.25 * c1[0], 0.25 * c0[1] + 0.5 * sag[1] + 0.25 * c1[1] + 0.06 * r];
+    ctx.beginPath(); circle(ctx, md[0], md[1], 0.08 * r); inked(ctx, bone, ink, 0.03 * r);
+    ctx.fillStyle = ink; ctx.beginPath(); PZ.Rigs.drawCrown(ctx, md[0], md[1], 0.09 * r, ink, null, 0);
+    sword(ctx, K, ink, bone, { rust: true, brokenGuard: true });
+    // a rag tied at the pommel
+    const pm = [K.grip[0] - Math.cos(K.bang) * 0.47 * r, K.grip[1] - Math.sin(K.bang) * 0.47 * r];
+    const pS = strips(K, 'pommel', [pm], 3, [0.12 * r], 3.0, 0.3);
+    drawStrips(ctx, pS, 0.07 * r, 0.02 * r, G(0.22), bone, 0.025 * r);
+    bonesPath(ctx, bone, ink, 0.09 * r, [K.shN, K.armN[0], K.armN[1]]);
+    ctx.beginPath(); circle(ctx, K.shN[0], K.shN[1], 0.08 * r); circle(ctx, K.armN[1][0], K.armN[1][1], 0.09 * r); inked(ctx, bone, ink, 0.035 * r);
+    bonesPath(ctx, bone, ink, 0.08 * r, [K.U(0.05, -1.0), K.U(0.1, -1.12), K.U(0.12, -1.2)]);
+    // the skull, the crown grown into it: thorns of bone from its brow, swept back
+    const R = 0.31 * r;
+    placeHead(ctx, K, () => {
+      skull(ctx, ink, bone, R, K.jaw, { crack: true });
+      // a band of bone grown into the brow, thorns of it swept back, two snapped short
+      const TH = [[-0.66, 0.8, -0.85], [-0.36, 1.45, -0.62], [-0.06, 0.55, -0.45], [0.24, 1.6, -0.34], [0.52, 0.9, -0.18]];
+      ctx.beginPath();
+      for (const [bx0, hh0, sw] of TH) {
+        const bx = bx0 * R, by = -0.72 * R - (0.3 - Math.abs(bx0) * 0.4) * R * 0.3, hh = hh0 * R, tx = bx + Math.sin(sw) * hh, ty = by - Math.cos(sw) * hh;
+        ctx.moveTo(bx - 0.12 * R, by + 0.04 * R); ctx.quadraticCurveTo(bx - 0.06 * R + (tx - bx) * 0.3, by + (ty - by) * 0.55, tx, ty); ctx.quadraticCurveTo(bx + 0.05 * R + (tx - bx) * 0.15, by + (ty - by) * 0.4, bx + 0.12 * R, by + 0.04 * R); ctx.closePath();
+      }
+      inked(ctx, G(0.78), ink, 0.07 * R);
+      ctx.beginPath(); ctx.moveTo(-0.85 * R, -0.5 * R); ctx.quadraticCurveTo(0, -0.98 * R, 0.72 * R, -0.62 * R); ctx.lineTo(0.7 * R, -0.46 * R); ctx.quadraticCurveTo(0, -0.8 * R, -0.82 * R, -0.34 * R); ctx.closePath();
+      inked(ctx, G(0.78), ink, 0.07 * R);
+    });
+  }
+
+  const LOOKS = [
+    { name: '(1) the rotted regent', draw: drawRegent },
+    { name: '(2) the broken knight', draw: drawKnight },
+    { name: '(3) the hollow crown', draw: drawHollow, ashRises: true, blade: 2.5 },
+  ];
+
+  // =====================================================================================================
+  // THE PAGE
+  // =====================================================================================================
+  const D = Math.PI / 180;
+  const ATK = { cut: { kind: 'arc', windup: 0.85, strike: 0.14, recover: 0.3 }, counter: { kind: 'arc', windup: 0.55, strike: 0.14, recover: 0.3 }, cleave: { kind: 'cleave', windup: 0.7, strike: 0.12, recover: 0.8 },
+    thrust: { kind: 'dash', windup: 0.8, strike: 0.26, recover: 0.6 }, blades: { kind: 'cast', windup: 0.9, strike: 0.1, recover: 0.6 } };
+  function mkE() {
+    const d = B.kingRisen;
+    return { id: 9, body: 'kingRisen', r: d.r, speed: d.speed, def: d, x: 0, y: 0, vx: 0, vy: 0, facing: 0, adir: 0, state: 'move', st: 0, atk: null, pattern: null, dist: 0, stunT: 0, vulnT: 0, wmul: 1 };
+  }
+  function setState(e, s, p, st, v, stun, vuln) {
+    e.state = s; e.pattern = p || null; e.atk = p ? ATK[p] : null; e.st = st || 0;
+    e.vx = (v || 0) * e.speed; e.vy = 0; e.stunT = stun ? 1 : 0; e.vulnT = vuln ? 1 : 0;
+  }
+  function drawOn(ctx, a, e, fn) {
+    ctx.save();
+    ctx.translate(a.x + a.rx.y, a.y + (a.bob || 0) + a.ry.y);
+    ctx.rotate(a.axis); ctx.translate(a.off.y, 0); ctx.rotate(-a.axis);
+    ctx.rotate(a.facing.y + a.lean.y);
+    ctx.scale(a.pop.y, a.pop.y); ctx.lineJoin = 'round';
+    fn(ctx); ctx.restore();
+  }
+  const drawLook = (ctx, a, e, LK) => drawOn(ctx, a, e, (c) => rig(c, a.r, P, a, e, LK));
+  const drawNow = (ctx, a, e) => PZ.Rigs.draw(ctx, a, e, P, 1);
+  const VERS = [['now', null], ...LOOKS.map((L) => [L.name, L])];
+  const drawVer = (ctx, a, e, L) => (L ? drawLook(ctx, a, e, L) : drawNow(ctx, a, e));
+  function cell(parent, label, w, h, draw) {
+    const d = document.createElement('div'); d.className = 'cell';
+    const c = document.createElement('canvas'); c.width = w; c.height = h; d.appendChild(c);
+    const l = document.createElement('div'); l.className = 'lbl'; l.textContent = label; l.style.width = (w - 12) + 'px'; d.appendChild(l);
+    parent.appendChild(d);
+    const ctx = c.getContext('2d'); ctx.lineJoin = 'round';
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h); draw(ctx, w, h); tint(ctx, w, h);
+  }
+  const scratch = document.createElement('canvas').getContext('2d');
+  function floor(ctx, x0, w, y, dist, z) {
+    ctx.strokeStyle = G(0.3); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + w, y);
+    const sp = 46; for (let x = -((dist * z) % sp); x < w; x += sp) { if (x < 0) continue; ctx.moveTo(x0 + x, y); ctx.lineTo(x0 + x - 8, y + 7); }
+    ctx.stroke();
+  }
+
+  // ---- 1. poses (each settled for a second and a half)
+  const POSES = [
+    ['standing', ['move', null, 0, 0]], ['walk', ['move', null, 0, 0.7]], ['cut: raised', ['windup', 'cut', 0.8]], ['cut: the blow', ['strike', 'cut', 0.1]],
+    ['counter-cut: low', ['windup', 'counter', 0.5]], ['counter-cut: up', ['strike', 'counter', 0.1]], ['cleave: overhead', ['windup', 'cleave', 0.65]], ['cleave: down', ['strike', 'cleave', 0.1]],
+    ['thrust: drawn back', ['windup', 'thrust', 0.75]], ['thrust', ['strike', 'thrust', 0.2]], ['blades: raised', ['windup', 'blades', 0.85]], ['blades: driven down', ['strike', 'blades', 0.08]],
+    ['guard broken', ['move', null, 0, 0, 1, 1]], ['roar', ['move', null, 0, 0, 1, 0]],
+  ];
+  const looksEl = document.getElementById('looks');
+  for (const [vn, L] of VERS) {
+    const row = document.createElement('div'); row.className = 'row'; row.style.marginBottom = '10px'; looksEl.appendChild(row);
+    for (const [pn, ps] of POSES) cell(row, vn + ' · ' + pn, 196, 270, (ctx, w, h) => {
+      const e = mkE(); const a = PZ.Rigs.createAnim(e);
+      // settle: the blow poses come in from their windup, so the springs have the swing to make
+      const pre = ps[0] === 'strike' ? ['windup', ps[1], ATK[ps[1]].windup * 0.99] : null;
+      for (let i = 0; i < 90; i++) {
+        if (pre && i < 60) setState(e, pre[0], pre[1], pre[2]); else setState(e, ps[0], ps[1], ps[0] === 'strike' && pre ? Math.min(ps[2], (i - 60) / 60) : ps[2], ps[3], ps[4], ps[5]);
+        if (pre && i >= 60 && (i - 60) / 60 > ps[2]) break;
+        e.dist += Math.abs(e.vx) / 60; PZ.Rigs.updateAnim(a, e, 0, 0, 1 / 60); if (L) { scratch.save(); drawLook(scratch, a, e, L); scratch.restore(); }
+      }
+      ctx.save(); ctx.translate(w / 2 - 14, h * 0.5);
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(0, 0, e.r, 0, TAU); ctx.stroke();
+      drawVer(ctx, a, e, L); ctx.restore();
+    });
+  }
+
+  // ---- 2 & 3. the scripted fight, looping
+  const TL = [
+    ['walk', 'move', null, 1.6, 0.6],
+    ['the sentence: cut', 'windup', 'cut', 0.85], ['the sentence: cut', 'strike', 'cut', 0.14], ['the sentence: cut', 'recover', 'cut', 0.3],
+    ['counter-cut', 'windup', 'counter', 0.55], ['counter-cut', 'strike', 'counter', 0.14], ['counter-cut', 'recover', 'counter', 0.3],
+    ['cleave', 'windup', 'cleave', 0.7], ['cleave', 'strike', 'cleave', 0.12], ['cleave', 'recover', 'cleave', 0.8],
+    ['walk', 'move', null, 1.2, 0.5],
+    ['thrust', 'windup', 'thrust', 0.8], ['thrust', 'strike', 'thrust', 0.26, 13], ['thrust', 'recover', 'thrust', 0.6], ['', 'move', null, 0.5, 0],
+    ['blades', 'windup', 'blades', 0.9], ['blades', 'strike', 'blades', 0.1], ['blades', 'recover', 'blades', 0.6],
+    ['walk', 'move', null, 1.0, 0.6],
+    ['cut', 'windup', 'cut', 0.85], ['cut', 'strike', 'cut', 0.14], ['cut', 'recover', 'cut', 0.3],
+    ['guard broken', 'move', null, 2.0, 0, 1, 1], ['roar', 'move', null, 1.2, 0, 1, 0], ['standing', 'move', null, 1.4, 0],
+  ];
+  const TLT = TL.reduce((s, x) => s + x[3], 0);
+  function drive(e, T) {
+    let u = T % TLT, i = 0; while (u > TL[i][3]) { u -= TL[i][3]; i++; }
+    const s = TL[i]; setState(e, s[1], s[2], u, s[4], s[5], s[6]); return s[0];
+  }
+  const Z = 1.35, PW = 340, PH = 330;
+  const mcv = document.createElement('canvas'); mcv.width = PW * 4; mcv.height = PH; document.getElementById('motion').appendChild(mcv);
+  const mctx = mcv.getContext('2d'); mctx.lineJoin = 'round';
+  const LW = 340, LH = 260;
+  const lcv = document.createElement('canvas'); lcv.width = LW * 3; lcv.height = LH; document.getElementById('live').appendChild(lcv);
+  const lctx = lcv.getContext('2d'); lctx.lineJoin = 'round';
+  const e = mkE();
+  const anims = VERS.map(() => PZ.Rigs.createAnim(e)), lanims = LOOKS.map(() => PZ.Rigs.createAnim(e));
+  const you = { id: 1, body: 'brute', r: B.brute.r, speed: B.brute.speed, def: B.brute, x: 0, y: 0, vx: 0, vy: 0, facing: Math.PI, adir: Math.PI, state: 'move', st: 0, atk: null, dist: 0 };
+  const youA = PZ.Rigs.createAnim(you);
+  const nec = { id: 2, body: 'necro', r: B.necro.r, speed: B.necro.speed, def: B.necro, x: 0, y: 0, vx: 0, vy: 0, facing: 0, adir: 0, state: 'move', st: 0, atk: null, dist: 0, pose: 'raise' };
+  const necA = PZ.Rigs.createAnim(nec);
+  let last = 0, T = 0, label = '';
+  function frame(now) {
+    const dt = (last ? Math.min(0.05, (now - last) / 1000) : 1 / 60) * RATE; last = now; T += dt;
+    label = drive(e, T); e.dist += Math.abs(e.vx) * dt;
+    for (const a of anims) PZ.Rigs.updateAnim(a, e, 0, 0, dt);
+    for (const a of lanims) PZ.Rigs.updateAnim(a, e, 0, 0, dt);
+    PZ.Rigs.updateAnim(youA, you, 0, 0, dt); PZ.Rigs.updateAnim(necA, nec, 0, 0, dt);
+    nec.pose = Math.sin(T * 0.7) > 0 ? 'raise' : 'idle';
+    mctx.fillStyle = '#000'; mctx.fillRect(0, 0, mcv.width, mcv.height);
+    VERS.forEach(([vn, L], i) => {
+      const x0 = i * PW, gy = PH - 40;
+      floor(mctx, x0 + 6, PW - 12, gy, e.dist, Z);
+      mctx.save(); mctx.translate(x0 + PW / 2 - 30, gy - 1.25 * e.r * Z); mctx.scale(Z, Z); drawVer(mctx, anims[i], e, L); mctx.restore();
+      mctx.fillStyle = G(0.75); mctx.font = '12px Consolas, monospace'; mctx.fillText(vn, x0 + 10, 18);
+      mctx.fillStyle = G(1); mctx.fillText(label, x0 + 10, PH - 12);
+      if (i) { mctx.fillStyle = G(0.25); mctx.fillRect(x0, 0, 1, PH); }
+    });
+    tint(mctx, mcv.width, mcv.height);
+    lctx.fillStyle = '#000'; lctx.fillRect(0, 0, lcv.width, lcv.height);
+    LOOKS.forEach((L, i) => {
+      const x0 = i * LW, gy = LH - 46;
+      floor(lctx, x0 + 6, LW - 12, gy, e.dist, 1);
+      lctx.save(); lctx.translate(x0 + 40, gy - 40); PZ.Rigs.draw(lctx, necA, nec, P, 1); lctx.restore();
+      lctx.save(); lctx.translate(x0 + LW / 2 - 30, gy - 1.25 * e.r); drawLook(lctx, lanims[i], e, L); lctx.restore();
+      lctx.save(); lctx.translate(x0 + LW - 40, gy - 4); PZ.Rigs.draw(lctx, youA, you, PLAYER, 1); lctx.restore();
+      lctx.fillStyle = G(0.75); lctx.font = '12px Consolas, monospace'; lctx.fillText(L.name, x0 + 10, 18);
+      if (i) { lctx.fillStyle = G(0.25); lctx.fillRect(x0, 0, 1, LH); }
+    });
+    tint(lctx, lcv.width, lcv.height);
+    if (!STILL) requestAnimationFrame(frame);
+  }
+  if (STILL) { const t0 = Number(qs.get('t') || 3); for (let k = 0; k < t0 * 60; k++) frame(k * (1000 / 60)); } else requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

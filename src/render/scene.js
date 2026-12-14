@@ -1707,7 +1707,15 @@
           case 'arc': {
             const R = a.R;
             ctx.fillStyle = pat;
-            ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, R * ep, ang - a.half, ang + a.half); ctx.closePath(); ctx.fill();
+            const sweep = e.body === 'kingRisen' && (e.pattern === 'cut' || e.pattern === 'counter');
+            if (sweep) {
+              // the King's sentence: the cut's wedge fills upward across the screen, the counter-cut's downward
+              // (the same timer, read as the swing to come). It starts from the edge lower (or higher) on screen
+              const lowFirst = Math.sin(ang - a.half) > Math.sin(ang + a.half);
+              const from = (e.pattern === 'cut') === lowFirst ? ang - a.half : ang + a.half, dir = from === ang - a.half ? 1 : -1;
+              const sw = 2 * a.half * ep;
+              if (sw > 0.01) { ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, R, from, from + dir * sw, dir < 0); ctx.closePath(); ctx.fill(); }
+            } else { ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, R * ep, ang - a.half, ang + a.half); ctx.closePath(); ctx.fill(); }
             ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, R, ang - a.half, ang + a.half); ctx.closePath(); ctx.stroke();
             break;
           }

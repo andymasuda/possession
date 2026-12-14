@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · The bone beast, redrawn</title>
+<style>
+  body { background: #111; color: #e8e0cc; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 24px; }
+  h1 { letter-spacing: .3em; font-size: 15px; margin: 0 0 4px; }
+  h2 { letter-spacing: .15em; font-size: 13px; margin: 22px 0 6px; }
+  .note { opacity: .7; font-size: 12px; margin: 0 0 12px; max-width: 1100px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; }
+  .cell { border: 1px solid #333; }
+  .cell .lbl { font-size: 11px; opacity: .6; padding: 2px 6px; }
+  canvas { display: block; background: #1a1a1a; }
+  a { color: #e8e0cc; }
+  .pick a { margin-right: 14px; opacity: .55; }
+  .pick a.on { opacity: 1; text-decoration: none; border-bottom: 1px solid; }
+</style>
+</head>
+<body>
+<h1>THE BONE BEAST · REDRAWN</h1>
+<p class="note">A mockup. The beast the Necromancer raises in phase II, in three new looks. All three share one new motion system: the legs really step, with feet planted on the ground and a stride that grows into a gallop as it speeds up. Every pose eases in and out on springs instead of snapping between attack states. The head and tail follow through, and cloth trails behind. The top row of each section is the beast as it is now, drawn by the game's own code and driven by the same scripted fight. The post pass's ink &amp; bone tint is applied.</p>
+<div class="pick" id="pick"></div>
+
+<h2>1 · THREE LOOKS</h2>
+<p class="note">(a) the grave hound: the hound kept, but under a black burial shroud, with a ridge of spines through it and a heavier wolf skull · (b) the ossuary brute: a hunched mass of packed bones, knuckle-walking on long arms, a horned skull carried low; it rears and hammers, and charges like a bull · (c) the King's steed: his skeletal warhorse in torn royal barding, with a mane and tail of rags; it rears and stamps, and gallops at the pillars. When it falls, its rider stands up.</p>
+<div id="looks"></div>
+
+<h2>2 · MOTION · SIDE BY SIDE</h2>
+<p class="note">One scripted fight loops through all four: prowl, three pounces (it lands with a slam), maul, shriek, charge into a pillar, dazed. The floor scrolls to show its speed.</p>
+<div class="pick" id="speed"></div>
+<div class="row" id="motion"></div>
+
+<h2>3 · GAME SIZE · IN THE FIGHT</h2>
+<p class="note">1:1 with the game: the Necromancer behind, you in a brute.</p>
+<div class="row" id="live"></div>
+
+<script src="../src/vec.js"></script>
+<script src="../src/data/bodies.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script src="beast-rig.js"></script>
+<script>
+(function () {
+  const TAU = Math.PI * 2;
+  const B = PZ.BODIES, G = PZ.Rigs.G;
+  const qs = new URLSearchParams(location.search);
+  const STILL = qs.get('still') === '1';
+  const RATE = qs.get('slow') === '1' ? 0.3 : 1;
+  document.getElementById('speed').innerHTML = [['1', 'full speed'], ['0.3', 'slow motion']].map(([k, n]) =>
+    `<a href="?${k === '1' ? '' : 'slow=1'}" class="${(RATE === 1) === (k === '1') ? 'on' : ''}">${n}</a>`).join('');
+
+  const BG = [0x1a, 0x1a, 0x1a], FG = [0xe8, 0xe0, 0xcc];
+  function tint(ctx, w, h) {
+    const img = ctx.getImageData(0, 0, w, h), d = img.data;
+    for (let i = 0; i < d.length; i += 4) { const v = d[i] / 255; d[i] = BG[0] + (FG[0] - BG[0]) * v; d[i + 1] = BG[1] + (FG[1] - BG[1]) * v; d[i + 2] = BG[2] + (FG[2] - BG[2]) * v; }
+    ctx.putImageData(img, 0, 0);
+  }
+  const P = { fill: G(1), detail: G(0) };
+  const PLAYER = { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 };
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const lerp = (a, b, k) => a + (b - a) * k;
+  const smooth = (u) => u * u * (3 - 2 * u);
+
+  const { solve, rigBeast, LOOKS } = PZ.BeastMock;
+
+  // =====================================================================================================
+  // THE PAGE
+  // =====================================================================================================
+  const ATK = { pounce: { windup: 0.55, strike: 0.2, recover: 0.15 }, pounce2: { windup: 0.4, strike: 0.2, recover: 0.15 },
+    maul: { windup: 0.55, strike: 0.1, recover: 0.55 }, charge: { windup: 0.9, strike: 0.5, recover: 0.6 }, storm: { windup: 0.7, strike: 0.1, recover: 0.5 } };
+  function mkE() {
+    const d = B.kingBeast;
+    return { id: 9, body: 'kingBeast', r: d.r, speed: d.speed, def: d, x: 0, y: 0, vx: 0, vy: 0, facing: 0, adir: 0, state: 'move', st: 0, atk: null, pattern: null, dist: 0, stunT: 0, dazed: false, wmul: 1 };
+  }
+  function setState(e, s, p, st, v, dazed) {
+    e.state = s; e.pattern = p || null; e.atk = p ? ATK[p] : null; e.st = st || 0;
+    e.vx = (v || 0) * e.speed; e.vy = 0; e.dazed = !!dazed; e.stunT = dazed ? 1 : 0;
+  }
+  function drawNow(ctx, a, e) { PZ.Rigs.draw(ctx, a, e, P, 1); }
+  // the game's draw transform, then the new rig
+  function drawNew(ctx, a, e, L) {
+    ctx.save();
+    ctx.translate(a.x + a.rx.y, a.y + (a.bob || 0) + a.ry.y);
+    ctx.rotate(a.axis); ctx.translate(a.off.y, 0); ctx.rotate(-a.axis);
+    ctx.rotate(a.facing.y + a.lean.y);
+    ctx.scale(a.pop.y, a.pop.y); ctx.lineJoin = 'round';
+    rigBeast(ctx, a.r, P, a, e, L);
+    ctx.restore();
+  }
+  const VERS = [['now', null], ['(a) the grave hound', LOOKS.a], ['(b) the ossuary brute', LOOKS.b], ["(c) the King's steed", LOOKS.c]];
+  function drawVer(ctx, a, e, L) { if (L) drawNew(ctx, a, e, L); else drawNow(ctx, a, e); }
+
+  function cell(parent, label, w, h, draw) {
+    const d = document.createElement('div'); d.className = 'cell';
+    const c = document.createElement('canvas'); c.width = w; c.height = h; d.appendChild(c);
+    const l = document.createElement('div'); l.className = 'lbl'; l.textContent = label; l.style.width = (w - 12) + 'px'; d.appendChild(l);
+    parent.appendChild(d);
+    const ctx = c.getContext('2d'); ctx.lineJoin = 'round';
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h); draw(ctx, w, h); tint(ctx, w, h);
+  }
+  function foot(ctx, x, y, r) { ctx.strokeStyle = 'rgba(255,255,255,0.16)'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke(); }
+
+  // ---- 1. static poses (each settled for a second and a half)
+  const POSES = [
+    ['prowl', ['move', null, 0, 0.6]], ['pounce: crouched', ['windup', 'pounce', 0.45]], ['pounce: airborne', ['strike', 'pounce', 0.1, 7]],
+    ['maul: reared', ['windup', 'maul', 0.5]], ['maul: the blow', ['strike', 'maul', 0.08]], ['charge', ['strike', 'charge', 0.25, 7]],
+    ['shriek', ['strike', 'storm', 0.05]], ['dazed (a pillar)', ['move', null, 0, 0, true]],
+  ];
+  const looksEl = document.getElementById('looks');
+  for (const [vn, L] of VERS) {
+    const row = document.createElement('div'); row.className = 'row'; row.style.marginBottom = '10px'; looksEl.appendChild(row);
+    for (const [pn, ps] of POSES) cell(row, vn + ' · ' + pn, 236, 210, (ctx, w, h) => {
+      const e = mkE(); const a = PZ.Rigs.createAnim(e);
+      for (let i = 0; i < 90; i++) { setState(e, ps[0], ps[1], ps[2], ps[3], ps[4]); e.dist += Math.abs(e.vx) / 60; PZ.Rigs.updateAnim(a, e, 0, 0, 1 / 60); if (L) solve(a, e, L); }
+      ctx.save(); ctx.translate(w / 2 - 8, h * 0.6); ctx.scale(1.2, 1.2); foot(ctx, 0, 0, e.r); drawVer(ctx, a, e, L); ctx.restore();
+    });
+  }
+
+  // ---- 2 & 3. the scripted fight, looping
+  const TL = [
+    ['prowl', 'move', null, 1.6, 0.55], ['pounce', 'windup', 'pounce', 0.55], ['pounce', 'strike', 'pounce', 0.2, 7.3], ['pounce', 'recover', 'pounce', 0.15],
+    ['pounce', 'windup', 'pounce2', 0.4], ['pounce', 'strike', 'pounce2', 0.2, 7.3], ['pounce', 'recover', 'pounce2', 0.15],
+    ['pounce', 'windup', 'pounce2', 0.4], ['pounce', 'strike', 'pounce2', 0.2, 7.3], ['lands: slam', 'recover', 'pounce2', 0.15],
+    ['', 'move', null, 0.9, 0], ['prowl', 'move', null, 1.0, 0.8],
+    ['maul', 'windup', 'maul', 0.55], ['maul', 'strike', 'maul', 0.1], ['maul', 'recover', 'maul', 0.55], ['', 'move', null, 0.9, 0.3],
+    ['shriek', 'windup', 'storm', 0.7], ['shriek', 'strike', 'storm', 0.1], ['shriek', 'recover', 'storm', 0.5], ['', 'move', null, 0.7, 0],
+    ['charge', 'windup', 'charge', 0.9], ['charge', 'strike', 'charge', 0.5, 7.4], ['into a pillar: dazed', 'move', null, 1.5, 0, true], ['', 'move', null, 0.7, 0],
+  ];
+  const TLT = TL.reduce((s, x) => s + x[3], 0);
+  function drive(e, T) {
+    let u = T % TLT, i = 0; while (u > TL[i][3]) { u -= TL[i][3]; i++; }
+    const s = TL[i]; setState(e, s[1], s[2], u, s[4], s[5]); return s[0];
+  }
+  const Z = 1.55, PW = 340, PH = 270;
+  const mcv = document.createElement('canvas'); mcv.width = PW * 4; mcv.height = PH; document.getElementById('motion').appendChild(mcv);
+  const mctx = mcv.getContext('2d'); mctx.lineJoin = 'round';
+  const LW = 340, LH = 250;
+  const lcv = document.createElement('canvas'); lcv.width = LW * 3; lcv.height = LH; document.getElementById('live').appendChild(lcv);
+  const lctx = lcv.getContext('2d'); lctx.lineJoin = 'round';
+
+  const e = mkE();
+  const anims = VERS.map(() => PZ.Rigs.createAnim(e)), lanims = VERS.slice(1).map(() => PZ.Rigs.createAnim(e));
+  const you = { id: 1, body: 'brute', r: B.brute.r, speed: B.brute.speed, def: B.brute, x: 0, y: 0, vx: 0, vy: 0, facing: Math.PI, adir: Math.PI, state: 'move', st: 0, atk: null, dist: 0 };
+  const youA = PZ.Rigs.createAnim(you);
+  const nec = { id: 2, body: 'necro', r: B.necro.r, speed: B.necro.speed, def: B.necro, x: 0, y: 0, vx: 0, vy: 0, facing: 0, adir: 0, state: 'move', st: 0, atk: null, dist: 0, pose: 'raise' };
+  const necA = PZ.Rigs.createAnim(nec);
+  function floor(ctx, x0, w, y, dist, z) {
+    ctx.strokeStyle = G(0.3); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + w, y);
+    const sp = 46; for (let x = -((dist * z) % sp); x < w; x += sp) { if (x < 0) continue; ctx.moveTo(x0 + x, y); ctx.lineTo(x0 + x - 8, y + 7); }
+    ctx.stroke();
+  }
+  let last = 0, T = 0, label = '';
+  function frame(now) {
+    const dt = (last ? Math.min(0.05, (now - last) / 1000) : 1 / 60) * RATE; last = now; T += dt;
+    label = drive(e, T); e.dist += Math.abs(e.vx) * dt;
+    for (const a of anims) PZ.Rigs.updateAnim(a, e, 0, 0, dt);
+    for (const a of lanims) PZ.Rigs.updateAnim(a, e, 0, 0, dt);
+    PZ.Rigs.updateAnim(youA, you, 0, 0, dt); PZ.Rigs.updateAnim(necA, nec, 0, 0, dt);
+    nec.pose = Math.sin(T * 0.7) > 0 ? 'raise' : 'idle';
+    // 2. side by side, zoomed
+    mctx.fillStyle = '#000'; mctx.fillRect(0, 0, mcv.width, mcv.height);
+    VERS.forEach(([vn, L], i) => {
+      const x0 = i * PW;
+      floor(mctx, x0 + 6, PW - 12, PH - 46, e.dist, Z);
+      mctx.save(); mctx.translate(x0 + PW / 2 - 10, PH - 46 - 0.95 * e.r * Z); mctx.scale(Z, Z); drawVer(mctx, anims[i], e, L); mctx.restore();
+      mctx.fillStyle = G(0.75); mctx.font = '12px Consolas, monospace'; mctx.fillText(vn, x0 + 10, 18);
+      mctx.fillStyle = G(1); mctx.fillText(label, x0 + 10, PH - 14);
+      if (i) { mctx.fillStyle = G(0.25); mctx.fillRect(x0, 0, 1, PH); }
+    });
+    tint(mctx, mcv.width, mcv.height);
+    // 3. game size
+    lctx.fillStyle = '#000'; lctx.fillRect(0, 0, lcv.width, lcv.height);
+    VERS.slice(1).forEach(([vn, L], i) => {
+      const x0 = i * LW, gy = LH - 60;
+      floor(lctx, x0 + 6, LW - 12, gy, e.dist, 1);
+      lctx.save(); lctx.translate(x0 + 60, gy - 40); PZ.Rigs.draw(lctx, necA, nec, P, 1); lctx.restore();
+      lctx.save(); lctx.translate(x0 + LW / 2 - 10, gy - 0.95 * e.r); drawNew(lctx, lanims[i], e, L); lctx.restore();
+      lctx.save(); lctx.translate(x0 + LW - 46, gy - 4); PZ.Rigs.draw(lctx, youA, you, PLAYER, 1); lctx.restore();
+      lctx.fillStyle = G(0.75); lctx.font = '12px Consolas, monospace'; lctx.fillText(vn, x0 + 10, 18);
+      if (i) { lctx.fillStyle = G(0.25); lctx.fillRect(x0, 0, 1, LH); }
+    });
+    tint(lctx, lcv.width, lcv.height);
+    if (!STILL) requestAnimationFrame(frame);
+  }
+  if (STILL) { const t0 = Number(qs.get('t') || 3); for (let k = 0; k < t0 * 60; k++) frame(k * (1000 / 60)); } else requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

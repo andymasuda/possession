@@ -833,71 +833,7 @@
     kingSkull(ctx, -0.12 * r, 0.36 * r, P, a, true);
   };
 
-  // ---- the King standing: the bone knight (risen) and the beast of bone, drawn side-on like the twins
-  // a run of bones through pts (x0, y0, x1, y1, ...): the ink under, the bone over
-  function bones(ctx, P, ink, w, pts) {
-    ctx.beginPath(); ctx.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]);
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.strokeStyle = ink; ctx.lineWidth = w * 1.6; ctx.stroke();
-    ctx.strokeStyle = P.fill; ctx.lineWidth = w; ctx.stroke();
-  }
-  function inked(ctx, P, ink, lw) { ctx.fillStyle = P.fill; ctx.fill(); ctx.strokeStyle = ink; ctx.lineWidth = lw; ctx.stroke(); }
-  // a skull side-on, facing +x, (x, y) the cranium's centre. jaw: 0 shut .. 1 wide; crown: 0 none, 1 worn, 2 askew
-  function sideSkull(ctx, P, ink, x, y, R, jaw, crown, long) {
-    const L = long ? 1.6 : 1;
-    ctx.beginPath(); ctx.ellipse(x, y, R, R * 0.9, 0, 0, TAU);
-    ctx.moveTo(x + 0.2 * R, y + 0.25 * R); ctx.lineTo(x + 0.95 * R * L, y + 0.3 * R); ctx.lineTo(x + 0.92 * R * L, y + 0.68 * R); ctx.lineTo(x + 0.2 * R, y + 0.72 * R); ctx.closePath();
-    inked(ctx, P, ink, 0.08 * R);
-    ctx.fillStyle = P.fill; ctx.beginPath(); ctx.ellipse(x, y, R * 0.94, R * 0.84, 0, 0, TAU); ctx.fill(); // hides the seam
-    ctx.fillStyle = ink; ctx.beginPath(); ctx.ellipse(x + 0.42 * R * (long ? 1.25 : 1), y + 0.02 * R, 0.26 * R, 0.3 * R, -0.15, 0, TAU);
-    ctx.moveTo(x + 0.82 * R * L, y + 0.32 * R); ctx.lineTo(x + 0.95 * R * L, y + 0.48 * R); ctx.lineTo(x + 0.78 * R * L, y + 0.5 * R); ctx.closePath(); ctx.fill();
-    ctx.strokeStyle = ink; ctx.lineWidth = 0.05 * R; ctx.beginPath();
-    for (let i = 0; i < 5; i++) { const tx = x + (0.35 + i * 0.13) * R * L; ctx.moveTo(tx, y + 0.6 * R); ctx.lineTo(tx, y + 0.72 * R); }
-    ctx.stroke();
-    // the jaw, hinged under the ear
-    const ja = 0.08 + jaw * 0.75, hx = x - 0.05 * R, hy = y + 0.6 * R, c = Math.cos(ja), sn = Math.sin(ja);
-    const J = (u, v) => [hx + u * c - v * sn, hy + u * sn + v * c];
-    let q;
-    ctx.beginPath();
-    q = J(-0.1 * R, -0.1 * R); ctx.moveTo(q[0], q[1]); q = J(0.95 * R * L, 0.05 * R); ctx.lineTo(q[0], q[1]);
-    q = J(0.9 * R * L, 0.3 * R); ctx.lineTo(q[0], q[1]); q = J(0.05 * R, 0.32 * R); ctx.lineTo(q[0], q[1]); ctx.closePath();
-    inked(ctx, P, ink, 0.08 * R);
-    ctx.lineWidth = 0.05 * R; ctx.beginPath();
-    for (let i = 0; i < 5; i++) { const tx = (0.35 + i * 0.13) * R * L; q = J(tx, 0.02 * R); ctx.moveTo(q[0], q[1]); q = J(tx, 0.13 * R); ctx.lineTo(q[0], q[1]); }
-    ctx.stroke();
-    if (!crown) return;
-    ctx.save(); ctx.translate(x - 0.05 * R, y - 0.62 * R); ctx.rotate(crown === 2 ? -0.5 : -0.08);
-    if (crown === 2) ctx.translate(-0.3 * R, -0.1 * R);
-    ctx.beginPath();
-    ctx.moveTo(-0.72 * R, 0.12 * R); ctx.lineTo(0.72 * R, 0.12 * R); ctx.lineTo(0.72 * R, -0.16 * R);
-    for (let i = 4; i >= 0; i--) { const tx = (-0.72 + i * 0.36) * R; ctx.lineTo(tx + 0.18 * R, -0.16 * R); ctx.lineTo(tx, (i % 2 ? -0.6 : -0.82) * R); ctx.lineTo(tx - 0.18 * R, -0.16 * R); }
-    ctx.lineTo(-0.72 * R, -0.16 * R); ctx.closePath();
-    inked(ctx, P, ink, 0.08 * R);
-    ctx.lineWidth = 0.06 * R; ctx.beginPath(); ctx.moveTo(-0.7 * R, -0.03 * R); ctx.lineTo(0.7 * R, -0.03 * R); ctx.stroke();
-    ctx.restore();
-  }
-  // a greatsword side-on from a hilt at (x, y), the blade along th
-  function sideSword(ctx, P, ink, r, x, y, th, L) {
-    const c = Math.cos(th), s = Math.sin(th), nx = -s, ny = c, w = 0.1 * r;
-    bones(ctx, P, ink, 0.07 * r, [x - c * 0.42 * r, y - s * 0.42 * r, x, y]);
-    ctx.beginPath(); circle(ctx, x - c * 0.46 * r, y - s * 0.46 * r, 0.08 * r); inked(ctx, P, ink, 0.03 * r);
-    ctx.beginPath();
-    ctx.moveTo(x + nx * w, y + ny * w);
-    ctx.lineTo(x + c * L * 0.85 + nx * w * 0.8, y + s * L * 0.85 + ny * w * 0.8);
-    ctx.lineTo(x + c * L, y + s * L);
-    ctx.lineTo(x + c * L * 0.85 - nx * w * 0.8, y + s * L * 0.85 - ny * w * 0.8);
-    ctx.lineTo(x - nx * w, y - ny * w); ctx.closePath();
-    inked(ctx, P, ink, 0.04 * r);
-    ctx.lineWidth = 0.03 * r; ctx.beginPath(); ctx.moveTo(x + c * 0.15 * r, y + s * 0.15 * r); ctx.lineTo(x + c * L * 0.7, y + s * L * 0.7); ctx.stroke();
-    bones(ctx, P, ink, 0.09 * r, [x + nx * 0.32 * r, y + ny * 0.32 * r, x - nx * 0.32 * r, y - ny * 0.32 * r]);
-  }
-  // an arm from the shoulder to the grip, the elbow bent down and out
-  function sideArm(ctx, P, ink, r, sx, sy, hx, hy, w, bend) {
-    const mx = (sx + hx) / 2, my = (sy + hy) / 2, dx = hx - sx, dy = hy - sy, L = Math.hypot(dx, dy) || 1;
-    const k = Math.max(0, 0.95 * r - L * 0.5) * (bend || 1);
-    bones(ctx, P, ink, w, [sx, sy, mx - dy / L * k * 0.2 + 0.05 * r, my + Math.abs(dx / L) * k * 0.5, hx, hy]);
-  }
-  function lerpN(A, B, k) { const o = []; for (let i = 0; i < A.length; i++) o.push(A[i] + (B[i] - A[i]) * k); return o; }
+  // ---- the King standing: the hollow crown (risen) and his steed (unthroned), drawn side-on like the twins
   // how far through its current state an attacker is (0..1)
   function stateProgress(e) {
     if (!e.atk) return 0;
@@ -907,151 +843,677 @@
     return 0;
   }
 
-  // RISEN: the bone knight. Plate over bone, spiked pauldrons, a dark torn cape, a crowned skull, and the
-  // greatsword that writes his sentence. Poses: [grip x, grip y, blade angle, lean, step, jaw] (×r; angle
-  // 0 = the way he faces, +π/2 = down the screen)
+  // RISEN: the hollow crown. Almost nothing is left of the King: a see-through ribcage like his steed's, the
+  // rags of a mantle, a chain of office swinging over his ribs, a rusted greatsword, and the crown grown
+  // into his skull as thorns. Ash rises off him, and each blow shakes flakes of him loose.
+  // His motion: every pose eases in on springs. A windup follows its progress closely (it is the parry's
+  // tell, so it keeps the fight's timing); a blow is a fast spring that whips past its mark, the blade
+  // smearing behind it, and settles; a recovery eases back. His feet step instead of sliding; the cloth
+  // hangs from him with its own weight. All of it lives on a.kb and runs on a.t, so frozen time holds him.
+  // Poses: [grip x, grip y, blade angle, lean, step, jaw] (×r; angle 0 = the way he faces, +π/2 = down)
   const KP = {
     idle: [0.5, -0.15, 1.05, 0, 0, 0], cutUp: [-0.15, -1.05, -2.3, -0.08, 0, 0.3], cutDown: [0.75, -0.3, 0.55, 0.12, 1, 0],
     ctrLow: [-0.25, 0.15, 2.5, 0.05, 0, 0], ctrUp: [0.75, -0.95, -0.7, -0.06, 0.6, 0], cleaveUp: [0.05, -1.35, -1.55, -0.12, 0, 0.5],
-    cleaveDown: [0.85, -0.15, 0.35, 0.2, 1, 0], thrustBack: [-0.35, -0.55, 0.05, -0.1, 0, 0.2], thrustOut: [0.95, -0.55, 0.0, 0.15, 1.2, 0],
-    plant: [0.6, -0.35, 1.5, -0.1, 0, 0.8], broken: [0.35, 0.15, 1.35, -0.18, 0, 0.6],
+    cleaveDown: [0.85, -0.15, 0.35, 0.2, 1, 0], thrustBack: [-0.35, -0.55, 0.05, -0.1, -0.2, 0.2], thrustOut: [0.95, -0.55, 0.0, 0.15, 1.2, 0],
+    bladesUp: [0.32, -1.5, 1.5, -0.1, 0, 0.5], bladesDown: [0.62, -0.98, 1.45, 0.12, 0.45, 0.85],
+    broken: [0.45, 0.05, 1.3, -0.16, -0.3, 0.6], roar: [0.62, -0.98, 1.45, -0.14, 0.2, 0.95],
   };
   // each pattern: [pose it winds up from, pose it winds up to, pose it strikes to]
   const KSEQ = {
     cut: ['idle', 'cutUp', 'cutDown'], counter: ['cutDown', 'ctrLow', 'ctrUp'], cleave: ['ctrUp', 'cleaveUp', 'cleaveDown'],
-    thrust: ['idle', 'thrustBack', 'thrustOut'], blades: ['idle', 'plant', 'plant'], decree: ['idle', 'plant', 'plant'],
+    thrust: ['idle', 'thrustBack', 'thrustOut'], blades: ['idle', 'bladesUp', 'bladesDown'], decree: ['idle', 'bladesUp', 'bladesDown'],
   };
-  function risenPose(e) {
-    if (e.stunT > 0 && e.vulnT > 0) return { g: KP.broken, broken: true };
-    if (e.stunT > 0 && e.state === 'move') return { g: KP.plant, roar: true }; // a phase turn: he roars
+  const KING_BLADE = 2.5;
+  function lerpN(A, B, k) { const o = []; for (let i = 0; i < A.length; i++) o.push(A[i] + (B[i] - A[i]) * k); return o; }
+  // where he is headed, and how hard the springs pull him there (f, z)
+  function kingTarget(e, t) {
+    if (e.stunT > 0 && e.vulnT > 0) return { g: KP.broken, f: 3.2, z: 0.6, crouch: 0.6, head: 0.4 + Math.sin(t * 1.7) * 0.12, broken: 1 };
+    if (e.stunT > 0 && e.state === 'move') return { g: KP.roar, f: 4, z: 0.7, head: -0.45, roar: 1 }; // a phase turn: he roars
     const seq = e.atk && e.state !== 'move' ? KSEQ[e.pattern] || KSEQ.cut : null;
-    if (!seq) return { g: KP.idle };
+    if (!seq) return { g: KP.idle, f: 3, z: 0.85 };
     const k = stateProgress(e);
-    if (e.state === 'windup') return { g: lerpN(KP[seq[0]], KP[seq[1]], V.ease.outCubic(k)) };
-    if (e.state === 'strike') return { g: lerpN(KP[seq[1]], KP[seq[2]], 1 - Math.pow(1 - k, 4)) };
-    return { g: lerpN(KP[seq[2]], KP.idle, V.ease.outCubic(k)) };
+    if (e.state === 'windup') return { g: lerpN(KP[seq[0]], KP[seq[1]], V.ease.outCubic(k)), f: 8, z: 0.9, tremble: k > 0.8, crouch: 0.25 * k };
+    if (e.state === 'strike') return { g: KP[seq[2]], f: 11, z: 0.55, crouch: 0.2 };
+    return { g: lerpN(KP[seq[2]], KP.idle, V.ease.inOutCubic(k)), f: 4.5, z: 0.9 };
   }
+  // two bones from a toward t (l1, l2 long): the joint bends to one side (bend 1), or hangs low (bend 0)
+  function ik2(a, t, l1, l2, bend) {
+    const dx = t[0] - a[0], dy = t[1] - a[1], d = Math.hypot(dx, dy) || 1;
+    const dc = V.clamp(d, Math.abs(l1 - l2) + 1, (l1 + l2) * 0.999);
+    const th = Math.atan2(dy, dx), al = Math.acos(V.clamp((l1 * l1 + dc * dc - l2 * l2) / (2 * l1 * dc), -1, 1));
+    let an = th - bend * al;
+    if (bend === 0) { const a1 = th - al, a2 = th + al; an = Math.sin(a1) > Math.sin(a2) ? a1 : a2; }
+    return [[a[0] + Math.cos(an) * l1, a[1] + Math.sin(an) * l1], [a[0] + dx / d * dc, a[1] + dy / d * dc]];
+  }
+  function solveKing(a, e) {
+    const r = a.r, t = a.t;
+    const kb = a.kb || (a.kb = { lt: t, ch: {}, ld: e.dist || 0, feet: null, trail: [], flakes: [], lag: {}, wasStrike: false, ashT: 0, wx: a.x, wy: a.y });
+    const dt = V.clamp(t - kb.lt, 0, 0.05); kb.lt = t;
+    const ch = kb.ch, T = kingTarget(e, t);
+    const g = [];
+    for (let i = 0; i < 6; i++) g.push(stSpring(ch, 'g' + i, T.g[i], T.f, T.z, dt));
+    const gx = g[0], gy = g[1], lean0 = g[3], step = g[4], jaw = g[5];
+    const crouch = stSpring(ch, 'cr', T.crouch || 0, 4, 0.75, dt), headT = stSpring(ch, 'hd', T.head || 0, 4, 0.55, dt);
+    const vsp = Math.hypot(e.vx, e.vy) / Math.max(1, e.speed);
+    const dash = e.state === 'strike' && e.atk && e.atk.kind === 'dash';
+    const run = stSpring(ch, 'run', dash ? 0 : Math.min(1, vsp), 3, 1, dt);
+    let dd = (e.dist || 0) - kb.ld; kb.ld = e.dist || 0; if (!(dd >= 0) || dd > 400 || dash) dd = 0; // (lunging, he skids on planted feet)
+    const breath = Math.sin(t * 1.5) * (1 - run);
+    const ba = g[2] + (T.tremble ? Math.sin(t * 70) * 0.03 : 0);
+    // the feet: each stays planted where it stood until it falls too far behind where it should be, then
+    // steps there in an arc (one foot at a time). Walking, they take turns; striking, the front foot steps
+    // into the blow; after, the stance resettles
+    const gyF = 1.25 * r, lead = Math.min(0.3 * r, vsp * e.speed * 0.12), walking = run > 0.2;
+    const rest0 = (-0.28 - 0.08 * step) * r + lead, rest1 = (0.26 + 0.45 * step) * r + lead; // far (back), near (front)
+    if (!kb.feet) kb.feet = [rest0, rest1].map((x) => ({ x, y: gyF, s: -1, x0: x, cx: x, dur: 0.2, lift: 0 }));
+    const F = kb.feet;
+    let stepping = false;
+    for (let i = 0; i < 2; i++) {
+      const f = F[i];
+      if (f.s < 0) { f.x -= dd; continue; }
+      stepping = true;
+      f.s += dt / f.dur;
+      const tx = (i ? rest1 : rest0) + (walking ? 0.18 * r : 0);
+      if (f.s >= 1) { f.s = -1; f.x = tx; f.y = gyF; continue; }
+      f.cx = lerp(f.x0, tx, smoothstep(f.s)); f.y = gyF - f.lift * Math.sin(Math.PI * f.s);
+    }
+    if (!stepping) {
+      let best = -1, bd = walking ? 0.36 * r : 0.07 * r;
+      for (let i = 0; i < 2; i++) { const d = Math.abs(F[i].x - (i ? rest1 : rest0)); if (d > bd) { bd = d; best = i; } }
+      if (best >= 0) { const f = F[best]; f.s = 0; f.x0 = f.x; f.cx = f.x; f.dur = walking ? 0.26 : 0.15; f.lift = (walking ? 0.15 : 0.1) * r * Math.min(1, bd / (0.25 * r)); }
+    }
+    const footF = F[0].s >= 0 ? [F[0].cx, F[0].y] : [F[0].x, gyF], footN = F[1].s >= 0 ? [F[1].cx, F[1].y] : [F[1].x, gyF];
+    const inAir = Math.max(F[0].s >= 0 ? Math.sin(Math.PI * F[0].s) : 0, F[1].s >= 0 ? Math.sin(Math.PI * F[1].s) : 0);
+    // the body: lean rotates him about his feet; the hips drop as his stance widens
+    const lean = lean0 + Math.sin(t * 1.1) * 0.01 + (walking ? Math.sin(t * 6) * 0.015 : 0);
+    const spread = Math.abs(footN[0] - footF[0]);
+    const ox = step * 0.1 * r, oy = crouch * 0.16 * r + Math.max(0, spread - 0.7 * r) * 0.35 - inAir * 0.03 * r + breath * 0.012 * r;
+    const lc = Math.cos(lean), ls = Math.sin(lean);
+    const U = (x, y) => { const px = x * r, py = y * r - 1.25 * r; return [px * lc - py * ls + ox, px * ls + py * lc + 1.25 * r + oy]; };
+    const hip = U(0, 0.25), hipN = [hip[0] + 0.08 * r, hip[1]], hipF = [hip[0] - 0.08 * r, hip[1] - 0.02 * r];
+    const legN = ik2(hipN, [footN[0] - 0.04 * r, footN[1] - 0.09 * r], 0.55 * r, 0.55 * r, 1);
+    const legF = ik2(hipF, [footF[0] - 0.04 * r, footF[1] - 0.09 * r], 0.55 * r, 0.55 * r, 1);
+    // the arms on the grip: the near hand at the grip, the far hand lower on the hilt
+    const bang = ba + lean, bc = Math.cos(bang), bs = Math.sin(bang);
+    const grip = U(gx, gy), handF = [grip[0] - bc * 0.2 * r, grip[1] - bs * 0.2 * r];
+    const shN = U(0.08, -0.85), shF = U(-0.18, -0.82);
+    const armN = ik2(shN, grip, 0.52 * r, 0.5 * r, 0), armF = ik2(shF, handF, 0.52 * r, 0.5 * r, 0);
+    const head = U(0.15, -1.42), headAng = lean + headT + (T.broken ? 0.35 : 0) + Math.sin(t * 61) * 0.02 * (T.roar || 0);
+    // the smear: the grip and the blade's angle over the last few frames of a blow
+    const L = KING_BLADE * r;
+    const swinging = e.state === 'strike' || (e.state === 'recover' && e.st < 0.08);
+    if (dt > 0) {
+      if (swinging && !dash) { kb.trail.push([grip[0], grip[1], bang]); if (kb.trail.length > 8) kb.trail.shift(); }
+      else if (kb.trail.length) kb.trail.shift();
+    }
+    // flakes of him (presentation only, so Math.random): a scatter shaken off as each blow lands, and ash
+    // rising off him. They live in the world: his own motion is taken back out of them
+    const sx = a.sx === undefined ? 1 : a.sx, mx = (a.x - kb.wx) * sx, my = a.y - kb.wy; kb.wx = a.x; kb.wy = a.y;
+    let live = 0;
+    for (const f of kb.flakes) {
+      f.x -= mx; f.y -= my; f.vy -= 30 * dt; f.vx *= Math.exp(-dt * 1.5); f.x += f.vx * dt; f.y += f.vy * dt; f.life -= dt;
+      if (f.life > 0) kb.flakes[live++] = f;
+    }
+    kb.flakes.length = live;
+    if (dt > 0) {
+      if (e.state === 'strike' && !kb.wasStrike) for (let i = 0; i < 7; i++) { const u = 0.2 + i * 0.12; kb.flakes.push({ x: grip[0] + bc * L * u, y: grip[1] + bs * L * u, vx: (Math.random() - 0.5) * 60 - bc * 40, vy: -Math.random() * 50, life: 0.8 + Math.random() * 0.6, s: 0.03 + Math.random() * 0.025 }); }
+      kb.ashT -= dt;
+      if (kb.ashT < 0) { kb.ashT = 0.09; const q = U(-0.1 + Math.random() * 0.5, -0.9 + Math.random()); kb.flakes.push({ x: q[0], y: q[1], vx: -10 - Math.random() * 20, vy: -20, life: 1.4, s: 0.02 + Math.random() * 0.02 }); }
+      if (kb.flakes.length > 40) kb.flakes.splice(0, kb.flakes.length - 40);
+    }
+    kb.wasStrike = e.state === 'strike';
+    const stepV = ch.g4 ? ch.g4.v : 0;
+    const wind = [-(run * 0.18 + Math.max(0, stepV) * 0.06) * r, 0];
+    return { r, t, dt, bk: kb, U, lean, hipN, hipF, legN, legF, footN, footF, grip, shN, shF, armN, armF, bang, L, head, headAng, jaw, wind,
+      trail: kb.trail, flakes: kb.flakes };
+  }
+  // strips of cloth hanging from anchors: a chain of lagging points each, so they swing and trail. flare:
+  // how far back the rearmost strip falls per segment (a cape fans back from his shoulders, so it reads side-on)
+  function kingStrips(K, key, anchors, segs, segLen, f, z, flare) {
+    const out = [], n = anchors.length, fl = flare || 0;
+    for (let i = 0; i < n; i++) out.push([anchors[i]]);
+    let prev = anchors;
+    for (let l = 1; l <= segs; l++) {
+      const rest = [];
+      for (let i = 0; i < n; i++) {
+        const p = prev[i], back = fl * (n > 1 ? 1 - i / (n - 1) : 1);
+        rest.push([p[0] - (0.12 + back) * segLen[i] + Math.sin(K.t * 2 + i + l) * 0.01 * K.r, p[1] + segLen[i] * (1 - 0.3 * back)]);
+      }
+      prev = stLag(K, key + l, rest, f - l * 0.35, z, () => l / segs);
+      for (let i = 0; i < n; i++) out[i].push(prev[i]);
+    }
+    return out;
+  }
+  // a hanging sheet of cloth from columns of lagging points (kingStrips), its hem torn: between each pair of
+  // columns a slit runs up (depth: a fraction of the length), leaving tongues that swing apart
+  function tatter(ctx, S, depth, fill, edge, lw) {
+    const n = S.length, m = S[0].length - 1;
+    ctx.beginPath(); ctx.moveTo(S[0][0][0], S[0][0][1]);
+    for (let i = 1; i < n; i++) ctx.lineTo(S[i][0][0], S[i][0][1]);
+    for (let k = 1; k <= m; k++) ctx.lineTo(S[n - 1][k][0], S[n - 1][k][1]);
+    for (let i = n - 1; i > 0; i--) {
+      const kk = Math.max(0, m * (1 - depth[i])), k0 = Math.floor(kk), f = kk - k0, k1 = Math.min(m, k0 + 1), p = S[i], q = S[i - 1];
+      ctx.lineTo((lerp(p[k0][0], p[k1][0], f) + lerp(q[k0][0], q[k1][0], f)) / 2, (lerp(p[k0][1], p[k1][1], f) + lerp(q[k0][1], q[k1][1], f)) / 2);
+      ctx.lineTo(q[m][0], q[m][1]);
+    }
+    for (let k = m - 1; k >= 1; k--) ctx.lineTo(S[0][k][0], S[0][k][1]);
+    ctx.closePath(); fillInk(ctx, fill, edge, lw);
+  }
+  // the blade's smear: the sweep its edge made over the last few frames, the angle eased between samples so
+  // it curves with the swing; widest at the blade, thinning behind
+  function kingSmear(ctx, K) {
+    const tr = K.trail, n = tr.length, L = K.L;
+    const ring = (gx, gy, an, k) => [gx + Math.cos(an) * L * k, gy + Math.sin(an) * L * k];
+    const out = [], inn = [];
+    for (let i = 0; i < n - 1; i++) {
+      const A = tr[i], B = tr[i + 1];
+      let da = B[2] - A[2]; da -= Math.round(da / TAU) * TAU;
+      for (let j = 0; j < 4; j++) {
+        const u = j / 4, gx = lerp(A[0], B[0], u), gy = lerp(A[1], B[1], u), an = A[2] + da * u;
+        out.push(ring(gx, gy, an, 1.02)); inn.push(ring(gx, gy, an, lerp(0.95, 0.35, (i + u) / (n - 1))));
+      }
+    }
+    const Z = tr[n - 1]; out.push(ring(Z[0], Z[1], Z[2], 1.02)); inn.push(ring(Z[0], Z[1], Z[2], 0.35));
+    ctx.beginPath(); polyline(ctx, out);
+    for (let i = inn.length - 1; i >= 0; i--) ctx.lineTo(inn[i][0], inn[i][1]);
+    ctx.closePath(); ctx.globalAlpha = 0.32; ctx.fillStyle = G(0.9); ctx.fill(); ctx.globalAlpha = 1;
+  }
+  // the rusted greatsword from the grip, its guard broken
+  function kingSword(ctx, K, ink, bone) {
+    const r = K.r, g = K.grip, c = Math.cos(K.bang), s = Math.sin(K.bang), nx = -s, ny = c, w = 0.1 * r, L = K.L;
+    const Q = (u, v) => [g[0] + c * u + nx * v, g[1] + s * u + ny * v];
+    boneRun(ctx, G(0.35), ink, 0.07 * r, [Q(-0.42 * r, 0), g]);
+    let q = Q(-0.47 * r, 0);
+    ctx.beginPath(); circle(ctx, q[0], q[1], 0.08 * r); fillInk(ctx, bone, ink, 0.03 * r);
+    ctx.beginPath();
+    q = Q(0, w); ctx.moveTo(q[0], q[1]); q = Q(L * 0.85, w * 0.8); ctx.lineTo(q[0], q[1]); q = Q(L, 0); ctx.lineTo(q[0], q[1]);
+    q = Q(L * 0.85, -w * 0.8); ctx.lineTo(q[0], q[1]); q = Q(0, -w); ctx.lineTo(q[0], q[1]); ctx.closePath();
+    fillInk(ctx, bone, ink, 0.04 * r);
+    ctx.lineWidth = 0.03 * r; ctx.beginPath(); q = Q(0.15 * r, 0); ctx.moveTo(q[0], q[1]); q = Q(L * 0.66, 0); ctx.lineTo(q[0], q[1]); ctx.stroke();
+    ctx.fillStyle = G(0.5); ctx.beginPath();
+    for (let i = 0; i < 7; i++) { q = Q(L * (0.15 + i * 0.1), (i % 2 ? 0.45 : -0.4) * w); circle(ctx, q[0], q[1], (0.018 + (i % 3) * 0.008) * r); }
+    ctx.fill();
+    boneRun(ctx, bone, ink, 0.09 * r, [Q(0, 0.32 * r), Q(-0.02 * r, -0.1 * r), Q(0.08 * r, -0.16 * r)]);
+    ctx.beginPath(); circle(ctx, g[0], g[1], 0.1 * r); fillInk(ctx, bone, ink, 0.04 * r);
+  }
+  // his skull side-on, facing +x, (0, 0) the cranium's centre, cracked; the crown grown into it: a band of
+  // bone across the brow, thorns of it swept back, two snapped short
+  const KING_THORNS = [[-0.66, 0.8, -0.85], [-0.36, 1.45, -0.62], [-0.06, 0.55, -0.45], [0.24, 1.6, -0.34], [0.52, 0.9, -0.18]];
+  function hollowSkull(ctx, ink, bone, R, jaw) {
+    ctx.save(); ctx.translate(-0.05 * R, 0.6 * R); ctx.rotate(0.08 + jaw * 0.75);
+    ctx.beginPath(); ctx.moveTo(-0.1 * R, -0.1 * R); ctx.lineTo(0.95 * R, 0.05 * R); ctx.lineTo(0.9 * R, 0.3 * R); ctx.lineTo(0.05 * R, 0.32 * R); ctx.closePath(); fillInk(ctx, bone, ink, 0.08 * R);
+    ctx.lineWidth = 0.05 * R; ctx.beginPath(); for (let i = 0; i < 5; i++) { const tx = (0.35 + i * 0.13) * R; ctx.moveTo(tx, 0.02 * R); ctx.lineTo(tx, 0.13 * R); } ctx.stroke();
+    ctx.restore();
+    ctx.beginPath(); ctx.ellipse(0, 0, R, R * 0.9, 0, 0, TAU);
+    ctx.moveTo(0.2 * R, 0.25 * R); ctx.lineTo(0.95 * R, 0.3 * R); ctx.lineTo(0.92 * R, 0.68 * R); ctx.lineTo(0.2 * R, 0.72 * R); ctx.closePath();
+    fillInk(ctx, bone, ink, 0.08 * R);
+    ctx.fillStyle = bone; ctx.beginPath(); ctx.ellipse(0, 0, R * 0.94, R * 0.84, 0, 0, TAU); ctx.fill(); // hides the seam
+    ctx.fillStyle = ink; ctx.beginPath();
+    ctx.moveTo(0.14 * R, -0.24 * R); ctx.lineTo(0.74 * R, -0.04 * R); ctx.lineTo(0.64 * R, 0.3 * R); ctx.lineTo(0.38 * R, 0.36 * R); ctx.lineTo(0.18 * R, 0.16 * R); ctx.closePath();
+    ctx.moveTo(0.82 * R, 0.32 * R); ctx.lineTo(0.95 * R, 0.48 * R); ctx.lineTo(0.78 * R, 0.5 * R); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = G(0.85); ctx.beginPath(); circle(ctx, 0.47 * R, 0.1 * R, 0.065 * R); ctx.fill(); // the spark the Necromancer put in it
+    ctx.strokeStyle = ink; ctx.lineWidth = 0.05 * R; ctx.beginPath();
+    for (let i = 0; i < 5; i++) { const tx = (0.35 + i * 0.13) * R; ctx.moveTo(tx, 0.6 * R); ctx.lineTo(tx, 0.72 * R); }
+    ctx.moveTo(-0.2 * R, -0.88 * R); ctx.lineTo(-0.05 * R, -0.6 * R); ctx.lineTo(-0.22 * R, -0.42 * R); ctx.lineTo(-0.08 * R, -0.18 * R); ctx.moveTo(-0.05 * R, -0.6 * R); ctx.lineTo(0.15 * R, -0.55 * R);
+    ctx.stroke();
+    ctx.beginPath();
+    for (const [bx0, hh0, sw] of KING_THORNS) {
+      const bx = bx0 * R, by = -0.72 * R - (0.3 - Math.abs(bx0) * 0.4) * R * 0.3, hh = hh0 * R, tx = bx + Math.sin(sw) * hh, ty = by - Math.cos(sw) * hh;
+      ctx.moveTo(bx - 0.12 * R, by + 0.04 * R); ctx.quadraticCurveTo(bx - 0.06 * R + (tx - bx) * 0.3, by + (ty - by) * 0.55, tx, ty);
+      ctx.quadraticCurveTo(bx + 0.05 * R + (tx - bx) * 0.15, by + (ty - by) * 0.4, bx + 0.12 * R, by + 0.04 * R); ctx.closePath();
+    }
+    ctx.moveTo(-0.85 * R, -0.5 * R); ctx.quadraticCurveTo(0, -0.98 * R, 0.72 * R, -0.62 * R); ctx.lineTo(0.7 * R, -0.46 * R); ctx.quadraticCurveTo(0, -0.8 * R, -0.82 * R, -0.34 * R); ctx.closePath();
+    fillInk(ctx, G(0.78), ink, 0.07 * R);
+  }
+  const KING_MANTLE_TEAR = [0, 0.65, 0.5, 0.75, 0.6], KING_RAG_TEAR = [0, 0.45, 0.7], KING_RAGB_TEAR = [0, 0.5];
   RIG.kingRisen = (ctx, r, P, a, e) => {
     upright(ctx, a);
-    const ink = P.detail, t = a.t, pose = risenPose(e), g = pose.g;
-    const sp = Math.min(1, Math.hypot(e.vx, e.vy) / Math.max(1, e.speed));
-    const walk = Math.sin(e.dist / (0.9 * r)) * sp;
-    const step = g[4] || walk * 0.6, lean = g[3] + (pose.roar ? -0.1 : 0), jaw = pose.roar ? 0.9 : g[5];
-    const hx = g[0] * r, hy = g[1] * r, th = g[2], c = Math.cos(th), s = Math.sin(th);
-    ctx.translate(0, -0.05 * r);
-    ctx.translate(0, 1.25 * r); ctx.rotate(lean); ctx.translate(0, -1.25 * r);
-    // the cape, behind: dark, edged in bone, torn
-    const sw = Math.sin(t * 2.2) * 0.08 * r - sp * 0.15 * r;
-    ctx.beginPath(); ctx.moveTo(-0.2 * r, -0.98 * r);
-    ctx.quadraticCurveTo(-0.85 * r, -0.4 * r, -1.0 * r + sw, 1.15 * r);
-    for (let i = 1; i <= 7; i++) { const u = i / 7; ctx.lineTo((-1.0 + u) * r + sw * (1 - u), (i % 2 ? 1.3 : 1.05) * r + Math.sin(t * 4 + i) * 0.04 * r); }
-    ctx.lineTo(0.05 * r, -0.4 * r); ctx.closePath();
-    ctx.fillStyle = G(0.28); ctx.fill(); ctx.strokeStyle = P.fill; ctx.lineWidth = 0.05 * r; ctx.stroke();
-    // legs (the far one first) and sabatons; a knee cop on the near one
-    bones(ctx, P, ink, 0.15 * r, [-0.05 * r, 0.25 * r, (-0.05 - 0.1 * step) * r, 0.72 * r, (-0.3 - 0.25 * step) * r, 1.2 * r]);
-    ctx.beginPath(); ctx.moveTo((-0.42 - 0.25 * step) * r, 1.25 * r); ctx.lineTo((-0.1 - 0.25 * step) * r, 1.25 * r); ctx.lineTo((-0.2 - 0.25 * step) * r, 1.1 * r); ctx.closePath(); inked(ctx, P, ink, 0.04 * r);
-    bones(ctx, P, ink, 0.16 * r, [0.1 * r, 0.25 * r, (0.3 + 0.12 * step) * r, 0.7 * r, (0.3 + 0.3 * step) * r, 1.2 * r]);
-    ctx.beginPath(); ctx.moveTo((0.22 + 0.3 * step) * r, 1.25 * r); ctx.lineTo((0.6 + 0.3 * step) * r, 1.25 * r); ctx.lineTo((0.36 + 0.3 * step) * r, 1.08 * r); ctx.closePath(); inked(ctx, P, ink, 0.04 * r);
-    ctx.beginPath(); circle(ctx, (0.3 + 0.12 * step) * r, 0.7 * r, 0.12 * r); inked(ctx, P, ink, 0.04 * r);
-    // the far arm, behind the body
-    sideArm(ctx, P, ink, r, -0.18 * r, -0.82 * r, hx - c * 0.18 * r, hy - s * 0.18 * r, 0.12 * r, 0.6);
-    // tassets, then the cuirass and its ribbing
-    for (let i = 0; i < 3; i++) { ctx.beginPath(); ctx.roundRect((-0.38 + i * 0.05) * r, (0.0 + i * 0.16) * r, (0.8 - i * 0.06) * r, 0.24 * r, 0.06 * r); inked(ctx, P, ink, 0.04 * r); }
-    ctx.beginPath(); ctx.moveTo(-0.36 * r, -0.98 * r); ctx.quadraticCurveTo(0.2 * r, -1.08 * r, 0.42 * r, -0.85 * r);
-    ctx.quadraticCurveTo(0.6 * r, -0.4 * r, 0.38 * r, 0.05 * r); ctx.lineTo(-0.34 * r, 0.05 * r); ctx.quadraticCurveTo(-0.46 * r, -0.5 * r, -0.36 * r, -0.98 * r);
-    inked(ctx, P, ink, 0.05 * r);
-    ctx.lineWidth = 0.045 * r; ctx.beginPath();
-    for (let i = 0; i < 4; i++) { const y = (-0.7 + i * 0.18) * r; ctx.moveTo(-0.05 * r, y); ctx.quadraticCurveTo(0.3 * r, y - 0.05 * r, 0.48 * r - i * 0.03 * r, y + 0.08 * r); }
-    ctx.moveTo(-0.1 * r, -0.9 * r); ctx.lineTo(-0.1 * r, 0.0); ctx.stroke();
-    // the sword, then the near arm and the spiked pauldron over it
-    sideSword(ctx, P, ink, r, hx, hy, th, 2.4 * r);
-    sideArm(ctx, P, ink, r, 0.08 * r, -0.85 * r, hx, hy, 0.13 * r, 1);
-    ctx.beginPath(); circle(ctx, hx, hy, 0.1 * r); inked(ctx, P, ink, 0.04 * r);
-    ctx.beginPath(); ctx.arc(0.04 * r, -0.86 * r, 0.3 * r, Math.PI * 0.95, Math.PI * 2.1); ctx.closePath(); inked(ctx, P, ink, 0.05 * r);
+    ctx.translate(0, -(a.bob || 0) - 0.05 * r); // his feet step for themselves: no bob
+    const K = solveKing(a, e), U = K.U, ink = P.detail, bone = P.fill, dim = G(0.6);
+    // the rags of a mantle, fanned back from his shoulders
+    const anc = []; for (let i = 0; i < 5; i++) anc.push(U(-0.36 + i * 0.08, -0.96));
+    const mlen = []; for (let i = 0; i < 5; i++) mlen.push((0.7 + 0.2 * Math.sin(i * 2.7)) * r);
+    tatter(ctx, kingStrips(K, 'mantle', anc, 3, mlen, 2.3, 0.33, 0.55), KING_MANTLE_TEAR, G(0.2), bone, 0.035 * r);
+    // the far leg and arm, dim; the near leg
+    boneRun(ctx, dim, ink, 0.121 * r, [K.hipF, K.legF[0]]); boneRun(ctx, dim, ink, 0.11 * r, [K.legF[0], K.legF[1]]);
+    boneRun(ctx, dim, ink, 0.09 * r, [K.shF, K.armF[0], K.armF[1]]);
+    boneRun(ctx, bone, ink, 0.132 * r, [K.hipN, K.legN[0]]); boneRun(ctx, bone, ink, 0.12 * r, [K.legN[0], K.legN[1]]);
+    // the feet (the far one dim), then the near knee
+    for (let i = 0; i < 2; i++) {
+      const ft = i ? K.footN : K.footF, x = ft[0], y = ft[1];
+      ctx.beginPath(); ctx.moveTo(x - 0.16 * r, y); ctx.lineTo(x + 0.26 * r, y); ctx.quadraticCurveTo(x + 0.12 * r, y - 0.16 * r, x - 0.08 * r, y - 0.15 * r); ctx.closePath();
+      fillInk(ctx, i ? bone : dim, ink, 0.03 * r);
+    }
+    ctx.beginPath(); circle(ctx, K.legN[0][0], K.legN[0][1], 0.08 * r); fillInk(ctx, bone, ink, 0.03 * r);
+    // the ribcage in his lean: dark inside, the spine, ribs, breastbone and collarbone; the pelvis below
+    const o = U(0, 1.25);
+    ctx.save(); ctx.translate(o[0], o[1]); ctx.rotate(K.lean); ctx.translate(0, -1.25 * r);
+    ctx.beginPath(); ctx.moveTo(-0.3 * r, -0.92 * r); ctx.quadraticCurveTo(0.15 * r, -1.02 * r, 0.38 * r, -0.85 * r); ctx.quadraticCurveTo(0.52 * r, -0.45 * r, 0.32 * r, -0.2 * r);
+    ctx.quadraticCurveTo(0.0, -0.1 * r, -0.28 * r, -0.25 * r); ctx.quadraticCurveTo(-0.4 * r, -0.6 * r, -0.3 * r, -0.92 * r); ctx.closePath();
+    ctx.fillStyle = G(0.14); ctx.fill();
+    boneRun(ctx, bone, ink, 0.09 * r, [[-0.22 * r, -0.95 * r], [-0.28 * r, -0.6 * r], [-0.2 * r, -0.2 * r], [-0.12 * r, 0.1 * r]]);
     ctx.beginPath();
-    for (let i = 0; i < 3; i++) { const an = -Math.PI * (0.8 - i * 0.3), bx = 0.04 * r + Math.cos(an) * 0.28 * r, by = -0.86 * r + Math.sin(an) * 0.28 * r; ctx.moveTo(bx - 0.06 * r, by); ctx.lineTo(0.04 * r + Math.cos(an) * 0.55 * r, -0.86 * r + Math.sin(an) * 0.55 * r); ctx.lineTo(bx + 0.06 * r, by + 0.03 * r); }
-    inked(ctx, P, ink, 0.04 * r);
-    // the neck and the crowned skull
-    bones(ctx, P, ink, 0.1 * r, [0.05 * r, -1.0 * r, 0.12 * r, -1.2 * r]);
-    ctx.save(); ctx.translate(0.15 * r, -1.42 * r); ctx.rotate((pose.broken ? 0.35 : 0) + (pose.roar ? -0.3 : 0));
-    sideSkull(ctx, P, ink, 0, 0, 0.3 * r, jaw, 1); ctx.restore();
+    for (let i = 0; i < 5; i++) { const y = (-0.85 + i * 0.13) * r; ctx.moveTo(-0.24 * r, y); ctx.quadraticCurveTo(0.25 * r, y - 0.08 * r, 0.32 * r - i * 0.02 * r, y + 0.14 * r); }
+    ctx.strokeStyle = ink; ctx.lineWidth = 0.09 * r; ctx.stroke(); ctx.strokeStyle = bone; ctx.lineWidth = 0.05 * r; ctx.stroke();
+    boneRun(ctx, bone, ink, 0.05 * r, [[0.3 * r, -0.86 * r], [0.34 * r, -0.45 * r]]);
+    boneRun(ctx, bone, ink, 0.06 * r, [[-0.28 * r, -0.95 * r], [0.05 * r, -0.98 * r], [0.32 * r, -0.9 * r]]);
+    ctx.beginPath(); ctx.ellipse(-0.02 * r, 0.12 * r, 0.3 * r, 0.12 * r, 0.1, 0, TAU); fillInk(ctx, bone, ink, 0.04 * r);
+    ctx.fillStyle = ink; ctx.beginPath(); ctx.ellipse(0.06 * r, 0.14 * r, 0.08 * r, 0.05 * r, 0, 0, TAU); ctx.fill();
+    ctx.restore();
+    // rags from his belt: one before him, one from the far hip; his legs stay bare bone
+    tatter(ctx, kingStrips(K, 'rags', [U(0.06, 0.1), U(0.17, 0.11), U(0.28, 0.1)], 3, [0.5 * r, 0.62 * r, 0.44 * r], 2.6, 0.35), KING_RAG_TEAR, G(0.3), bone, 0.03 * r);
+    tatter(ctx, kingStrips(K, 'ragb', [U(-0.3, 0.06), U(-0.2, 0.08)], 3, [0.34 * r, 0.44 * r], 2.4, 0.35), KING_RAGB_TEAR, G(0.2), bone, 0.03 * r);
+    // the chain of office, swinging across his ribs, its crowned medallion at the bottom
+    const c0 = U(-0.22, -0.92), c1 = U(0.32, -0.88);
+    const sag = stLag(K, 'chain', [[(c0[0] + c1[0]) / 2 + 0.02 * r, Math.max(c0[1], c1[1]) + 0.45 * r]], 2.0, 0.25, () => 0.8)[0];
+    ctx.beginPath();
+    for (let i = 1; i < 9; i++) { const q = quadPt(c0, sag, c1, i / 9); circle(ctx, q[0], q[1], 0.035 * r); }
+    ctx.strokeStyle = bone; ctx.lineWidth = 0.025 * r; ctx.stroke();
+    const md = quadPt(c0, sag, c1, 0.5);
+    ctx.beginPath(); circle(ctx, md[0], md[1] + 0.06 * r, 0.08 * r); fillInk(ctx, bone, ink, 0.03 * r);
+    drawCrown(ctx, md[0], md[1] + 0.06 * r, 0.09 * r, ink, null, 0);
+    // the sword, a rag tied at its pommel, then the near arm over it
+    kingSword(ctx, K, ink, bone);
+    const pm = [K.grip[0] - Math.cos(K.bang) * 0.47 * r, K.grip[1] - Math.sin(K.bang) * 0.47 * r];
+    const pS = kingStrips(K, 'pommel', [pm], 3, [0.12 * r], 3.0, 0.3);
+    ctx.beginPath(); ribbonPath(ctx, pS[0], 0.07 * r, 0.02 * r); fillInk(ctx, G(0.22), bone, 0.025 * r);
+    boneRun(ctx, bone, ink, 0.09 * r, [K.shN, K.armN[0], K.armN[1]]);
+    ctx.beginPath(); circle(ctx, K.shN[0], K.shN[1], 0.08 * r); circle(ctx, K.armN[1][0], K.armN[1][1], 0.09 * r); fillInk(ctx, bone, ink, 0.035 * r);
+    // the neck and the skull
+    boneRun(ctx, bone, ink, 0.08 * r, [U(0.05, -1.0), U(0.1, -1.12), U(0.12, -1.2)]);
+    ctx.save(); ctx.translate(K.head[0], K.head[1]); ctx.rotate(K.headAng); hollowSkull(ctx, ink, bone, 0.31 * r, K.jaw); ctx.restore();
+    // the smear of a blow, then the flakes
+    if (K.trail.length > 1) kingSmear(ctx, K);
+    if (K.flakes.length) {
+      ctx.fillStyle = G(0.62); ctx.beginPath();
+      for (const f of K.flakes) { const s = f.s * r * Math.min(1, f.life * 2); ctx.moveTo(f.x, f.y - s); ctx.lineTo(f.x + s * 0.7, f.y); ctx.lineTo(f.x, f.y + s); ctx.lineTo(f.x - s * 0.7, f.y); ctx.closePath(); }
+      ctx.fill();
+    }
   };
 
-  // UNTHRONED: a beast of bone, a hound's skeleton grown huge: a long skull, a ridged spine, a tail of
-  // vertebrae. Pose: { crouch, rear, leap, head (angle), jaw, stride, daze }
-  function beastPose(e) {
-    if (e.scriptMove) return { crouch: 1, head: 0.4, jaw: 0.3, stride: 0.6 }; // crawling for its crown
-    if (e.dazed) return { crouch: 0.6, head: 0.5, daze: true };
-    if (e.stunT > 0 && e.state === 'move') return { head: -0.75, jaw: 1 }; // a phase turn: it shrieks
-    const sp = Math.min(1, Math.hypot(e.vx, e.vy) / Math.max(1, e.speed));
-    if (!e.atk || e.state === 'move') return { stride: sp };
-    const k = stateProgress(e), w = V.ease.outCubic(k), pat = e.pattern;
-    const st = e.state;
+  // UNTHRONED: the King's steed, the empty saddle. A warhorse's skeleton, the dark showing between its ribs,
+  // the King's saddle on its back and his torn cape over its croup; the stirrup and the reins swing loose.
+  // Its rider is gone: when it falls, he stands up. It has its own motion: a horse's joints (the stifle
+  // and hock behind, a knee before that folds the hoof back as it lifts); it walks, trots and gallops by
+  // speed, its hooves planted by the ground it covers; every pose eases in and out on springs, and the
+  // cloth, mane, stirrup and reins hang from it with their own weight. All of it lives on a.bk and runs on
+  // a.t, so frozen time holds it mid-stride with the rest of his dead.
+  const STEED = {
+    pel: [-0.8, -0.62], sho: [0.55, -0.68], arch: 0.08, gy: 0.95, stride: 0.92,
+    hind: [0.44, 0.5, 0.4, 0.13], fore: [0.42, 0.56, 0.34, 0.13], hoofH: 0.09, hFoot: 0.02, fFoot: 0.05, rearPitch: 0.62,
+    neckBase: [0.3, 0.0], neckAng: -0.98, neckLen: 0.72, tailRoot: [-0.28, -0.08], tailAng: Math.PI - 1.05, tailSeg: 0.17, tailN: 6, tailCurl: -0.02,
+    skull: 0.36,
+  };
+  // the gaits (walk, trot, gallop). Legs: far hind, far fore, near hind, near fore. Phase offsets; how long
+  // a hoof stays down (duty); stride; hoof lift; how far the knees fold
+  const ST_OFFS = [[0, 0.25, 0.5, 0.75], [0, 0.5, 0.5, 1.0], [0, 0.5, 0.1, 0.6]];
+  const ST_DUTY = [0.65, 0.45, 0.36], ST_STRIDE = [0.8, 1.0, 1.3], ST_LIFT = [0.1, 0.22, 0.3], ST_FOLD = [0.9, 1.4, 1.6];
+  const mix3 = (arr, g) => (g <= 1 ? arr[0] + (arr[1] - arr[0]) * g : arr[1] + (arr[2] - arr[1]) * (g - 1));
+  const smoothstep = (u) => u * u * (3 - 2 * u);
+  const lerp = (a, b, k) => a + (b - a) * k;
+  const polar = (o, an, l) => [o[0] + Math.cos(an) * l, o[1] + Math.sin(an) * l];
+  // a damped spring per pose channel: f its frequency (Hz), z its damping (1 = no overshoot)
+  function stSpring(ch, key, target, f, z, dt) {
+    let s = ch[key];
+    if (!s) s = ch[key] = { x: target, v: 0 };
+    const w = TAU * f, n = Math.ceil(dt * 240), h = n ? dt / n : 0;
+    for (let i = 0; i < n; i++) { s.v += (w * w * (target - s.x) - 2 * z * w * s.v) * h; s.x += s.v * h; }
+    return s.x;
+  }
+  // what it is trying to do: pose targets; the springs ease it there
+  function steedTargets(e) {
+    const T = { gather: 0, rear: 0, leap: 0, land: 0, slam: 0, head: 0, jaw: 0, gallop: 0, daze: 0, shake: 0, scrape: 0, rise: 0, toss: 0 };
+    if (e.scriptMove) { T.gather = 0.6; T.head = 0.6; T.jaw = 0.3; return T; } // crawling for its crown
+    if (e.dazed) { T.head = 0.9; T.jaw = 0.45; T.daze = 1; return T; }
+    if (e.stunT > 0 && e.state === 'move') { T.head = -0.75; T.jaw = 1; T.shake = 1; T.rise = 1; return T; } // a phase turn: it screams
+    if (!e.atk || e.state === 'move') return T;
+    const k = stateProgress(e), st = e.state, pat = e.pattern;
     if (pat === 'pounce' || pat === 'pounce2') {
-      if (st === 'windup') return { crouch: w, head: 0.15 * w };
-      if (st === 'strike') return { leap: 1, jaw: 0.9, head: -0.1 };
-      return { leap: 1 - w, crouch: 0.4 * (1 - w), jaw: 0.9 * (1 - w) };
+      if (st === 'windup') { T.gather = 1; T.head = -0.2; T.jaw = 0.2; }
+      else if (st === 'strike') { T.leap = 1; T.head = 0.15; T.jaw = 0.9; }
+      else { T.land = 1; T.jaw = 0.3; T.head = 0.2; }
+    } else if (pat === 'maul') {
+      if (st === 'windup') { T.rear = 1; T.jaw = 0.8; T.head = -0.15; }
+      else if (st === 'strike') { T.slam = 1; T.jaw = 1; T.head = 0.5; }
+      else { T.slam = 1 - k; T.jaw = 0.5 * (1 - k); T.head = 0.25 * (1 - k); }
+    } else if (pat === 'charge') {
+      if (st === 'windup') { T.scrape = 1; T.toss = 1; T.head = 0.25; T.jaw = 0.2; }
+      else if (st === 'strike') { T.gallop = 1; T.head = 0.45; T.jaw = 0.6; }
+      else { T.head = 0.15; T.land = 0.4; }
+    } else if (pat === 'storm') {
+      if (st === 'windup') { T.rise = 1; T.head = -0.7 * Math.min(1, k * 1.5); T.jaw = k; T.shake = k > 0.7 ? 1 : 0; }
+      else if (st === 'strike') { T.rise = 1; T.head = -0.75; T.jaw = 1; T.shake = 1; }
+      else { T.rise = 0.3; T.head = -0.3; T.jaw = 0.4; }
     }
-    if (pat === 'maul') {
-      if (st === 'windup') return { rear: w, jaw: 0.7 * w, head: -0.3 * w };
-      if (st === 'strike') return { crouch: 0.3, jaw: 1, head: 0.25 };
-      return { crouch: 0.3 * (1 - w), jaw: 1 - w, head: 0.25 * (1 - w) };
+    return T;
+  }
+  // two bones from a toward t: the joint bends to the +x side (bend 1: the stifle) or -x (bend -1: the elbow).
+  // Returns the joint and where the end lands (short of t if t is out of reach)
+  function stIk(a, t, l1, l2, bend) {
+    const dx = t[0] - a[0], dy = t[1] - a[1], d = Math.hypot(dx, dy) || 1;
+    const dc = V.clamp(d, Math.abs(l1 - l2) + 1, (l1 + l2) * 0.999);
+    const th = Math.atan2(dy, dx), al = Math.acos(V.clamp((l1 * l1 + dc * dc - l2 * l2) / (2 * l1 * dc), -1, 1));
+    return [[a[0] + Math.cos(th - bend * al) * l1, a[1] + Math.sin(th - bend * al) * l1], [a[0] + dx / d * dc, a[1] + dy / d * dc]];
+  }
+  function solveSteed(a, e) {
+    const L = STEED, r = a.r, t = a.t;
+    const bk = a.bk || (a.bk = { lt: t, ch: {}, ph: 0, ld: e.dist || 0, tail: null, lag: {} });
+    const dt = V.clamp(t - bk.lt, 0, 0.05); bk.lt = t;
+    const ch = bk.ch, T = steedTargets(e);
+    const S = (k, v, f, z) => stSpring(ch, k, v, f, z, dt);
+    // the gait, picked by speed and driven by the ground it covers
+    const vsp = Math.hypot(e.vx, e.vy) / Math.max(1, e.speed);
+    const run = S('run', Math.min(1, vsp * 2.5), 3, 1);
+    const g = S('g', T.gallop ? 2 : vsp < 0.4 ? 0 : vsp < 1.3 ? 1 : 2, 2.2, 1);
+    const wW = V.clamp(1 - g, 0, 1), wG = V.clamp(g - 1, 0, 1), wT = 1 - wW - wG;
+    const duty = mix3(ST_DUTY, g), strideL = mix3(ST_STRIDE, g) * L.stride * r, cyc = strideL / duty;
+    let dd = (e.dist || 0) - bk.ld; bk.ld = e.dist || 0; if (!(dd >= 0) || dd > 400) dd = 0;
+    bk.ph = (bk.ph + Math.min(dd / cyc, 5 * dt)) % 1; // (at a charge's speed: five strides a second)
+    const ph = bk.ph, P2 = ph * TAU;
+    // the pose channels (faster on the way down: a stamp lands hard)
+    const ga = S('ga', T.gather, 5, 0.65), re = S('re', T.rear, ch.re && T.rear < ch.re.x ? 7 : 3.2, 0.5);
+    const lp = S('lp', T.leap, 6, 0.75), ld = S('ld', T.land, 7, 0.5), sl = S('sl', T.slam, 10, 0.45);
+    const hd = S('hd', T.head, 3, 0.45), jw = S('jw', T.jaw, 9, 0.6), dz = S('dz', T.daze, 2.2, 0.8);
+    const sh = S('sh', T.shake, 6, 1), sc = S('sc', T.scrape, 4, 1), ri = S('ri', T.rise, 3.5, 0.55), ts = S('ts', T.toss, 3, 1);
+    const idle = (1 - run) * (1 - Math.min(1, ga + re + lp + sl + ld + dz + ri + sc));
+    // the body: breathing at rest; a dip at each footfall walking; lifted in the trot's moment of flight;
+    // rocking fore and aft at the gallop
+    const breath = Math.sin(t * 1.6) * (1 - run);
+    const bob = (-Math.cos(2 * P2) * 0.02 * wW - Math.cos(2 * P2) * 0.045 * wT - Math.max(0, Math.sin(P2 + 0.6)) * 0.12 * wG) * r * run;
+    const rock = Math.sin(P2) * wG * run;
+    const pitch = -re * L.rearPitch - ri * 0.16 - ga * 0.1 + sl * 0.14 + ld * 0.12 - lp * 0.04 + rock * 0.1
+      + dz * Math.sin(t * 2.3) * 0.05 + Math.sin(2 * P2) * 0.015 * wT * run;
+    const lift = (ga * 0.22 + re * 0.16 - lp * 0.62 + ld * 0.1 + sl * 0.08 + ri * 0.05 + dz * (0.08 + Math.sin(t * 2.3) * 0.03)) * r + bob + breath * 0.012 * r;
+    const shx = Math.sin(t * 55) * 0.02 * r * sh;
+    const c = Math.cos(pitch), s = Math.sin(pitch);
+    const rv = (x, y) => [x * c - y * s, x * s + y * c];
+    const at = (o, v) => [o[0] + v[0], o[1] + v[1]];
+    const pel = [L.pel[0] * r + shx, L.pel[1] * r + lift];
+    const dX = (L.sho[0] - L.pel[0]) * r, dY = (L.sho[1] - L.pel[1]) * r;
+    const sho = at(pel, rv(dX, dY)), mid = at(pel, rv(dX / 2, dY / 2 - L.arch * r * (1 + breath * 0.05)));
+    const hipJ = at(pel, rv(0.02 * r, 0.12 * r)), shJ = at(sho, rv(0.14 * r, 0.16 * r));
+    // the legs
+    const gy = L.gy * r, FAR = [0.08 * r, -0.05 * r];
+    const amp = Math.min(1, run * 1.5), lift0 = mix3(ST_LIFT, g) * r * amp, foldA = mix3(ST_FOLD, g) * amp, Sa = strideL * run;
+    const legs = [];
+    for (let i = 0; i < 4; i++) {
+      const hind = i % 2 === 0, far = i < 2;
+      const off = mix3([ST_OFFS[0][i], ST_OFFS[1][i], ST_OFFS[2][i]], g);
+      const p = (ph + off + 2) % 1, stance = p < duty, u = stance ? p / duty : (p - duty) / (1 - duty);
+      let hx = (hind ? L.pel[0] + L.hFoot : L.sho[0] + L.fFoot) * r, hy = gy, fold, flex;
+      if (stance) {
+        hx += Sa * (0.5 - u);
+        const ue = lerp(0.5, u, Math.min(1, run * 2));
+        fold = hind ? lerp(-0.05, 0.3, ue) : lerp(-0.1, 0.12, ue);
+        flex = Math.max(0, ue - 0.72) * 1.4 * Math.min(1, run * 2); // the heel lifts as it pushes off
+      } else {
+        hx += Sa * (-0.5 + smoothstep(u)); hy -= lift0 * Math.sin(Math.PI * u);
+        fold = hind ? lerp(0.3, -0.05, smoothstep(u)) + foldA * 0.5 * Math.sin(Math.PI * u) : foldA * Math.sin(Math.PI * Math.pow(u, 0.7)) - 0.12 * u;
+        flex = (hind ? 1.0 : 1.3) * Math.sin(Math.PI * Math.pow(u, 0.8)) * amp; // the hoof flips back
+      }
+      // gathered, reared: the hind hooves come under it; stamping, landing, dazed: the forelegs brace out ahead
+      if (hind) hx += (ga * 0.3 + re * 0.25 - dz * 0.15) * r;
+      else {
+        hx += (sl * 0.35 + ld * 0.25 + dz * 0.2 + ri * 0.12) * r;
+        const br = Math.max(sl, ld); fold = lerp(fold, -0.15, br); flex = lerp(flex, 0, br);
+      }
+      // before a charge, the near forehoof paws the floor: knee up, reach, drag back
+      if (!hind && !far && sc > 0.01) {
+        const q = (t * 2.0) % 1; let px, py, pf;
+        if (q < 0.45) { const v = q / 0.45; px = lerp(-0.15, 0.4, smoothstep(v)); py = -0.32 * Math.sin(Math.PI * v); pf = 1.7 * Math.sin(Math.PI * Math.min(1, v * 1.2)); }
+        else { px = lerp(0.4, -0.15, (q - 0.45) / 0.55); py = 0; pf = 0; }
+        hx = lerp(hx, (L.sho[0] + L.fFoot + px) * r, sc); hy = lerp(hy, gy + py * r, sc); fold = lerp(fold, pf, sc); flex = lerp(flex, pf * 0.7, sc);
+      }
+      // standing, now and then it stamps a forehoof
+      if (!hind && !far && idle > 0.01) { const q = (t % 2.9) / 0.5; if (q < 1) { const k = Math.sin(Math.PI * q) * idle; hy -= 0.16 * r * k; fold += 1.1 * k; flex += 0.8 * k; } }
+      // dazed, it stumbles: a forehoof steps out now and then
+      if (!hind && dz > 0.01) { const q = ((t + (far ? 0.65 : 0)) % 1.3) / 0.35; if (q < 1) { const k = Math.sin(Math.PI * q) * dz; hy -= 0.12 * r * k; fold += 0.8 * k; hx += 0.1 * r * k; } }
+      // airborne: the forelegs folded tight, the hind legs stretched out behind
+      if (lp > 0.001) {
+        const q = hind ? at(hipJ, rv(-0.95 * r, 0.75 * r)) : at(shJ, rv(0.35 * r, 0.55 * r));
+        hx = lerp(hx, q[0], lp); hy = lerp(hy, q[1], lp); fold = lerp(fold, hind ? -0.25 : 2.2, lp); flex = lerp(flex, hind ? 0.9 : 1.4, lp);
+      }
+      // reared: the forelegs strike at the air, one then the other
+      if (!hind && re > 0.001) {
+        const pa = t * 6.5 + (far ? Math.PI : 0), w = Math.min(1, re * 1.25);
+        const q = at(shJ, rv((0.45 + 0.18 * Math.cos(pa)) * r, (0.62 + 0.1 * Math.sin(pa)) * r));
+        hx = lerp(hx, q[0], w); hy = lerp(hy, q[1], w); fold = lerp(fold, 1.3 + 0.7 * Math.sin(pa), w); flex = lerp(flex, 1.0, w);
+      }
+      hy = Math.min(hy, gy);
+      // the chain up from the hoof: hoof, pastern, cannon; then the two long bones to the hip or shoulder
+      const len = hind ? L.hind : L.fore, root0 = hind ? hipJ : shJ;
+      const root = far ? [root0[0] + FAR[0], root0[1] + FAR[1]] : root0;
+      let H = [hx + (far ? FAR[0] : 0), hy + (far ? FAR[1] : 0)];
+      let top = polar(H, -Math.PI / 2 + flex * 0.9, L.hoofH * r);
+      let fet = polar(top, -Math.PI / 2 - 0.6 + flex, len[3] * r);
+      const kT = polar(fet, -Math.PI / 2 + fold, len[2] * r);
+      const [knee, k2] = stIk(root, kT, len[0] * r, len[1] * r, hind ? 1 : -1);
+      const ox = k2[0] - kT[0], oy = k2[1] - kT[1]; // out of reach: the hoof lifts with it
+      H = [H[0] + ox, H[1] + oy]; top = [top[0] + ox, top[1] + oy]; fet = [fet[0] + ox, fet[1] + oy];
+      legs.push({ hind, far, root, knee, ank: k2, fet, top, toe: H, flex });
     }
-    if (pat === 'charge') {
-      if (st === 'windup') return { crouch: 0.5 * w, head: 0.35 * w };
-      if (st === 'strike') return { crouch: 0.5, head: 0.35, stride: 1, fast: true };
-      return { crouch: 0.5 * (1 - w), head: 0.35 * (1 - w) };
+    // the neck and head: the neck swings with the gallop's stride and nods with the walk
+    const nb = at(sho, rv(L.neckBase[0] * r, L.neckBase[1] * r));
+    const swing = (Math.sin(P2 + 2.2) * 0.16 * wG + Math.sin(2 * P2) * 0.06 * wW + Math.sin(2 * P2 + 1) * 0.03 * wT) * run;
+    const na = L.neckAng + pitch * 0.5 + hd * (hd < 0 ? 0.25 : 0.45) + swing + lp * 0.35 + wG * 0.3 * run;
+    const head = polar(nb, na, L.neckLen * r);
+    const neckCtl = [(nb[0] + head[0]) / 2 + Math.sin(na) * 0.1 * r, (nb[1] + head[1]) / 2 - Math.cos(na) * 0.1 * r];
+    const headAng = hd + pitch * 0.35 + swing * 0.8 + breath * 0.03 + ts * Math.sin(t * 8) * 0.3 + Math.sin(t * 61) * 0.03 * sh;
+    // the tail: each joint chases the one before it, so a turn of the hips runs down it like a whip
+    const tb = at(pel, rv(L.tailRoot[0] * r, L.tailRoot[1] * r)), n = L.tailN;
+    if (!bk.tail) { bk.tail = []; for (let i = 0; i < n; i++) bk.tail.push({ x: L.tailAng + pitch, v: 0 }); }
+    const tail = [tb];
+    let prev = L.tailAng + pitch + 0.75 * Math.max(wG * run, lp) + 0.15 * run + Math.sin(t * 1.3) * 0.12 * idle;
+    for (let i = 0; i < n; i++) {
+      const tg = prev + L.tailCurl + Math.sin(t * 2.2 - i * 0.8) * 0.08 * (1 - 0.6 * wG);
+      const sg = bk.tail[i], w = TAU * (4.5 - i * 0.3), h = dt / 4;
+      for (let k = 0; k < 4; k++) { sg.v += (w * w * (tg - sg.x) - 0.9 * w * sg.v) * h; sg.x += sg.v * h; }
+      prev = sg.x;
+      tail.push(polar(tail[tail.length - 1], sg.x, L.tailSeg * r * (1 - i * 0.05)));
     }
-    if (pat === 'storm') {
-      if (st === 'windup') return { head: -0.75 * w, jaw: w };
-      if (st === 'strike') return { head: -0.75, jaw: 1 };
-      return { head: -0.75 * (1 - w), jaw: 1 - w };
+    // the wind of its own motion, for the cloth, mane and straps
+    const wind = [-(run * 0.12 + wG * run * 0.22 + lp * 0.3) * r, -(lp * 0.15 + wG * run * 0.06) * r];
+    return { r, t, dt, bk, pel, sho, mid, pitch, rv, at, legs, nb, head, neckCtl, headAng, jaw: jw, tail, dz, wind };
+  }
+  // points that hang from anchors on the body: they keep their place in space as the body moves, then
+  // spring back (each at its own rate, so the cloth ripples), blown back by the wind
+  function stLag(sk, key, A, f, z, wk) {
+    const r = sk.r, dt = sk.dt;
+    let st = sk.bk.lag[key];
+    if (!st || st.length !== A.length) st = sk.bk.lag[key] = A.map((p) => ({ x: 0, y: 0, vx: 0, vy: 0, ax: p[0], ay: p[1] }));
+    const out = [], nn = Math.ceil(dt * 240), h = nn ? dt / nn : 0, lim = 0.55 * r;
+    for (let i = 0; i < A.length; i++) {
+      const s = st[i], p = A[i], k = wk ? wk(i) : 1;
+      s.x -= p[0] - s.ax; s.y -= p[1] - s.ay; s.ax = p[0]; s.ay = p[1];
+      const w = TAU * (f + (i % 3) * 0.35), tx = sk.wind[0] * k, ty = sk.wind[1] * k;
+      for (let j = 0; j < nn; j++) {
+        s.vx += (w * w * (tx - s.x) - 2 * z * w * s.vx) * h; s.vy += (w * w * (ty - s.y) - 2 * z * w * s.vy) * h;
+        s.x += s.vx * h; s.y += s.vy * h;
+      }
+      s.x = V.clamp(s.x, -lim, lim); s.y = V.clamp(s.y, -lim, lim);
+      out.push([p[0] + s.x, p[1] + s.y]);
     }
-    return { stride: sp };
+    return out;
+  }
+  function quadPt(a, c, b, u) { const v = 1 - u; return [v * v * a[0] + 2 * v * u * c[0] + u * u * b[0], v * v * a[1] + 2 * v * u * c[1] + u * u * b[1]]; }
+  function quadNorm(a, c, b, u) { const dx = 2 * (1 - u) * (c[0] - a[0]) + 2 * u * (b[0] - c[0]), dy = 2 * (1 - u) * (c[1] - a[1]) + 2 * u * (b[1] - c[1]), l = Math.hypot(dx, dy) || 1; return [dy / l, -dx / l]; }
+  function polyline(ctx, pts) { ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]); }
+  // a run of bones in col: the ink under, the bone over
+  function boneRun(ctx, col, ink, w, pts) {
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); polyline(ctx, pts);
+    ctx.strokeStyle = ink; ctx.lineWidth = w * 1.6; ctx.stroke();
+    ctx.strokeStyle = col; ctx.lineWidth = w; ctx.stroke();
+  }
+  function fillInk(ctx, fill, ink, lw) { ctx.fillStyle = fill; ctx.fill(); ctx.strokeStyle = ink; ctx.lineWidth = lw; ctx.stroke(); }
+  // a ribbon along pts, w0 wide at the start, w1 at the end (added to the current path)
+  function ribbonPath(ctx, pts, w0, w1) {
+    const n = pts.length, A = [], Bp = [];
+    for (let i = 0; i < n; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+      const w = lerp(w0, w1, i / (n - 1)) / 2, nx = -dy / l * w, ny = dx / l * w;
+      A.push([pts[i][0] + nx, pts[i][1] + ny]); Bp.push([pts[i][0] - nx, pts[i][1] - ny]);
+    }
+    ctx.moveTo(A[0][0], A[0][1]); for (let i = 1; i < n; i++) ctx.lineTo(A[i][0], A[i][1]);
+    for (let i = n - 1; i >= 0; i--) ctx.lineTo(Bp[i][0], Bp[i][1]); ctx.closePath();
+  }
+  // spines along a curve, pointing out of its top
+  function spines(ctx, col, ink, a, c, b, n, u0, u1, h, r) {
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const u = lerp(u0, u1, i / (n - 1)), q = quadPt(a, c, b, u), nn = quadNorm(a, c, b, u), tx = -nn[1], ty = nn[0];
+      const hh = h * (0.65 + 0.35 * Math.sin(Math.PI * i / (n - 1)));
+      ctx.moveTo(q[0] - tx * 0.06 * r, q[1] - ty * 0.06 * r);
+      ctx.lineTo(q[0] + nn[0] * hh - tx * 0.05 * r, q[1] + nn[1] * hh - ty * 0.05 * r);
+      ctx.lineTo(q[0] + tx * 0.06 * r, q[1] + ty * 0.06 * r); ctx.closePath();
+    }
+    fillInk(ctx, col, ink, 0.03 * r);
+  }
+  // a pair of horse's legs (the far pair or the near): the two long bones heavy, the cannon and pastern
+  // lighter; knobs at the knee (or hock) and the fetlock; the hooves dark, tipped by the pastern's flex.
+  // Both legs go in each path, so a pair costs what one leg did
+  const LEG_SEGS = [['root', 'knee', null, 1.3], ['knee', 'ank', null, 1.05], ['ank', 'fet', 'top', 0.8]];
+  function hoofLegs(ctx, legs, far, col, ink, w, r) {
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (let pass = 0; pass < 2; pass++) {
+      ctx.strokeStyle = pass ? col : ink;
+      for (const [k0, k1, k2, m] of LEG_SEGS) {
+        ctx.lineWidth = pass ? w * m : w * m + w * 0.6; ctx.beginPath();
+        for (const l of legs) {
+          if (l.far !== far) continue;
+          ctx.moveTo(l[k0][0], l[k0][1]); ctx.lineTo(l[k1][0], l[k1][1]); if (k2) ctx.lineTo(l[k2][0], l[k2][1]);
+        }
+        ctx.stroke();
+      }
+    }
+    ctx.beginPath();
+    for (const l of legs) if (l.far === far) { circle(ctx, l.ank[0], l.ank[1], w * 0.75); circle(ctx, l.fet[0], l.fet[1], w * 0.55); }
+    fillInk(ctx, col, ink, w * 0.28);
+    ctx.beginPath();
+    for (const l of legs) {
+      if (l.far !== far) continue;
+      const c = Math.cos(l.flex * 0.9), s = Math.sin(l.flex * 0.9), x = l.toe[0], y = l.toe[1];
+      ctx.moveTo(x - 0.08 * r * c, y - 0.08 * r * s); ctx.lineTo(x + 0.11 * r * c, y + 0.11 * r * s);
+      ctx.lineTo(x + 0.06 * r * c + 0.11 * r * s, y + 0.06 * r * s - 0.11 * r * c); ctx.lineTo(x - 0.06 * r * c + 0.11 * r * s, y - 0.06 * r * s - 0.11 * r * c); ctx.closePath();
+    }
+    ctx.fillStyle = ink; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 0.03 * r; ctx.stroke();
+  }
+  // the long skull, facing +x, the cranium at (0, 0), in its bridle: noseband, cheek strap, the ring of the bit
+  function horseSkull(ctx, ink, bone, R, jaw) {
+    ctx.save(); ctx.translate(0, 0.42 * R); ctx.rotate(0.04 + jaw * 0.42);
+    ctx.beginPath(); ctx.moveTo(0.5 * R, -0.12 * R); ctx.lineTo(2.02 * R, -0.16 * R); ctx.lineTo(1.98 * R, 0.02 * R);
+    ctx.lineTo(0.95 * R, 0.1 * R); ctx.quadraticCurveTo(0.25 * R, 0.38 * R, -0.1 * R, 0.0); ctx.closePath(); fillInk(ctx, bone, ink, 0.08 * R);
+    ctx.lineWidth = 0.05 * R; ctx.beginPath(); for (let i = 0; i < 3; i++) { const x = (1.7 + i * 0.1) * R; ctx.moveTo(x, -0.15 * R); ctx.lineTo(x, -0.05 * R); } ctx.stroke();
+    ctx.restore();
+    ctx.beginPath();
+    ctx.moveTo(-0.45 * R, 0.1 * R);
+    ctx.quadraticCurveTo(-0.5 * R, -0.5 * R, 0.05 * R, -0.5 * R);
+    ctx.quadraticCurveTo(0.45 * R, -0.5 * R, 0.75 * R, -0.34 * R);
+    ctx.lineTo(2.0 * R, -0.06 * R);
+    ctx.quadraticCurveTo(2.2 * R, 0.04 * R, 2.1 * R, 0.24 * R);
+    ctx.lineTo(0.75 * R, 0.33 * R);
+    ctx.quadraticCurveTo(0.35 * R, 0.72 * R, -0.1 * R, 0.55 * R);
+    ctx.quadraticCurveTo(-0.36 * R, 0.4 * R, -0.45 * R, 0.1 * R);
+    ctx.closePath(); fillInk(ctx, bone, ink, 0.09 * R);
+    ctx.fillStyle = ink; ctx.beginPath(); ellipse(ctx, 0.36 * R, -0.18 * R, 0.21 * R, 0.16 * R, -0.25); ctx.fill();
+    ctx.fillStyle = G(0.8); ctx.beginPath(); circle(ctx, 0.45 * R, -0.18 * R, 0.055 * R); ctx.fill(); // the spark he put in it
+    ctx.strokeStyle = ink; ctx.lineWidth = 0.07 * R; ctx.beginPath(); ctx.moveTo(1.3 * R, 0.02 * R); ctx.lineTo(1.95 * R, 0.08 * R); ctx.stroke();
+    ctx.lineWidth = 0.05 * R; ctx.beginPath(); for (let i = 0; i < 3; i++) { const x = (1.75 + i * 0.1) * R; ctx.moveTo(x, 0.16 * R); ctx.lineTo(x, 0.27 * R); } ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(1.45 * R, -0.2 * R); ctx.lineTo(1.4 * R, 0.36 * R); ctx.moveTo(0.05 * R, -0.5 * R); ctx.lineTo(0.0, 0.5 * R);
+    ctx.strokeStyle = ink; ctx.lineWidth = 0.14 * R; ctx.stroke(); ctx.strokeStyle = bone; ctx.lineWidth = 0.05 * R; ctx.stroke();
+    ctx.beginPath(); circle(ctx, 1.6 * R, 0.38 * R, 0.1 * R); ctx.strokeStyle = ink; ctx.lineWidth = 0.09 * R; ctx.stroke(); ctx.strokeStyle = bone; ctx.lineWidth = 0.04 * R; ctx.stroke();
   }
   RIG.kingBeast = (ctx, r, P, a, e) => {
     upright(ctx, a);
-    const ink = P.detail, t = a.t, pose = beastPose(e);
-    const cr = pose.crouch || 0, re = pose.rear || 0, lp = pose.leap || 0;
-    const gy = 0.95 * r, sw = Math.sin(e.dist / (0.42 * r) + (pose.fast ? t * 8 : 0)) * (pose.stride || 0) * 0.18 * r;
-    ctx.translate(0.15 * r, -0.2 * r);
-    ctx.translate(0, cr * 0.25 * r - lp * 0.35 * r);
-    ctx.translate(-0.9 * r, 0.3 * r); ctx.rotate(-re * 0.5 + lp * -0.12); ctx.translate(0.9 * r, -0.3 * r);
-    // the tail of vertebrae
-    const tail = [];
-    for (let i = 0; i < 7; i++) { const u = i / 6; tail.push(-1.2 * r - u * 0.9 * r, -0.45 * r + Math.sin(u * 2.2 + t * 2) * 0.25 * r * u + u * 0.35 * r); }
-    bones(ctx, P, ink, 0.06 * r, tail);
-    ctx.beginPath(); for (let i = 2; i < tail.length; i += 2) circle(ctx, tail[i], tail[i + 1], 0.07 * r * (1 - i / 16)); inked(ctx, P, ink, 0.025 * r);
-    const leg = (hx, hy, kx, ky, ax, ay, px, py, w) => {
-      bones(ctx, P, ink, w, [hx, hy, kx, ky, ax, ay, px, py]);
-      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + 0.18 * r, py + 0.04 * r); ctx.lineTo(px + 0.05 * r, py - 0.08 * r); ctx.closePath(); inked(ctx, P, ink, 0.03 * r);
-    };
-    // the far legs
-    leg(-0.95 * r, -0.4 * r, -0.75 * r, 0.05 * r, (-1.1 - lp * 0.3) * r, (0.5 - cr * 0.1) * r, (-0.95 - lp * 0.5) * r - sw, gy - cr * 0.2 * r - lp * 0.2 * r, 0.1 * r);
-    leg(0.45 * r, -0.5 * r, 0.6 * r, (-0.05 - re * 0.4) * r, (0.55 + re * 0.4 + lp * 0.4) * r, (0.4 - re * 0.8) * r, (0.6 + re * 0.6 + lp * 0.7) * r + sw, gy - re * 1.1 * r - lp * 0.3 * r, 0.1 * r);
-    // the spine, its ridge, the ribs, the pelvis
-    ctx.beginPath(); ctx.moveTo(-1.2 * r, -0.45 * r); ctx.quadraticCurveTo(-0.3 * r, -1.05 * r + cr * 0.15 * r, 0.75 * r, -0.62 * r);
-    ctx.lineCap = 'round'; ctx.strokeStyle = ink; ctx.lineWidth = 0.2 * r; ctx.stroke(); ctx.strokeStyle = P.fill; ctx.lineWidth = 0.13 * r; ctx.stroke();
+    ctx.translate(0, -(a.bob || 0)); // it carries its own gait
+    const sk = solveSteed(a, e), ink = P.detail, bone = P.fill, dim = G(0.6), t = sk.t, { pel, sho, mid, rv, at } = sk;
+    // the tail: three strands of hair along its vertebrae, fanning out
     ctx.beginPath();
-    for (let i = 0; i < 9; i++) { const u = i / 8, x = (-1.15 + 1.85 * u) * r, y = -0.45 * r - Math.sin(u * Math.PI) * (0.45 - cr * 0.1) * r - u * 0.17 * r; ctx.moveTo(x - 0.04 * r, y); ctx.lineTo(x + 0.02 * r, y - 0.16 * r); ctx.lineTo(x + 0.07 * r, y); ctx.closePath(); }
-    inked(ctx, P, ink, 0.025 * r);
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const u = i / 5, x0 = (-0.55 + u) * r, y0 = -0.72 * r - Math.sin((0.35 + u * 0.55) * Math.PI) * 0.12 * r;
-      ctx.moveTo(x0, y0); ctx.quadraticCurveTo(x0 + 0.25 * r, y0 + 0.35 * r, x0 + 0.05 * r, (-0.1 - Math.sin(u * Math.PI) * 0.12 + cr * 0.05) * r);
+    for (let k = 0; k < 3; k++) {
+      const pts = sk.tail.map((p, i) => { const u = i / (sk.tail.length - 1); return [p[0] + (k - 1) * 0.04 * r * u, p[1] + (k - 1) * 0.09 * r * u + Math.sin(t * 3 + k * 2 + i) * 0.025 * r * u]; });
+      const end = pts[pts.length - 1], pr = pts[pts.length - 2];
+      pts.push([end[0] + (end[0] - pr[0]) * (0.6 + 0.2 * k), end[1] + (end[1] - pr[1]) * (0.6 + 0.2 * k) + 0.08 * r]);
+      ribbonPath(ctx, pts, 0.11 * r, 0.02 * r);
     }
-    ctx.strokeStyle = ink; ctx.lineWidth = 0.11 * r; ctx.stroke(); ctx.strokeStyle = P.fill; ctx.lineWidth = 0.065 * r; ctx.stroke();
-    ctx.beginPath(); ellipse(ctx, -0.98 * r, -0.42 * r, 0.26 * r, 0.18 * r, 0.4); inked(ctx, P, ink, 0.04 * r);
-    // the near legs
-    leg(-0.9 * r, -0.4 * r, (-0.65 + lp * 0.1) * r, 0.1 * r, (-1.0 - lp * 0.5) * r, (0.55 - cr * 0.15) * r, (-0.85 - lp * 0.8) * r + sw, gy - cr * 0.2 * r - lp * 0.1 * r, 0.12 * r);
-    leg(0.5 * r, -0.5 * r, (0.7 + lp * 0.3) * r, (0.0 - re * 0.4) * r, (0.6 + re * 0.5 + lp * 0.6) * r, (0.45 - re * 0.9) * r, (0.75 + re * 0.7 + lp * 0.9) * r - sw, gy - re * 1.2 * r - lp * 0.25 * r, 0.12 * r);
-    // the neck and the long skull (crowned again, if it got there first)
-    bones(ctx, P, ink, 0.12 * r, [0.7 * r, -0.62 * r, 0.95 * r, (-0.62 + cr * 0.2) * r]);
-    ctx.save(); ctx.translate(1.15 * r, (-0.58 + cr * 0.25) * r); ctx.rotate(pose.head || 0);
-    sideSkull(ctx, P, ink, 0, 0, 0.3 * r, pose.jaw || 0, e.recrowned ? 1 : 0, true); ctx.restore();
-    if (pose.daze) {
-      ctx.fillStyle = P.fill; ctx.beginPath();
-      for (let i = 0; i < 4; i++) { const an = t * 3 + i * TAU / 4, px = 1.15 * r + Math.cos(an) * 0.35 * r, py = -1.05 * r + Math.sin(an) * 0.1 * r; ctx.moveTo(px, py - 0.07 * r); ctx.lineTo(px + 0.03 * r, py); ctx.lineTo(px, py + 0.07 * r); ctx.lineTo(px - 0.03 * r, py); ctx.closePath(); }
+    ctx.fillStyle = G(0.24); ctx.fill(); ctx.strokeStyle = bone; ctx.lineWidth = 0.025 * r; ctx.stroke();
+    hoofLegs(ctx, sk.legs, true, dim, ink, 0.085 * r, r);
+    // the barrel: dark inside, the ribs over it, the spine along its top, the breastbone below
+    const back = at(pel, rv(-0.25 * r, -0.04 * r)), top = at(mid, rv(0, -0.14 * r)), front = at(sho, rv(0.12 * r, -0.08 * r));
+    const ch1 = at(sho, rv(0.44 * r, 0.12 * r)), ch2 = at(sho, rv(0.3 * r, 0.52 * r)), be = at(mid, rv(0, 0.8 * r)), fl = at(pel, rv(0.1 * r, 0.42 * r)), fc = at(pel, rv(-0.32 * r, 0.3 * r));
+    ctx.beginPath(); ctx.moveTo(back[0], back[1]); ctx.quadraticCurveTo(top[0], top[1], front[0], front[1]); ctx.quadraticCurveTo(ch1[0], ch1[1], ch2[0], ch2[1]);
+    ctx.quadraticCurveTo(be[0], be[1], fl[0], fl[1]); ctx.quadraticCurveTo(fc[0], fc[1], back[0], back[1]); ctx.closePath();
+    ctx.fillStyle = G(0.14); ctx.fill();
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let i = 0; i < 7; i++) {
+      const q = quadPt(back, top, front, 0.28 + i * 0.085), k = Math.sin(Math.PI * (0.25 + i / 9));
+      const cq = at(q, rv(0.16 * r, 0.3 * r * k)), eq = at(q, rv((-0.06 + i * 0.03) * r, (0.38 + 0.22 * k) * r));
+      ctx.moveTo(q[0], q[1]); ctx.quadraticCurveTo(cq[0], cq[1], eq[0], eq[1]);
+    }
+    ctx.strokeStyle = ink; ctx.lineWidth = 0.1 * r; ctx.stroke(); ctx.strokeStyle = bone; ctx.lineWidth = 0.055 * r; ctx.stroke();
+    const sp = []; for (let i = 0; i <= 8; i++) sp.push(quadPt(back, top, front, i / 8));
+    boneRun(ctx, bone, ink, 0.1 * r, sp);
+    spines(ctx, bone, ink, back, top, front, 8, 0.1, 0.95, 0.1 * r, r);
+    boneRun(ctx, bone, ink, 0.06 * r, [ch2, quadPt(ch2, be, fl, 0.3), quadPt(ch2, be, fl, 0.55)]);
+    // the pelvis and the shoulder blade
+    const pv = at(pel, rv(-0.04 * r, 0.0));
+    ctx.beginPath(); ellipse(ctx, pv[0], pv[1], 0.3 * r, 0.13 * r, sk.pitch + 0.45); fillInk(ctx, bone, ink, 0.04 * r);
+    ctx.fillStyle = ink; ctx.beginPath(); ellipse(ctx, pv[0] + 0.03 * r, pv[1] + 0.03 * r, 0.08 * r, 0.05 * r, sk.pitch + 0.45); ctx.fill();
+    const sb = at(sho, rv(0.06 * r, 0.04 * r));
+    ctx.beginPath(); ellipse(ctx, sb[0], sb[1], 0.28 * r, 0.1 * r, sk.pitch + 1.2); fillInk(ctx, bone, ink, 0.04 * r);
+    hoofLegs(ctx, sk.legs, false, bone, ink, 0.1 * r, r);
+    // the neck: dark, broad at the chest, its vertebrae along it, a thin mane of hair from the crest
+    const A0 = sk.nb, C0 = sk.neckCtl, B0 = sk.head, crestW = (u) => lerp(0.46, 0.17, u) * r;
+    const crest = (u) => { const q = quadPt(A0, C0, B0, u), nn = quadNorm(A0, C0, B0, u), w = crestW(u) * 0.4; return [q[0] + nn[0] * w, q[1] + nn[1] * w]; };
+    ctx.beginPath();
+    for (let i = 0; i <= 8; i++) { const q = crest(i / 8); if (i) ctx.lineTo(q[0], q[1]); else ctx.moveTo(q[0], q[1]); }
+    for (let i = 8; i >= 0; i--) { const u = i / 8, q = quadPt(A0, C0, B0, u), nn = quadNorm(A0, C0, B0, u), w = crestW(u) * (0.6 + 0.5 * (1 - u)); ctx.lineTo(q[0] - nn[0] * w, q[1] - nn[1] * w); }
+    ctx.closePath(); fillInk(ctx, G(0.14), bone, 0.05 * r);
+    const nk = []; for (let i = 0; i <= 6; i++) nk.push(quadPt(A0, C0, B0, i / 6));
+    boneRun(ctx, bone, ink, 0.11 * r, nk);
+    ctx.beginPath(); for (let i = 1; i < 6; i++) circle(ctx, nk[i][0], nk[i][1], 0.07 * r); fillInk(ctx, bone, ink, 0.025 * r);
+    const mane = []; for (let i = 0; i < 5; i++) { const q = crest(0.1 + i * 0.2); mane.push([q[0] - 0.14 * r, q[1] + 0.22 * r]); }
+    const mt = stLag(sk, 'mane', mane, 2.6, 0.35, () => 0.9);
+    ctx.beginPath(); for (let i = 0; i < 5; i++) { const q = crest(0.1 + i * 0.2); ribbonPath(ctx, [q, [lerp(q[0], mt[i][0], 0.5) - 0.02 * r, lerp(q[1], mt[i][1], 0.5)], mt[i]], 0.07 * r, 0.015 * r); }
+    ctx.fillStyle = G(0.24); ctx.fill();
+    // the King's torn cape over the croup, behind his saddle
+    const cape = []; for (let i = 0; i <= 7; i++) { const u = i / 7, q = quadPt(back, top, front, lerp(0.52, 0.02, u)); cape.push([q[0] - 0.04 * r * u, q[1] + (0.5 + (i % 2) * 0.12 + 0.1 * Math.sin(u * 3)) * r]); }
+    const ch = stLag(sk, 'cape', cape, 2.0, 0.3, (i) => 0.5 + 0.7 * i / 7);
+    ctx.beginPath();
+    for (let i = 0; i <= 8; i++) { const q = quadPt(back, top, front, lerp(0.54, 0.0, i / 8)); if (i) ctx.lineTo(q[0], q[1] - 0.04 * r); else ctx.moveTo(q[0], q[1] - 0.04 * r); }
+    for (let i = ch.length - 1; i >= 0; i--) ctx.lineTo(ch[i][0], ch[i][1]);
+    ctx.closePath(); ctx.fillStyle = G(0.28); ctx.fill(); ctx.strokeStyle = bone; ctx.lineWidth = 0.04 * r; ctx.stroke();
+    // the saddle cloth and the saddle, high at the cantle and the horn
+    const sc0 = quadPt(back, top, front, 0.6);
+    ctx.save(); ctx.translate(sc0[0], sc0[1]); ctx.rotate(sk.pitch);
+    ctx.beginPath(); ctx.moveTo(-0.32 * r, 0.0); ctx.lineTo(0.34 * r, 0.0); ctx.lineTo(0.32 * r, 0.36 * r); ctx.lineTo(-0.3 * r, 0.36 * r); ctx.closePath();
+    ctx.fillStyle = G(0.2); ctx.fill(); ctx.strokeStyle = bone; ctx.lineWidth = 0.035 * r; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-0.26 * r, 0.3 * r); ctx.lineTo(0.26 * r, 0.3 * r); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-0.36 * r, 0.04 * r); ctx.quadraticCurveTo(-0.42 * r, -0.22 * r, -0.3 * r, -0.22 * r); ctx.quadraticCurveTo(-0.05 * r, -0.04 * r, 0.22 * r, -0.08 * r);
+    ctx.quadraticCurveTo(0.3 * r, -0.28 * r, 0.38 * r, -0.2 * r); ctx.lineTo(0.36 * r, 0.05 * r); ctx.closePath(); fillInk(ctx, bone, ink, 0.04 * r);
+    ctx.restore();
+    // the stirrup, hanging empty
+    const sa = at(sc0, rv(0.02 * r, 0.06 * r)), sl0 = stLag(sk, 'stirrup', [at(sc0, rv(0.02 * r, 0.62 * r))], 1.6, 0.18, () => 1.2)[0];
+    const sdx = sl0[0] - sa[0], sdy = Math.max(0.1 * r, sl0[1] - sa[1]), sd = Math.hypot(sdx, sdy), st = [sa[0] + sdx / sd * 0.56 * r, sa[1] + sdy / sd * 0.56 * r]; // (a strap of fixed length: never above its buckle)
+    boneRun(ctx, G(0.3), ink, 0.04 * r, [sa, st]);
+    ctx.beginPath(); ctx.moveTo(st[0] - 0.08 * r, st[1] + 0.1 * r); ctx.lineTo(st[0] + 0.08 * r, st[1] + 0.1 * r); ctx.lineTo(st[0], st[1]); ctx.closePath();
+    ctx.strokeStyle = ink; ctx.lineWidth = 0.06 * r; ctx.stroke(); ctx.strokeStyle = bone; ctx.lineWidth = 0.03 * r; ctx.stroke();
+    // the skull, and the reins loose from its bit to the saddle's horn
+    const R = STEED.skull * r, hc = Math.cos(sk.headAng), hs = Math.sin(sk.headAng);
+    const bx = 0.1 * r + 1.6 * R, by = -0.02 * r + 0.38 * R, bit = [sk.head[0] + bx * hc - by * hs, sk.head[1] + bx * hs + by * hc];
+    const horn = at(sc0, rv(0.34 * r, -0.22 * r));
+    const sag = stLag(sk, 'reins', [[(bit[0] + horn[0]) / 2, Math.max(bit[1], horn[1]) + 0.35 * r]], 1.8, 0.25, () => 1)[0];
+    for (let pass = 0; pass < 2; pass++) {
+      ctx.strokeStyle = pass ? bone : ink; ctx.lineWidth = (pass ? 0.025 : 0.06) * r;
+      ctx.beginPath(); ctx.moveTo(bit[0], bit[1]); ctx.quadraticCurveTo(sag[0], sag[1], horn[0], horn[1]); ctx.stroke();
+    }
+    ctx.save(); ctx.translate(sk.head[0], sk.head[1]); ctx.rotate(sk.headAng); ctx.translate(0.1 * r, -0.02 * r);
+    horseSkull(ctx, ink, bone, R, sk.jaw); ctx.restore();
+    // crowned again (if it reached its crown first): the crown hangs on the saddle's horn
+    if (e.recrowned) drawCrown(ctx, horn[0], horn[1] - 0.12 * r, 0.32 * r, bone, ink, 0.03 * r);
+    if (sk.dz > 0.3) {
+      ctx.fillStyle = bone; ctx.beginPath();
+      for (let i = 0; i < 4; i++) { const an = t * 3 + i * TAU / 4, px = sk.head[0] + 0.3 * r + Math.cos(an) * 0.4 * r, py = sk.head[1] - 0.5 * r + Math.sin(an) * 0.11 * r, z = 0.08 * r * sk.dz; ctx.moveTo(px, py - z); ctx.lineTo(px + z * 0.4, py); ctx.lineTo(px, py + z); ctx.lineTo(px - z * 0.4, py); ctx.closePath(); }
       ctx.fill();
     }
   };

@@ -3,8 +3,8 @@
 // when you stop, as everything does, but he doesn't. His casts, his walk and his soul-fire run on real time.
 //  I · THE PROCESSION: six of his dead carry him round the hall on a palanquin. He can't be reached up
 //      there. Kill his carriers (he raises new ones into empty places, slowly); at three left it falls.
-//  II · THE BEAST: he kneels and raises a beast of bone (the King's beast: pounce, maul, shriek, charge).
-//  III · THE KING: when the beast falls, he raises its bones whole: the Bone King on his feet, with his
+//  II · THE STEED: he kneels and raises the King's steed (the King's beast patterns: pounce, maul, shriek, charge).
+//  III · THE KING: when the steed falls, he raises its rider: the Bone King on his feet, with his
 //      sentence (three blows; parry all three to break his guard), his thrust and his blades.
 //      While his champion stands, a thread of his will wards him.
 //  IV · LAST BREATH: alone and frail, he backs away, casting faster. At his last breath the world goes
@@ -36,7 +36,7 @@
     flare: { R: 115, tell: 0.7, cd: 3.0, near: 110 }, // on foot: a burst from the lantern if you crowd him
     end: { still: 1.4, wear: 1.9 }, // last breath: real s before you take him, then before the floor ends
   };
-  const LABELS = ['', 'the procession', 'the bone beast', 'the bone king', 'last breath', 'last breath'];
+  const LABELS = ['', 'the procession', 'the king\'s steed', 'the bone king', 'last breath', 'last breath'];
 
   const G = () => PZ.Game;
 
@@ -148,7 +148,7 @@
     n.anchored = false; n.pose = 'kneel';
     N.cast = null; N.stunT = 1.3;
     G().ev(s, 'palfall', { x: pl.x, y: pl.y, h: pl.h, id: n.id });
-    PZ.Bosses.phaseTurn(s, n, 2, 'THE PROCESSION FALLS', 'he raises a beast of bone');
+    PZ.Bosses.phaseTurn(s, n, 2, 'THE PROCESSION FALLS', 'he raises the King\'s steed');
     N.next = 'kingBeast';
   }
 
@@ -382,7 +382,7 @@
     const N = s.necro;
     if (!N) return '';
     if (N.phase < 2) return 'He can\'t be reached up there · kill his carriers · he keeps moving when you stop';
-    if (N.phase < 3) return 'Lure the beast into a pillar · while it stands, he can\'t be hurt';
+    if (N.phase < 3) return 'Lure the steed into a pillar · while it stands, he can\'t be hurt';
     if (N.phase < 4) return '<kbd>Right-click</kbd> parry the King\'s sentence · all three blows break his guard';
     return 'He is only a man · he keeps moving when you stop';
   }
