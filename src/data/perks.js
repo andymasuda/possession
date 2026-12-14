@@ -68,7 +68,7 @@
     { id: 'volley', name: 'Volley', tag: 'form', kind: 'shot', rarity: 'rare', desc: 'Your shots fire 2 extra bolts in a fan. Bolts you parry or riposte split into 3.', apply: (m) => { m.volley = true; } },
     { id: 'ricochet', name: 'Ricochet', tag: 'form', kind: 'shot', rarity: 'common', desc: 'Your bolts bounce off walls twice: shots, parried bolts, shrapnel, echoes.', apply: (m) => { m.ricochet = true; } },
     { id: 'payload', name: 'Payload', tag: 'form', kind: 'blast', rarity: 'common', desc: 'Your Bomber host explodes 30% wider, and the ejection grace after is 1 s.', apply: (m) => { m.payload = true; } },
-    { id: 'shrapnel', name: 'Shrapnel', tag: 'form', kind: 'blast', rarity: 'common', desc: 'Explosions you cause (a Bomber host, Haunt) fling 6 bolts.', apply: (m) => { m.shrapnel = true; } },
+    { id: 'shrapnel', name: 'Shrapnel', tag: 'form', kind: 'blast', rarity: 'common', desc: 'Explosions and shockwaves you cause (a Bomber host, Haunt, Grand Entrance) fling 6 bolts.', apply: (m) => { m.shrapnel = true; } },
     { id: 'mercies', name: 'Small Mercies', tag: 'form', kind: 'small', rarity: 'common', desc: 'Hosts born with 2 HP or less deal +1 damage.', apply: (m) => { m.mercies = true; } },
     // ---- Economy / route ----
     { id: 'robber', name: 'Grave Robber', tag: 'economy', rarity: 'common', desc: '+1 essence for each elite you kill and each floor you clear clean.', apply: (m) => { m.robber = true; } },

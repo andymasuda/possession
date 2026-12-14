@@ -417,6 +417,18 @@ function masqueScene(perk, opts) {
   check('  a 3-HP one only takes Poltergeist\'s 1', e3.alive && e3.hp === 2, 'hp=' + e3.hp);
 }
 {
+  // Shrapnel: Grand Entrance's shockwave flings its 6 bolts, as an explosion does
+  const enter = (perks) => {
+    const s = setup('spirit'); grant(s, ...perks);
+    const e = enemy(s, 'rat', 30, 0); G.kill(s, e, s.player);
+    const h = s.husks[s.husks.length - 1];
+    G.possess(s, h);
+    return s.projs.filter((p) => p.alive && p.team === 'player').length;
+  };
+  const both = enter(['entrance', 'shrapnel']), alone = enter(['entrance']);
+  check('Shrapnel: Grand Entrance\'s shockwave flings 6 bolts', both === 6 && alone === 0, 'bolts ' + both + ', without Shrapnel ' + alone);
+}
+{
   const r = parryBrute('spirit', ['spite']);
   check('En Garde: a spirit parry readies +2 on your next strike', r.s.spiteReady === true && !r.br.painMark, 'ready=' + r.s.spiteReady);
   const h = parryBrute('rat', ['spite']);

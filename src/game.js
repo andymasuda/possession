@@ -274,7 +274,7 @@
       const a = Math.atan2(t.y - y, t.x - x);
       damage(s, t, dmg, src, Math.cos(a), Math.sin(a), knock, { team, cause: 'a blast' });
     }
-    if (team === 'player' && s.mods.shrapnel && !opts.small && !opts.shock) {
+    if (team === 'player' && s.mods.shrapnel && !opts.small) { // (Grand Entrance's shockwave counts too)
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * V.TAU + R * 0.013;
         const pr = spawnProj(s, x + Math.cos(a) * 10, y + Math.sin(a) * 10, a, 470, 5, 1, 'player', s.player ? s.player.id : -1, 90);
