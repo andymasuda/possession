@@ -122,8 +122,7 @@
   }
 
   // An elite floor's draft is a normal one whose first eliteRareSlots cards are sure to be rare.
-  // roll: Second Look's reroll (0 = the draft as first offered)
-  function makeDraft(run, kind, roll) {
+  function makeDraft(run, kind) {
     const owned = ownedSet(run);
     const pool = kind === 'relic' ? PZ.RELICS.filter((p) => !owned[p.id] && PZ.Meta.isOpen(run, p.id)) : PZ.PERKS.filter((p) => !owned[p.id]);
     const n = kind === 'relic' ? 3 : run.bal.draftSize;
@@ -131,7 +130,7 @@
     const out = [];
     const avail = pool.slice();
     const tagN = {};
-    const rng = stream(run, 'draft|' + kind + (roll ? '|' + roll : ''));
+    const rng = stream(run, 'draft|' + kind);
     while (out.length < n && avail.length) {
       const rareOnly = out.length < sure && avail.some((q) => q.rarity === 'rare');
       const p = rng.weighted(avail, (q) => {
@@ -146,7 +145,7 @@
     }
     // a slain revenant leaves one of its perks in your next draft
     const rv = run.revenant;
-    if (rv && rv.slain && (!rv.gift || (roll && rv.gift !== 'none')) && kind !== 'relic' && out.length) { // (a reroll keeps it)
+    if (rv && rv.slain && !rv.gift && kind !== 'relic' && out.length) {
       const gift = rv.perks.find((id) => PZ.PERK_BY_ID[id] && PZ.PERK_BY_ID[id].rarity !== 'relic' && PZ.PERK_BY_ID[id].rarity !== 'curse' && !owned[id] && out.indexOf(id) < 0);
       rv.gift = gift || 'none';
       if (gift) out[out.length - 1] = gift;
@@ -215,13 +214,16 @@
     }
     return { stock, bought: {}, rolls: rolls || 0 };
   }
-  // Shrine prices rise by act; each reroll at the same shrine costs one more step than the last
+  // Shrine prices rise by act; each reroll at the same shrine costs one more step than the last (Second Look: the
+  // first secondLookRerolls are free, and the paid ones start from the first step)
   // id: for a perk, rares cost more than commons
   function shrinePrice(run, key, shrine, id) {
     let v = run.bal[key] * run.bal.shrineActMul[actOf(run.floor)];
     if (key === 'shrinePerk' && id && PZ.PERK_BY_ID[id].rarity === 'rare') v *= run.bal.shrineRareMul;
     const base = Math.round(v);
-    return key === 'shrineReroll' && shrine ? base * (1 + (shrine.rolls || 0)) : base;
+    if (key !== 'shrineReroll' || !shrine) return base;
+    const free = run.mods.secondLook ? run.bal.secondLookRerolls : 0, rolls = shrine.rolls || 0;
+    return rolls < free ? 0 : base * (1 + rolls - free);
   }
   function shrineReroll(run, shrine) {
     const cost = shrinePrice(run, 'shrineReroll', shrine);

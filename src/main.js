@@ -343,9 +343,7 @@
           if (!ids.length) { this.showDoors(); return; }
           const pick = (id) => { PZ.Run.takePerk(run, id); this.codexPerk(id); this.transition(() => this.showDoors(), 0.25, 0.35); };
           const skip = () => { run.essence += run.bal.skipDraftEssence; this.transition(() => this.showDoors(), 0.25, 0.35); };
-          // Second Look: one free reroll of a perk draft
-          const reroll = () => { const fresh = PZ.Run.makeDraft(run, r, 1); fresh.forEach((id) => this.codexPerk(id)); UI.draft(this, fresh, r, pick, skip, null); };
-          UI.draft(this, ids, r, pick, skip, r !== 'relic' && run.mods.secondLook ? reroll : null);
+          UI.draft(this, ids, r, pick, skip);
         } else if (r === 'ossuary') {
           UI.ossuary(this, (choice) => { PZ.Run.ossuaryClaim(run, choice); this.transition(() => this.showDoors(), 0.25, 0.35); });
         } else this.showDoors();

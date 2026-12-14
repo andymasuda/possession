@@ -378,14 +378,13 @@
     </button>`;
   }
 
-  // onReroll: Second Look's free reroll (null once it is spent, and for relics)
-  function draft(app, ids, kind, onPick, onSkip, onReroll) {
+  function draft(app, ids, kind, onPick, onSkip) {
     const relic = kind === 'relic';
     const titleTxt = relic ? 'Claim a relic' : kind === 'draft-rare' ? 'Choose a perk · one is rare' : 'Choose a perk';
     setScreen(`<div class="scr"><h2>${titleTxt}</h2><div class="sub dim">${relic ? 'the boss leaves something behind' : 'perks stay with your spirit across every body'}</div>
       ${app.run.lastClean ? `<div class="sub">cleared clean · +${app.run.lastClean} ◆</div>` : ''}
       <div class="row">${ids.map((id, i) => cardHTML(id, i, `<div class="c-key dim">[${i + 1}]${app.run.revenant && app.run.revenant.gift === id ? ' · ' + esc(app.run.revenant.name) + '\'s perk' : ''}</div>`, app.run)).join('')}</div>
-      <div class="draft-btns">${onReroll ? '<button class="btn ghost" data-a="reroll">Reroll · free <span class="dim">[R]</span></button>' : ''}${relic ? '' : `<button class="btn ghost" data-a="skip">Skip · +${app.run.bal.skipDraftEssence} ◆</button>`}</div></div>`);
+      <div class="draft-btns">${relic ? '' : `<button class="btn ghost" data-a="skip">Skip · +${app.run.bal.skipDraftEssence} ◆</button>`}</div></div>`);
     screen().querySelectorAll('.card').forEach(tilt);
     const pick = (i) => {
       const c = screen().querySelector(`.card[data-i="${i}"]`);
@@ -396,11 +395,9 @@
     screen().onclick = (ev) => {
       const c = ev.target.closest('.card'); if (c) pick(parseInt(c.dataset.i, 10));
       if (ev.target.closest('[data-a="skip"]') && onSkip) onSkip();
-      if (ev.target.closest('[data-a="reroll"]') && onReroll) onReroll();
     };
     keys((ev) => {
       const n = parseInt(ev.key, 10); if (n >= 1 && n <= ids.length) { pick(n - 1); return true; }
-      if ((ev.key === 'r' || ev.key === 'R') && onReroll && !ev.repeat) { onReroll(); return true; }
     });
   }
 
@@ -438,7 +435,9 @@
         const p = PZ.PERK_BY_ID[id];
         h += `<button class="offer" data-purge="${id}" ${run.essence >= price('shrinePurge') ? '' : 'disabled'}><span class="o-glyph">☍</span><span class="o-body"><div class="o-name">Purge ${esc(p.name)}</div><div class="o-desc">${esc(p.desc)}</div></span><span class="o-cost">${price('shrinePurge')} ◆</span></button>`;
       }
-      h += `<button class="offer" data-a="reroll" ${run.essence >= price('shrineReroll') ? '' : 'disabled'}><span class="o-glyph">⟳</span><span class="o-body"><div class="o-name">Reroll offerings</div><div class="o-desc">Replace both perks. Costs more each time.</div></span><span class="o-cost">${price('shrineReroll')} ◆</span></button>`;
+      const rp = price('shrineReroll'), freeLeft = run.mods.secondLook ? Math.max(0, bal.secondLookRerolls - sh.rolls) : 0;
+      const rdesc = freeLeft ? `Replace both perks. Second Look: ${freeLeft} free left here.` : 'Replace both perks. Costs more each time.';
+      h += `<button class="offer" data-a="reroll" ${run.essence >= rp ? '' : 'disabled'}><span class="o-glyph">⟳</span><span class="o-body"><div class="o-name">Reroll offerings</div><div class="o-desc">${rdesc}</div></span><span class="o-cost">${rp ? rp + ' ◆' : 'free'}</span></button>`;
       setScreen(`<div class="scr deep"><h2>Shrine</h2><div class="sub">◆ ${run.essence} essence</div><div class="pact">${h}</div><button class="btn" data-a="leave">Leave</button></div>`);
     };
     render();

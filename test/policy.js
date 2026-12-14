@@ -74,8 +74,9 @@ const smart = {
     // purge the worst curse if it really hurts
     const worst = run.curses.slice().sort((a, b) => value(run, a) - value(run, b))[0];
     if (worst && value(run, worst) <= -0.4) PZ.Run.shrinePurge(run, worst);
-    // a poor offer and essence to spare: reroll once
+    // a poor offer: reroll while it's free (Second Look), or once with essence to spare
     const bestOffer = () => Math.max(...sh.stock.map((id) => (sh.bought[id] ? -9 : value(run, id))));
+    while (sh.stock.length && bestOffer() < 1.0 && PZ.Run.shrinePrice(run, 'shrineReroll', sh) === 0) PZ.Run.shrineReroll(run, sh);
     if (sh.stock.length && bestOffer() < 1.0 && run.essence >= PZ.Run.shrinePrice(run, 'shrineReroll', sh) + PZ.Run.shrinePrice(run, 'shrinePerk')) PZ.Run.shrineReroll(run, sh);
     // buy what's worth it, best first
     for (const id of sh.stock.slice().sort((a, b) => value(run, b) - value(run, a))) if (value(run, id) >= 0.7) PZ.Run.shrineBuy(run, sh, id);

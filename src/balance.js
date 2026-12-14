@@ -108,6 +108,7 @@
     doors: 2,
     shrinePerk: 6,
     shrineReroll: 2,
+    secondLookRerolls: 2, // Second Look: free rerolls at each shrine
     shrineMend: 3,
     shrinePurge: 6,
     shrineActMul: [0, 1, 1.5, 2], // shrine prices by act: income per floor roughly doubles by act 2, triples by act 3

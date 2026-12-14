@@ -165,16 +165,19 @@ const { PZ, G, setup, enemy, run, check, summary } = require('./harness');
   check('  the guarantee steps in only sometimes', owed > 0 && owed < walks * 3, 'owed in ' + owed + ' of ' + walks * 3 + ' acts');
 }
 
-// ---------------------------------------------------------------- Second Look: a free reroll of each perk draft
+// ---------------------------------------------------------------- Second Look: the first 2 rerolls at each shrine are free
 {
   const r = PZ.Run.newRun('econ-look', 0);
-  r.floor = 3;
-  const first = PZ.Run.makeDraft(r, 'draft'), again = PZ.Run.makeDraft(r, 'draft', 1), same = PZ.Run.makeDraft(r, 'draft', 1);
-  check('Second Look: the reroll offers a different draft', first.join() !== again.join(), first.join() + ' -> ' + again.join());
-  check('  and the same one on the same seed', again.join() === same.join());
-  check('  the first draft is unchanged by the perk existing', first.join() === PZ.Run.makeDraft(r, 'draft').join());
-  const e = PZ.Run.makeDraft(r, 'draft-rare', 1);
-  check('  an elite draft rerolled still has its sure rare', e.some((id) => PZ.PERK_BY_ID[id].rarity === 'rare'), e.join());
+  r.floor = 2; r.essence = 100;
+  PZ.Run.takePerk(r, 'secondlook');
+  const sh = PZ.Run.makeShrine(r), paid = [];
+  for (let i = 0; i < 5; i++) { const before = r.essence, stock = sh.stock.join(); PZ.Run.shrineReroll(r, sh); paid.push(before - r.essence); if (sh.stock.join() === stock) paid.push('same'); }
+  check('Second Look: two free rerolls at a shrine, then the usual climb from its first price', paid.join(',') === '0,0,2,4,6', 'paid ' + paid.join(','));
+  const next = PZ.Run.makeShrine(r);
+  check('  the next shrine gives two free again', PZ.Run.shrinePrice(r, 'shrineReroll', next) === 0);
+  const z = PZ.Run.newRun('econ-look-0', 0); z.floor = 2; z.essence = 0;
+  PZ.Run.takePerk(z, 'secondlook');
+  check('  free means free: with no essence at all', PZ.Run.shrineReroll(z, PZ.Run.makeShrine(z)) && z.essence === 0);
 }
 check('Bulwark is a common now', PZ.PERK_BY_ID.bulwark.rarity === 'common');
 

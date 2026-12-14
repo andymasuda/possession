@@ -76,7 +76,7 @@
     { id: 'robber', name: 'Grave Robber', tag: 'economy', rarity: 'common', desc: '+1 essence for each elite you kill and each floor you clear clean.', apply: (m) => { m.robber = true; } },
     { id: 'carto', name: 'Cartographer', tag: 'economy', rarity: 'common', desc: 'See 3 doors instead of 2.', apply: (m) => { m.doorsAdd += 1; } },
     { id: 'headhunter', name: 'Headhunter', tag: 'economy', rarity: 'common', desc: 'Kill the Keyholder early: +1 essence for each enemy still standing (up to 5).', apply: (m) => { m.headhunter = true; } },
-    { id: 'secondlook', name: 'Second Look', tag: 'economy', rarity: 'common', desc: 'Reroll each perk draft once, for free.', apply: (m) => { m.secondLook = true; } },
+    { id: 'secondlook', name: 'Second Look', tag: 'economy', rarity: 'common', desc: 'The first 2 rerolls at each shrine are free.', apply: (m) => { m.secondLook = true; } },
     { id: 'tithe', name: 'Tithe', tag: 'economy', rarity: 'common', desc: 'Multi-kills give +1 essence for every kill after the first.', apply: (m) => { m.tithe = true; } },
   ];
 

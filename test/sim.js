@@ -74,9 +74,7 @@ function playRun(seed, tier, opts) {
   // between-floor decisions: smart by default, BOTPICK=random for coin flips. DOORPREF=<type>: always take it.
   const pol = process.env.BOTPICK === 'random' ? POLICY.randomPolicy(rng) : POLICY.smart;
   const takeDraft = (kind) => {
-    let d = PZ.Run.makeDraft(run, kind);
-    // Second Look: a weak hand is rerolled once
-    if (kind !== 'relic' && run.mods.secondLook && d.length && Math.max(...d.map((id) => POLICY.value(run, id))) < 1.0) d = PZ.Run.makeDraft(run, kind, 1);
+    const d = PZ.Run.makeDraft(run, kind);
     if (!d.length) return;
     const id = pol.draft(run, d, kind);
     if (id) PZ.Run.takePerk(run, id); else run.essence += run.bal.skipDraftEssence;
