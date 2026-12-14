@@ -778,7 +778,8 @@
         m.summonT = m.phase === 2 ? 2.6 : 3.3;
         for (const sx of [-1, 1]) {
           const a = m.facing + sx * 1.1;
-          G.summonRat(s, m.x + Math.cos(a) * 75, m.y + Math.sin(a) * 75, 'enemy', m); // husks for you, no essence (no farm)
+          // husks for you, no essence (no farm). broodN counts the rats she raises (her rig splits her flanks for them)
+          if (G.summonRat(s, m.x + Math.cos(a) * 75, m.y + Math.sin(a) * 75, 'enemy', m)) m.broodN = (m.broodN || 0) + 1;
         }
       }
     } else if (s.act === 2) {

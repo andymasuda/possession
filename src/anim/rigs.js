@@ -73,6 +73,7 @@
     } else if (e.state === 'recover') {
       stretchT = 0.94; offT = 0.1 * r;
     }
+    if (e.body === 'mother') { stretchT = 1; offT = 0; } // her own rig moves her (RIG.mother), and keeps her over her hitbox
     if (e.body === 'bomber' && e.state === 'windup') a.swell = p; else a.swell *= Math.exp(-dt * 8);
     if (UPRIGHT[e.body]) {
       // upright figures turn by mirroring: to the side they face (or strike toward), keeping it while
@@ -90,7 +91,7 @@
     a.lean.update(dt, V.clamp(turn * 0.03, -0.35, 0.35));
     a.pop.update(dt, 1);
     a.rx.update(dt, 0); a.ry.update(dt, 0);
-    a.bob = Math.sin((e.dist / (r * 2.4)) * Math.PI) * 0.07 * r * Math.min(1, frac);
+    a.bob = e.body === 'mother' ? 0 : Math.sin((e.dist / (r * 2.4)) * Math.PI) * 0.07 * r * Math.min(1, frac);
     if (a.flash > 0) a.flash -= dt;
     if (a.chain) {
       const c = CHAINS[e.body];
@@ -725,26 +726,150 @@
     ctx.beginPath(); ellipse(ctx, 0.45 * r, -0.3 * r, 0.22 * r, 0.12 * r, 0.3); ellipse(ctx, 0.45 * r, 0.3 * r, 0.22 * r, 0.12 * r, -0.3); ctx.fill();
   };
 
+  // ---- the Ossuary Mother: a sack of bone with a crown of spikes, ribs and two eyes (tools/mother-preview.html)
+  // Every pose comes from her attack state, so it keeps the fight's timing: a wind-up's pose completes as the
+  // wind-up ends (trembling over its last 18%, as the telegraph flashes), and the frame a blast or ring lands,
+  // the frame the game deals it, her pose snaps to the blow. Her own motion stands in for the generic squash
+  // and lunge (updateAnim), so her body stays over her hitbox. It lives on a.mo and runs on a.t: frozen time
+  // holds her.
+  const MO_N = 11; // spikes in her crown
+  const MO_HEAVE = 0.6; // world s before a brood that her flanks swell
+  const MO_BIRTH = 0.8; // s her flanks stay split as the rats rise (their raise rings take bal.raiseDelay, 0.45 s)
+  // what she is trying to do: pose targets, and the spring (f, z) that takes her there
+  function motherTargets(e, mo) {
+    const T = { size: 0, spk: 0, fan: 0, rib: 0, eye: 0, maw: 0, shake: 0, lunge: 0, str: 0, heave: 0, f: 2.6, z: 0.7 };
+    const reel = e.stunT > 0 && e.state === 'move';
+    if (reel && mo.scream) { T.size = 0.07; T.spk = 0.35; T.fan = 0.2; T.maw = 1; T.shake = 1; T.eye = 0.5; T.rib = 0.4; T.f = 5; T.z = 0.5; return T; } // her phase turn
+    if (reel) { T.size = -0.03; T.spk = -0.25; T.fan = -0.06; T.eye = -0.8; T.f = 3; T.z = 0.45; return T; } // a parry: she sags and squints
+    const st = e.state;
+    if (st === 'move' || !e.atk) {
+      if (mo.birthT > 0) { T.heave = 0.5 * mo.birthT / MO_BIRTH; T.maw = 0.25; T.f = 4; T.z = 0.6; }
+      else if (e.summonT !== undefined && e.summonT < MO_HEAVE) { const h = smoothstep(1 - Math.max(0, e.summonT) / MO_HEAVE); T.heave = h; T.size = 0.04 * h; T.eye = 0.2 * h; T.f = 4; T.z = 0.8; }
+      return T;
+    }
+    const k = stateProgress(e), ep = V.ease.outCubic(k), late = st === 'windup' && k > 0.82 ? 1 : 0;
+    if (e.atk.kind === 'blast') {
+      // she draws in (the crown folds, the ribs tighten), then bursts
+      if (st === 'windup') { T.size = -0.15 * ep; T.spk = -0.4 * ep; T.fan = -0.1 * ep; T.rib = -0.6 * ep; T.eye = 0.5 * ep; T.shake = late; T.f = 7; T.z = 0.9; }
+      else if (st === 'strike') { T.size = 0.2; T.spk = 0.5; T.fan = 0.12; T.rib = 0.9; T.maw = 1; T.eye = 0.7; T.f = 14; T.z = 0.6; }
+      else { T.maw = 0.4 * (1 - k); T.f = 3.4; T.z = 0.35; }
+    } else if (e.atk.kind === 'ring') {
+      // she rears up (larger, her chest swelling) with her crown laid flat, then slams down; her spikes stay
+      // in, so nothing of her reaches into the ring's safe middle
+      if (st === 'windup') { T.size = 0.1 * ep; T.spk = -0.35 * ep; T.fan = -0.12 * ep; T.rib = 0.3 * ep; T.eye = 0.4 * ep; T.shake = late; T.f = 7; T.z = 0.9; }
+      else if (st === 'strike') { T.size = -0.08; T.spk = -0.3; T.fan = -0.12; T.rib = -0.3; T.maw = 0.7; T.f = 16; T.z = 0.6; }
+      else { T.f = 3.4; T.z = 0.65; }
+    } else {
+      // the lurch: she sinks back with her crown flattened like hackles, then throws herself along the line
+      if (st === 'windup') { T.lunge = -0.22 * ep; T.str = -0.16 * ep; T.spk = -0.15 * ep; T.fan = -0.28 * ep; T.eye = 0.6 * ep; T.shake = late; T.f = 7; T.z = 0.9; }
+      else if (st === 'strike') { T.lunge = 0.15; T.str = 0.28; T.fan = -0.32; T.spk = 0.1; T.maw = 1; T.f = 12; T.z = 0.6; }
+      else { T.lunge = 0.06 * (1 - k); T.str = -0.1 * (1 - smoothstep(k)); T.fan = -0.1 * (1 - k); T.f = 3.2; T.z = 0.45; }
+    }
+    return T;
+  }
+  const MO_SACK = new Float64Array(60); // her outline: 30 points
+  const MO_KEYS = []; for (let i = 0; i < MO_N; i++) MO_KEYS.push('k' + i); // (spike spring keys, built once)
+  const MO_NOBIRTH = { birthT: 0 };
+  const MO_STILL = { size: 1, fan: 0, rib: 0, eye: 0, maw: 0, shake: 0, lunge: 0, str: 0, heave: 0, open: 0, spk: [] };
+  function solveMother(a, e) {
+    const r = a.r, t = a.t;
+    // a dash afterimage (fx.stamp) has no springs of its own: it holds the pose her targets name
+    if (!a.rx) {
+      const T = motherTargets(e, MO_NOBIRTH), M = MO_STILL;
+      M.size = 1 + T.size; M.fan = T.fan; M.rib = T.rib; M.eye = T.eye; M.maw = T.maw; M.lunge = T.lunge; M.str = T.str;
+      for (let i = 0; i < MO_N; i++) M.spk[i] = 1 + T.spk;
+      return M;
+    }
+    const mo = a.mo || (a.mo = { lt: t, ch: {}, phase: e.phase, scream: false, birthT: 0, brood: e.broodN || 0, flash: 0, ld: e.dist || 0, ph: 0, was: e.state, M: { spk: [] } });
+    const dt = V.clamp(t - mo.lt, 0, 0.05); mo.lt = t;
+    if (e.phase !== mo.phase) { mo.phase = e.phase; mo.scream = true; } // she screams for as long as her phase turn holds her
+    else if (!(e.stunT > 0)) mo.scream = false;
+    if ((e.broodN || 0) > mo.brood) mo.birthT = MO_BIRTH; // rats rising (bosses.js counts the ones it raises)
+    mo.brood = e.broodN || 0;
+    if (mo.birthT > 0) mo.birthT -= dt;
+    const T = motherTargets(e, mo), ch = mo.ch;
+    const snap = e.state === 'strike' && mo.was !== 'strike' && e.atk && (e.atk.kind === 'blast' || e.atk.kind === 'ring');
+    mo.was = e.state;
+    const S = (key, v, f, z) => { if (snap && ch[key]) { ch[key].x = v; ch[key].v = 0; } return stSpring(ch, key, v, f || T.f, z || T.z, dt); };
+    // a hit taken rattles her crown (presentation only, so Math.random)
+    if ((a.flash || 0) > mo.flash + 0.01) { for (let i = 0; i < MO_N; i++) { const c = ch[MO_KEYS[i]]; if (c) c.v += (Math.random() - 0.3) * 6; } if (ch.size) ch.size.v -= 1.4; }
+    mo.flash = a.flash || 0;
+    // crawling: a heave per stride, driven by the ground she covers
+    const vsp = Math.hypot(e.vx || 0, e.vy || 0) / Math.max(1, e.speed || 1);
+    const run = stSpring(ch, 'run', e.state === 'move' ? Math.min(1, vsp) : 0, 3, 1, dt);
+    let dd = (e.dist || 0) - mo.ld; mo.ld = e.dist || 0; if (!(dd >= 0) || dd > 200) dd = 0;
+    mo.ph = (mo.ph + dd / (2.2 * r)) % 1;
+    const P2 = mo.ph * TAU, M = mo.M;
+    M.size = 1 + S('size', T.size);
+    M.fan = S('fan', T.fan); M.rib = S('rib', T.rib); M.eye = S('eye', T.eye);
+    M.maw = Math.max(0, S('maw', T.maw)); M.shake = S('shake', T.shake, 8, 1);
+    M.lunge = S('lunge', T.lunge) + Math.sin(P2) * 0.06 * run;
+    M.str = S('str', T.str) + Math.cos(P2) * 0.04 * run;
+    M.heave = Math.max(0, S('heave', T.heave, 4, 0.6));
+    M.open = mo.birthT > 0 ? Math.sin(Math.PI * Math.min(1, (1 - mo.birthT / MO_BIRTH) * 1.6)) : 0;
+    // each spike on its own spring (a little out of step, so they rattle), a ripple running through them as she crawls
+    for (let i = 0; i < MO_N; i++) M.spk[i] = S(MO_KEYS[i], 1 + T.spk + Math.sin(P2 - i * 0.7) * 0.09 * run, T.f * (0.75 + 0.12 * (i % 3)), T.z * 0.75);
+    return M;
+  }
   RIG.mother = (ctx, r, P, a, e) => {
-    ctx.beginPath(); circle(ctx, 0, 0, r); paint(ctx, P);
-    // crown of bone spikes
+    const M = solveMother(a, e), t = a.t;
+    const ink = P.detail;
+    const jx = Math.sin(t * 91) * 0.035 * r * M.shake, jy = Math.cos(t * 77) * 0.035 * r * M.shake;
+    ctx.save();
+    ctx.translate(M.lunge * r + jx, jy);
+    ctx.scale(M.size * (1 + M.str), M.size * (1 - 0.5 * M.str));
+    // her body: a sack that breathes, and swells at the flanks before a brood
+    const N = MO_SACK.length / 2, br = 0.015 * Math.sin(t * 1.6), Q = MO_SACK, ghost = !a.rx;
     ctx.beginPath();
-    const n = 11;
-    for (let i = 0; i < n; i++) {
-      const an = Math.PI * 0.5 + (i / (n - 1) - 0.5) * Math.PI * 1.4 + Math.PI / 2;
-      const b = 0.92 * r;
+    if (M.heave < 0.002) circle(ctx, 0, 0, r * (1 + br)); // (no swell: just a circle, as every afterimage is)
+    else {
+      for (let i = 0; i < N; i++) {
+        const th = (i / N) * TAU, d1 = V.angDiff(th, 1.1) / 0.36, d2 = V.angDiff(th, -1.1) / 0.36;
+        const R = r * (1 + br + M.heave * 0.18 * (Math.exp(-d1 * d1) + Math.exp(-d2 * d2)));
+        Q[2 * i] = Math.cos(th) * R; Q[2 * i + 1] = Math.sin(th) * R;
+      }
+      // a smooth loop through the midpoints (each point the control of its curve)
+      ctx.moveTo((Q[2 * N - 2] + Q[0]) / 2, (Q[2 * N - 1] + Q[1]) / 2);
+      for (let i = 0; i < N; i++) { const j = (i + 1) % N; ctx.quadraticCurveTo(Q[2 * i], Q[2 * i + 1], (Q[2 * i] + Q[2 * j]) / 2, (Q[2 * i + 1] + Q[2 * j + 1]) / 2); }
+      ctx.closePath();
+    }
+    paint(ctx, P);
+    // crown of bone spikes: the fan folds in, or sweeps back
+    ctx.beginPath();
+    const fanH = V.clamp(0.7 + M.fan, 0.3, 0.94) * Math.PI;
+    for (let i = 0; i < MO_N; i++) {
+      const an = Math.PI + (i / (MO_N - 1) - 0.5) * 2 * fanH, b = 0.92 * r;
+      const L = (1.38 + 0.06 * Math.sin(t * 3 + i)) * M.spk[i] * r;
       ctx.moveTo(Math.cos(an - 0.09) * b, Math.sin(an - 0.09) * b);
-      ctx.lineTo(Math.cos(an) * (1.38 + 0.1 * Math.sin(a.t * 3 + i)) * r, Math.sin(an) * (1.38 + 0.1 * Math.sin(a.t * 3 + i)) * r);
+      ctx.lineTo(Math.cos(an) * L, Math.sin(an) * L);
       ctx.lineTo(Math.cos(an + 0.09) * b, Math.sin(an + 0.09) * b);
     }
     paint(ctx, P);
-    // ribs
-    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.07 * r; ctx.lineCap = 'round';
+    if (ghost) { ctx.restore(); return; } // a faint afterimage is her silhouette alone
+    // ribs: they tighten as she draws in, and spring wide with the blast; her flanks split as the rats come
+    ctx.strokeStyle = ink; ctx.lineWidth = 0.07 * r; ctx.lineCap = 'round';
     ctx.beginPath();
-    for (let i = -2; i <= 2; i++) { const yy = i * 0.22 * r; ctx.moveTo(-0.55 * r, yy); ctx.quadraticCurveTo(0, yy + 0.14 * r * Math.sign(i || 1), 0.55 * r, yy); }
+    const bow = 0.14 * r * (1 + 0.9 * M.rib), gap = 0.22 * r * (1 + 0.15 * M.rib + br * 2);
+    for (let i = -2; i <= 2; i++) { const yy = i * gap; ctx.moveTo(-0.55 * r, yy); ctx.quadraticCurveTo(0, yy + bow * Math.sign(i || 1), 0.55 * r, yy); }
     ctx.moveTo(-0.62 * r, 0); ctx.lineTo(0.62 * r, 0);
     ctx.stroke();
-    ctx.fillStyle = P.detail; ctx.beginPath(); circle(ctx, 0.62 * r, -0.36 * r, 0.12 * r); circle(ctx, 0.62 * r, 0.36 * r, 0.12 * r); ctx.fill();
+    ctx.fillStyle = ink; ctx.beginPath();
+    if (M.open > 0.1) { // (each slit at least ~1.5 px wide: no slivers)
+      const w = 0.06 * r * M.open + 0.025 * r, cx = Math.cos(1.1) * 0.84 * r, cy = Math.sin(1.1) * 0.84 * r;
+      ellipse(ctx, cx, cy, w, 0.21 * r, 1.1); ellipse(ctx, cx, -cy, w, 0.21 * r, -1.1);
+    }
+    // eyes: they blink, widen as she winds up, squint when she reels
+    const bp = (t + (e.id || 0) * 1.3) % 3.7, blink = M.eye < 0.25 && bp < 0.16 ? Math.sin((Math.PI * bp) / 0.16) : 0;
+    const er = 0.12 * r * (1 + 0.45 * Math.max(0, M.eye)), ery = er * (1 - 0.9 * blink) * (M.eye < 0 ? Math.max(0, 1 + M.eye * 0.85) : 1);
+    // a shut eye is a flat bar (an ellipse that thin is a slow path in Firefox)
+    if (ery < 0.04 * r) { ctx.rect(0.62 * r - er, -0.375 * r, 2 * er, 0.03 * r); ctx.rect(0.62 * r - er, 0.345 * r, 2 * er, 0.03 * r); }
+    else { ellipse(ctx, 0.62 * r, -0.36 * r, er, ery, 0); ellipse(ctx, 0.62 * r, 0.36 * r, er, ery, 0); }
+    // the maw, at her front edge: open as she bursts, slams, lurches or screams
+    if (M.maw > 0.12) ellipse(ctx, 0.8 * r, 0, 0.11 * r * (0.6 + 0.4 * M.maw), 0.24 * r * M.maw, 0);
+    ctx.fill();
+    // once she has screamed, a pinprick of light in each eye
+    if (e.angry && ery > 0.05 * r) { ctx.fillStyle = P.fill; ctx.beginPath(); circle(ctx, 0.64 * r, -0.36 * r, 0.035 * r); circle(ctx, 0.64 * r, 0.36 * r, 0.035 * r); ctx.fill(); }
+    ctx.restore();
   };
 
   // ---------------------------------------------------------------- the Bone King

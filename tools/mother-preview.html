@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · The Ossuary Mother, in motion</title>
+<style>
+  body { background: #111; color: #e8e0cc; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 24px; }
+  h1 { letter-spacing: .3em; font-size: 15px; margin: 0 0 4px; }
+  h2 { letter-spacing: .15em; font-size: 13px; margin: 22px 0 6px; }
+  .note { opacity: .7; font-size: 12px; margin: 0 0 12px; max-width: 1100px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; }
+  .cell { border: 1px solid #333; }
+  .cell .lbl { font-size: 11px; opacity: .6; padding: 2px 6px; }
+  canvas { display: block; background: #1a1a1a; filter: url(#duo); }
+  a { color: #e8e0cc; }
+  .pick a { margin-right: 14px; opacity: .55; }
+  .pick a.on { opacity: 1; text-decoration: none; border-bottom: 1px solid; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><filter id="duo" color-interpolation-filters="sRGB">
+  <feColorMatrix type="matrix" values="0.8078 0 0 0 0.102  0.7765 0 0 0 0.102  0.698 0 0 0 0.102  0 0 0 1 0"/>
+</filter></svg>
+<h1>THE OSSUARY MOTHER · IN MOTION</h1>
+<p class="note">A mockup. Her look stays the same (the bone crown, the ribs, the eyes). What changes is how she moves. The fight doesn't change: the same attacks, ranges and timings. Every pose comes from her attack state, so each hit lands on the frame the game deals it. The blast bursts and the ring slams on the first frame of the strike, the same frame the damage happens. The lurch launches on the frame the dash starts. A wind-up pose completes exactly as the wind-up ends, and she trembles over its last 18%, when the telegraph starts to flash. Like everything else, she freezes when time does.</p>
+
+<h2>1 · TWO VERSIONS</h2>
+<p class="note">(1) <b>her look, animated</b>: she breathes, blinks, and heaves forward as she crawls, with ripples running through her crown. <b>Blast</b>: she draws in, her crown folds, her ribs tighten, then she bursts. <b>Ring</b>: she rears up, her chest swelling and her crown laid flat, then she slams down. Her spikes stay in, so the ring's middle looks safe. (Chosen: (1), with this ring. It is what the game now draws.) <b>Lurch</b>: she sinks back, her crown flattens like hackles, then she throws herself forward. <b>Rats</b>: her flanks swell where the rats will rise and split as they come out. <b>Scream</b> (her phase turn): a maw opens and her crown rattles. <b>Parried</b>: she sags and squints. A hit rattles her spikes.<br>
+(2) <b>+ two bone arms</b>: the same motion, plus two long arms she drags herself along with. Each hand stays planted until she has crawled past it, then reaches ahead, so she no longer slides. The arms join every attack: they hug her before the blast and fling out with it, rise over her before the ring and slam the floor with it, plant ahead before the lurch and trail behind it. For rats, she claws at the floor where they will rise.</p>
+<div class="pick" id="speed"></div>
+<div class="row" id="close"></div>
+
+<h2>2 · GAME SIZE · WITH THE TELEGRAPHS</h2>
+<p class="note">1:1 with the game, with her real telegraphs and attack numbers (Grave 0, act I). The bar underneath shows the attack's wind-up, strike and recovery, and marks HIT on the frame the game deals damage. You stand in a brute.</p>
+<div class="row" id="live"></div>
+
+<script src="../src/vec.js"></script>
+<script src="../src/data/bodies.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script>
+(function () {
+  const TAU = Math.PI * 2;
+  const B = PZ.BODIES, G = PZ.Rigs.G, V = PZ.V;
+  const qs = new URLSearchParams(location.search);
+  const RATE = qs.get('slow') === '1' ? 0.3 : 1;
+  const link = (o) => { const p = new URLSearchParams(location.search); for (const k in o) { if (o[k] === null) p.delete(k); else p.set(k, o[k]); } return '?' + p.toString(); };
+  document.getElementById('speed').innerHTML = `<a href="${link({ slow: null })}" class="${RATE === 1 ? 'on' : ''}">full speed</a><a href="${link({ slow: 1 })}" class="${RATE !== 1 ? 'on' : ''}">slow motion</a>`;
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, k) => a + (b - a) * k, smooth = (u) => u * u * (3 - 2 * u);
+  const outCubic = (u) => 1 - (1 - u) * (1 - u) * (1 - u);
+  function circle(ctx, x, y, r) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, TAU); }
+  function ellipse(ctx, x, y, rx, ry, rot) { ctx.moveTo(x + rx * Math.cos(rot), y + rx * Math.sin(rot)); ctx.ellipse(x, y, rx, ry, rot, 0, TAU); }
+  function paint(ctx, P) { if (P.fill) { ctx.fillStyle = P.fill; ctx.fill(); } if (P.outline) { ctx.strokeStyle = P.outline; ctx.lineWidth = P.lw; ctx.stroke(); } }
+
+  // =====================================================================================================
+  // THE MOTHER'S MOTION (written as it would go into rigs.js: it reads the entity, keeps its state on a.mo,
+  // and runs on a.t, so frozen time holds her)
+  // =====================================================================================================
+  function spring(ch, key, target, f, z, dt) {
+    let s = ch[key];
+    if (!s) s = ch[key] = { x: target, v: 0 };
+    const w = TAU * f, n = Math.ceil(dt * 240), h = n ? dt / n : 0;
+    for (let i = 0; i < n; i++) { s.v += (w * w * (target - s.x) - 2 * z * w * s.v) * h; s.x += s.v * h; }
+    return s.x;
+  }
+  function stateProgress(e) {
+    if (!e.atk || e.state === 'move') return 0;
+    if (e.state === 'windup') return clamp(e.st / (e.atk.windup * (e.wmul || 1)), 0, 1);
+    if (e.state === 'strike') return clamp(e.st / Math.max(0.01, e.atk.strike), 0, 1);
+    return clamp(e.st / Math.max(0.01, e.atk.recover), 0, 1);
+  }
+  const MO_N = 11; // spikes in her crown
+  const HEAVE = 0.6; // s before a brood that her flanks swell
+  const BIRTH = 0.8; // s her flanks stay split (the rats' raise rings take 0.45 s)
+  const SCREAM = 1.1; // her phase turn's beat
+  // the arms (×r): shoulder, bone lengths, where a hand rests while she crawls
+  const ARM = { sh: [0.3, 0.72], l1: 0.66, l2: 0.66, rest: [1.0, 0.98] };
+  // hand poses (the +y hand; the other mirrors it) and how far each lifts the hand toward you
+  const HP = { hug: [0.62, 0.3], fling: [0.1, 1.85], raise: [1.15, 1.4], slam: [1.45, 1.05], reach: [1.6, 0.74], trail: [-0.35, 1.2],
+    claw: [Math.cos(1.1) * 75 / 46, Math.sin(1.1) * 75 / 46], up: [0.05, 1.7], limp: [0.8, 1.2] };
+  const HLIFT = { hug: 0, fling: 0.15, raise: 0.4, slam: -0.1, reach: 0, trail: 0.1, claw: -0.05, up: 0.3, limp: -0.05 };
+  const POSES = Object.keys(HP);
+
+  // what she is trying to do: pose targets (and the spring that takes her there)
+  function moTargets(e, mo) {
+    const T = { size: 0, spk: 0, fan: 0, rib: 0, eye: 0, maw: 0, shake: 0, lunge: 0, str: 0, heave: 0, rise: 0, f: 2.6, z: 0.7, W: {} };
+    const W = T.W;
+    if (mo.screamT > 0) { T.size = 0.07; T.spk = 0.35; T.fan = 0.2; T.maw = 1; T.shake = 1; T.eye = 0.5; T.rib = 0.4; W.up = 1; T.f = 5; T.z = 0.5; return T; }
+    if (e.stunT > 0 && e.state === 'move') { T.size = -0.03; T.spk = -0.25; T.fan = -0.06; T.eye = -0.8; W.limp = 1; T.f = 3; T.z = 0.45; return T; } // reeling
+    const k = stateProgress(e), st = e.state;
+    if (st === 'move' || !e.atk) {
+      if (mo.birthT > 0) { const b = mo.birthT / BIRTH; T.heave = 0.5 * b; W.claw = 1; T.maw = 0.25; T.f = 4; T.z = 0.6; }
+      else if (e.summonT !== undefined && e.summonT < HEAVE) { const h = smooth(1 - Math.max(0, e.summonT) / HEAVE); T.heave = h; T.size = 0.04 * h; T.eye = 0.2 * h; W.claw = smooth(clamp(h * 1.6, 0, 1)); T.f = 4; T.z = 0.8; }
+      return T;
+    }
+    const ep = outCubic(k), late = st === 'windup' && k > 0.82 ? 1 : 0; // (the telegraph flashes from 0.82 on)
+    if (e.atk.kind === 'blast') {
+      if (st === 'windup') { T.size = -0.15 * ep; T.spk = -0.4 * ep; T.fan = -0.1 * ep; T.rib = -0.6 * ep; T.eye = 0.5 * ep; T.shake = late; W.hug = ep; T.f = 7; T.z = 0.9; }
+      else if (st === 'strike') { T.size = 0.2; T.spk = 0.5; T.fan = 0.12; T.rib = 0.9; T.maw = 1; T.eye = 0.7; W.fling = 1; T.f = 14; T.z = 0.6; }
+      else { T.maw = 0.4 * (1 - k); W.fling = 1 - smooth(k); T.f = 3.4; T.z = 0.35; }
+    } else if (e.atk.kind === 'ring') {
+      // (her crown stays laid in: nothing of her reaches into the ring's safe middle)
+      if (st === 'windup') { T.rise = ep; T.size = 0.1 * ep; T.spk = -0.35 * ep; T.fan = -0.12 * ep; T.rib = 0.3 * ep; T.eye = 0.4 * ep; T.shake = late; W.raise = ep; T.f = 7; T.z = 0.9; }
+      else if (st === 'strike') { T.rise = -0.35; T.size = -0.08; T.spk = -0.3; T.fan = -0.12; T.rib = -0.3; T.maw = 0.7; W.slam = 1; T.f = 16; T.z = 0.6; }
+      else { W.slam = 1 - smooth(k); T.f = 3.4; T.z = 0.65; }
+    } else { // the lurch
+      if (st === 'windup') { T.lunge = -0.22 * ep; T.str = -0.16 * ep; T.spk = -0.15 * ep; T.fan = -0.28 * ep; T.eye = 0.6 * ep; T.shake = late; W.reach = ep; T.f = 7; T.z = 0.9; }
+      else if (st === 'strike') { T.lunge = 0.15; T.str = 0.28; T.fan = -0.32; T.spk = 0.1; T.maw = 1; W.trail = 1; T.f = 12; T.z = 0.6; }
+      else { T.lunge = 0.06 * (1 - k); T.str = -0.1 * (1 - smooth(k)); T.fan = -0.1 * (1 - k); W.trail = 1 - smooth(k); T.f = 3.2; T.z = 0.45; }
+    }
+    return T;
+  }
+
+  // two bones from (sx, sy) to (hx, hy): the elbow bends out to her side sg
+  function elbow(sx, sy, hx, hy, l1, l2, sg) {
+    const dx = hx - sx, dy = hy - sy, d = Math.hypot(dx, dy) || 1;
+    const dc = clamp(d, Math.abs(l1 - l2) + 1, (l1 + l2) * 0.999);
+    const th = Math.atan2(dy, dx), al = Math.acos(clamp((l1 * l1 + dc * dc - l2 * l2) / (2 * l1 * dc), -1, 1));
+    const a1 = th - al, a2 = th + al, an = Math.sin(a1) * sg > Math.sin(a2) * sg ? a1 : a2;
+    return [sx + Math.cos(an) * l1, sy + Math.sin(an) * l1, sx + (dx / d) * dc, sy + (dy / d) * dc];
+  }
+
+  function solveMother(a, e, arms) {
+    const r = a.r, t = a.t;
+    const mo = a.mo || (a.mo = { lt: t, ch: {}, phase: e.phase, screamT: 0, birthT: 0, sumT: e.summonT, flash: 0, ld: e.dist || 0, ph: 0, hands: null, was: e.state, spk: [] });
+    const dt = clamp(t - mo.lt, 0, 0.05); mo.lt = t;
+    if (e.phase !== mo.phase) { mo.phase = e.phase; mo.screamT = SCREAM; }
+    if (mo.screamT > 0) mo.screamT -= dt;
+    if (e.summonT !== undefined) { if (e.summonT > mo.sumT + 0.5) mo.birthT = BIRTH; mo.sumT = e.summonT; } // her brood timer just restarted: rats are rising
+    if (mo.birthT > 0) mo.birthT -= dt;
+    const T = moTargets(e, mo), ch = mo.ch;
+    // the frame a blast or ring lands (the frame the game deals it), her pose snaps to the blow
+    const snap = e.state === 'strike' && mo.was !== 'strike' && e.atk && (e.atk.kind === 'blast' || e.atk.kind === 'ring');
+    mo.was = e.state;
+    const S = (key, v, f, z) => { if (snap && ch[key]) { ch[key].x = v; ch[key].v = 0; } return spring(ch, key, v, f || T.f, z || T.z, dt); };
+    // a hit taken rattles her crown
+    if ((a.flash || 0) > mo.flash + 0.01) { for (let i = 0; i < MO_N; i++) { const c = ch['k' + i]; if (c) c.v += (Math.random() - 0.3) * 6; } if (ch.size) ch.size.v -= 1.4; }
+    mo.flash = a.flash || 0;
+    // crawling: a heave per stride (with arms, each hand's pull is the heave)
+    const vsp = Math.hypot(e.vx || 0, e.vy || 0) / Math.max(1, e.speed);
+    const run = spring(ch, 'run', e.state === 'move' ? Math.min(1, vsp) : 0, 3, 1, dt);
+    let dd = (e.dist || 0) - mo.ld; mo.ld = e.dist || 0; if (!(dd >= 0) || dd > 200) dd = 0;
+    mo.ph = (mo.ph + dd / (2.2 * r)) % 1;
+    const P2 = mo.ph * TAU;
+    const M = mo.pose || (mo.pose = {});
+    M.size = 1 + S('size', T.size);
+    M.fan = S('fan', T.fan); M.rib = S('rib', T.rib); M.eye = S('eye', T.eye);
+    M.maw = Math.max(0, S('maw', T.maw)); M.shake = S('shake', T.shake, 8, 1);
+    M.lunge = S('lunge', T.lunge) + (arms ? 0 : Math.sin(P2) * 0.06 * run);
+    M.str = S('str', T.str) + (arms ? 0 : Math.cos(P2) * 0.04 * run);
+    M.heave = Math.max(0, S('heave', T.heave, 4, 0.6)); M.rise = S('rise', T.rise);
+    M.open = mo.birthT > 0 ? Math.sin(Math.PI * Math.min(1, (1 - mo.birthT / BIRTH) * 1.6)) : 0;
+    const spk = mo.spk;
+    for (let i = 0; i < MO_N; i++) spk[i] = S('k' + i, 1 + T.spk + Math.sin(P2 - i * 0.7) * 0.09 * run, T.f * (0.75 + 0.12 * (i % 3)), T.z * 0.75);
+    M.spk = spk;
+    M.hands = null;
+    if (arms) {
+      // where her hands are: planted in the world while she crawls, posed while she fights
+      const ang = a.facing.y + (a.lean ? a.lean.y : 0), ca = Math.cos(ang), sa = Math.sin(ang);
+      const toB = (wx, wy) => { const dx = (wx - a.x) / r, dy = (wy - a.y) / r; return [dx * ca + dy * sa, -dx * sa + dy * ca]; };
+      const toW = (bx, by) => [a.x + (bx * ca - by * sa) * r, a.y + (bx * sa + by * ca) * r];
+      const wv = mo.wv || (mo.wv = {});
+      let wsum = 0;
+      for (const k of POSES) { wv[k] = Math.max(0, S('w' + k, T.W[k] || 0)); wsum += wv[k]; }
+      const busy = Math.min(1, wsum), lead = 0.3 * run, riseK = 1 + 0.18 * Math.max(0, M.rise);
+      if (!mo.hands) mo.hands = [-1, 1].map((sg) => { const w = toW(ARM.rest[0], ARM.rest[1] * sg); return { sg, wx: w[0], wy: w[1], s: -1, fx: 0, fy: 0, dur: 0.3, bx: ARM.rest[0], by: ARM.rest[1] * sg, lift: 1 }; });
+      let stepping = false;
+      for (const h of mo.hands) {
+        const rx = ARM.rest[0] + lead, ry = ARM.rest[1] * h.sg;
+        if (h.s >= 0) {
+          h.s += dt / h.dur;
+          const tw = toW(rx + 0.12 * run, ry), u = smooth(Math.min(1, h.s));
+          h.wx = lerp(h.fx, tw[0], u); h.wy = lerp(h.fy, tw[1], u);
+          if (h.s >= 1) { h.s = -1; if (ch.lunge) ch.lunge.v += 0.8 * run; } // the hand bites: she hauls herself after it
+          else stepping = true;
+        }
+        const pb = toB(h.wx, h.wy);
+        let px = 0, py = 0, pl = 0;
+        if (wsum > 1e-3) for (const k of POSES) { const w = wv[k] / wsum; px += HP[k][0] * w; py += HP[k][1] * w; pl += HLIFT[k] * w; }
+        h.bx = lerp(pb[0], px * riseK, busy); h.by = lerp(pb[1], py * h.sg * riseK, busy);
+        h.lift = 1 + pl * busy + (h.s >= 0 ? 0.28 * Math.sin(Math.PI * h.s) : 0);
+        if (busy > 0.5) { const w = toW(h.bx, h.by); h.wx = w[0]; h.wy = w[1]; h.s = -1; }
+      }
+      if (!stepping && busy <= 0.5) {
+        let best = null, bd = run > 0.15 ? 0.32 : 0.5;
+        for (const h of mo.hands) { const pb = toB(h.wx, h.wy), d = Math.hypot(pb[0] - (ARM.rest[0] + lead), pb[1] - ARM.rest[1] * h.sg); if (d > bd) { bd = d; best = h; } }
+        if (best) { best.s = 0; best.fx = best.wx; best.fy = best.wy; best.dur = 0.34 - 0.08 * run; }
+      }
+      M.hands = mo.hands;
+    }
+    return M;
+  }
+
+  function drawMother(ctx, r, P, a, e, arms) {
+    const M = solveMother(a, e, arms), t = a.t;
+    const ink = P.detail, bone = P.fill;
+    const jx = Math.sin(t * 91) * 0.035 * r * M.shake, jy = Math.cos(t * 77) * 0.035 * r * M.shake;
+    const sx = M.size * (1 + M.str), sy = M.size * (1 - 0.5 * M.str), ox = M.lunge * r + jx;
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    // the arms, under her
+    if (M.hands) {
+      const J = [];
+      for (const h of M.hands) {
+        const shx = ARM.sh[0] * r * sx + ox, shy = ARM.sh[1] * h.sg * r * sy + jy;
+        const el = elbow(shx, shy, h.bx * r, h.by * r, ARM.l1 * r, ARM.l2 * r, h.sg);
+        J.push([shx, shy, el[0], el[1], el[2], el[3], h.lift]);
+      }
+      ctx.beginPath();
+      for (const j of J) { ctx.moveTo(j[0], j[1]); ctx.lineTo(j[2], j[3]); ctx.lineTo(j[4], j[5]); }
+      ctx.strokeStyle = ink; ctx.lineWidth = 0.24 * r; ctx.stroke();
+      ctx.strokeStyle = bone; ctx.lineWidth = 0.13 * r; ctx.stroke();
+      // three long fingers, hooked
+      ctx.beginPath();
+      for (const j of J) {
+        const d = Math.atan2(j[5] - j[3], j[4] - j[2]), L = 0.3 * r * j[6];
+        for (let f = -1; f <= 1; f++) {
+          const an = d + f * 0.55, mx = j[4] + Math.cos(an) * L, my = j[5] + Math.sin(an) * L;
+          const hk = an - f * 1.1; // the outer fingers hook in toward the middle one
+          ctx.moveTo(j[4], j[5]); ctx.lineTo(mx, my); if (f) ctx.lineTo(mx + Math.cos(hk) * 0.1 * r, my + Math.sin(hk) * 0.1 * r);
+        }
+      }
+      ctx.strokeStyle = ink; ctx.lineWidth = 0.13 * r; ctx.stroke();
+      ctx.strokeStyle = bone; ctx.lineWidth = 0.06 * r; ctx.stroke();
+      ctx.beginPath();
+      for (const j of J) { circle(ctx, j[2], j[3], 0.1 * r); circle(ctx, j[4], j[5], 0.13 * r * j[6]); }
+      ctx.fillStyle = bone; ctx.fill(); ctx.strokeStyle = ink; ctx.lineWidth = 0.05 * r; ctx.stroke();
+    }
+    ctx.save();
+    ctx.translate(ox, jy); ctx.scale(sx, sy);
+    // her body: a sack that breathes, and swells at the flanks before a brood
+    ctx.beginPath();
+    const N = 30, br = 0.015 * Math.sin(t * 1.6), pts = [];
+    for (let i = 0; i < N; i++) {
+      const th = (i / N) * TAU, d1 = V.angDiff(th, 1.1) / 0.36, d2 = V.angDiff(th, -1.1) / 0.36;
+      const R = r * (1 + br + M.heave * 0.18 * (Math.exp(-d1 * d1) + Math.exp(-d2 * d2)));
+      pts.push(Math.cos(th) * R, Math.sin(th) * R);
+    }
+    ctx.moveTo((pts[2 * N - 2] + pts[0]) / 2, (pts[2 * N - 1] + pts[1]) / 2);
+    for (let i = 0; i < N; i++) { const j = (i + 1) % N; ctx.quadraticCurveTo(pts[2 * i], pts[2 * i + 1], (pts[2 * i] + pts[2 * j]) / 2, (pts[2 * i + 1] + pts[2 * j + 1]) / 2); }
+    paint(ctx, P);
+    // crown of bone spikes: the fan folds in, spreads all round her, or sweeps back
+    ctx.beginPath();
+    const fanH = clamp(0.7 + M.fan, 0.3, 0.94) * Math.PI;
+    for (let i = 0; i < MO_N; i++) {
+      const an = Math.PI + (i / (MO_N - 1) - 0.5) * 2 * fanH, b = 0.92 * r;
+      const L = (1.38 + 0.06 * Math.sin(t * 3 + i)) * M.spk[i] * r;
+      ctx.moveTo(Math.cos(an - 0.09) * b, Math.sin(an - 0.09) * b);
+      ctx.lineTo(Math.cos(an) * L, Math.sin(an) * L);
+      ctx.lineTo(Math.cos(an + 0.09) * b, Math.sin(an + 0.09) * b);
+    }
+    paint(ctx, P);
+    // ribs: they tighten as she draws in, and spring wide with the blast
+    ctx.strokeStyle = ink; ctx.lineWidth = 0.07 * r;
+    ctx.beginPath();
+    const bow = 0.14 * r * (1 + 0.9 * M.rib), gap = 0.22 * r * (1 + 0.15 * M.rib + br * 2);
+    for (let i = -2; i <= 2; i++) { const yy = i * gap; ctx.moveTo(-0.55 * r, yy); ctx.quadraticCurveTo(0, yy + bow * Math.sign(i || 1), 0.55 * r, yy); }
+    ctx.moveTo(-0.62 * r, 0); ctx.lineTo(0.62 * r, 0);
+    // her flanks split as the rats come
+    if (M.open > 0.03) for (const sg of [-1, 1]) { const an = 1.1 * sg, cx = Math.cos(an) * 0.84 * r, cy = Math.sin(an) * 0.84 * r; ctx.moveTo(cx - Math.sin(an) * 0.2 * r, cy + Math.cos(an) * 0.2 * r); ctx.lineTo(cx + Math.sin(an) * 0.2 * r, cy - Math.cos(an) * 0.2 * r); }
+    ctx.stroke();
+    ctx.fillStyle = ink; ctx.beginPath();
+    if (M.open > 0.03) for (const sg of [-1, 1]) { const an = 1.1 * sg; ellipse(ctx, Math.cos(an) * 0.84 * r, Math.sin(an) * 0.84 * r, 0.06 * r * M.open + 0.01 * r, 0.21 * r, an); }
+    // eyes: they blink, widen as she winds up, squint when she reels
+    const bp = (t + e.id * 1.3) % 3.7, blink = M.eye < 0.25 && bp < 0.16 ? Math.sin((Math.PI * bp) / 0.16) : 0;
+    const er = 0.12 * r * (1 + 0.45 * Math.max(0, M.eye)), ery = er * (1 - 0.9 * blink) * (M.eye < 0 ? 1 + M.eye * 0.85 : 1);
+    ellipse(ctx, 0.62 * r, -0.36 * r, er, Math.max(0.01 * r, ery), 0); ellipse(ctx, 0.62 * r, 0.36 * r, er, Math.max(0.01 * r, ery), 0);
+    // the maw, at her front edge: open as she bursts, slams, lurches or screams
+    if (M.maw > 0.04) ellipse(ctx, 0.8 * r, 0, 0.11 * r * (0.6 + 0.4 * M.maw), 0.24 * r * M.maw, 0);
+    ctx.fill();
+    if (e.angry) { ctx.fillStyle = bone; ctx.beginPath(); circle(ctx, 0.64 * r, -0.36 * r, 0.035 * r); circle(ctx, 0.64 * r, 0.36 * r, 0.035 * r); ctx.fill(); }
+    ctx.restore();
+  }
+
+  // =====================================================================================================
+  // ONE SCRIPTED FIGHT, SHARED BY EVERY VIEW
+  // =====================================================================================================
+  const ATK = {
+    blast: Object.assign({}, B.mother.attack),
+    ring: { kind: 'ring', r0: 105, r1: 280, windup: 1.35, strike: 0.12, recover: 0.6 },
+    lurch: { kind: 'dash', dist: 300, width: 30, windup: 1.05, strike: 0.38, recover: 0.7 },
+  };
+  const E = { id: 7, body: 'mother', def: B.mother, r: B.mother.r, speed: B.mother.speed };
+  const brute = { id: 1, body: 'brute', def: B.brute, r: B.brute.r, speed: B.brute.speed, x: 0, y: 0, vx: 0, vy: 0, dist: 0, state: 'move', facing: Math.PI };
+  let rats = [], rings = [], fxs = [], clock = 0, hitAt = -9, hurtN = 0, epoch = 0, fade = 0;
+  const STEPS = [
+    { name: 'idle', d: 1.0 },
+    { name: 'crawling', d: 2.6, crawl: true },
+    { name: 'a brood', summon: true },
+    { name: 'blast', atk: 'blast' },
+    { name: 'struck', d: 0.8, hurt: true },
+    { name: 'ring', atk: 'ring' },
+    { name: 'SHE SCREAMS (her phase turn)', d: SCREAM, scream: true },
+    { name: 'lurch', atk: 'lurch', chain: true },
+    { name: 'blast (straight out of the lurch)', atk: 'blast' },
+    { name: 'idle', d: 0.6 },
+    { name: 'blast, parried: she reels', atk: 'blast', parry: true },
+    { name: 'turning', d: 1.4, turn: true },
+    { name: '', d: 0.45, fade: true },
+  ];
+  let si = -1, sT = 0;
+  const angTo = (o) => Math.atan2(o.y - E.y, o.x - E.x);
+  function reset() {
+    Object.assign(E, { x: -130, y: -10, vx: 0, vy: 0, facing: 0.15, adir: 0, state: 'move', st: 0, atk: null, wmul: 1, dist: 0, stunT: 0, phase: 1, summonT: 9, angry: false });
+    E.px = E.x; E.py = E.y;
+    Object.assign(brute, { x: 250, y: 70, tx: 250, ty: 70 });
+    rats = []; rings = []; fxs = []; epoch++;
+  }
+  function begin(kind) { E.atk = ATK[kind]; E.state = 'windup'; E.st = 0; E.adir = angTo(brute); E.facing = E.adir; }
+  function enter() {
+    si = (si + 1) % STEPS.length; sT = 0;
+    const st = STEPS[si];
+    if (si === 0) reset();
+    if (st.crawl) E.facing = angTo(brute) - 0.3;
+    if (st.summon) { E.summonT = HEAVE; st.fired = false; st.after = 0; }
+    if (st.atk) begin(st.atk);
+    if (st.scream) { E.phase = 2; E.angry = true; E.stunT = SCREAM; }
+    if (st.hurt) hurtN++;
+    if (st.turn) { E.facing += 1.7; brute.tx = brute.x - 60; brute.ty = brute.y + 120; }
+    if (st.atk === 'lurch') { brute.tx = brute.x + 20; brute.ty = brute.y - 150; }
+  }
+  function strikeFx() {
+    hitAt = clock;
+    const a = E.atk;
+    if (a.kind === 'blast') fxs.push({ kind: 'blast', x: E.x, y: E.y, R: a.R, t: 0, d: 0.25 });
+    if (a.kind === 'ring') fxs.push({ kind: 'ring', x: E.x, y: E.y, r0: a.r0, r1: a.r1, t: 0, d: 0.3 });
+  }
+  function stepSim(dt) {
+    clock += dt;
+    E.px = E.x; E.py = E.y;
+    if (si < 0) enter();
+    const st = STEPS[si];
+    sT += dt;
+    let done = false;
+    if (E.stunT > 0) E.stunT = Math.max(0, E.stunT - dt);
+    if (st.atk) {
+      const a = E.atk;
+      E.st += dt;
+      if (E.state === 'windup') {
+        E.vx *= 0.8; E.vy *= 0.8;
+        if (st.parry && E.st >= a.windup * 0.55) { E.state = 'move'; E.st = 0; E.stunT = 1.0; st.reel = true; }
+        else if (E.st >= a.windup) { E.state = 'strike'; E.st = 0; strikeFx(); }
+      } else if (E.state === 'strike') {
+        if (a.kind === 'dash') {
+          const v = a.dist / a.strike;
+          E.vx = Math.cos(E.adir) * v; E.vy = Math.sin(E.adir) * v;
+          E.x += E.vx * dt; E.y += E.vy * dt; E.dist += v * dt;
+        }
+        if (E.st >= a.strike) { E.state = 'recover'; E.st = 0; E.vx *= 0.15; E.vy *= 0.15; if (st.chain) done = true; }
+      } else if (E.state === 'recover') {
+        E.vx *= 0.9; E.vy *= 0.9;
+        if (E.st >= a.recover) { E.state = 'move'; E.st = 0; done = true; }
+      } else if (st.reel && E.stunT <= 0) done = true;
+    } else if (st.crawl) {
+      E.vx = Math.cos(E.facing) * E.speed; E.vy = Math.sin(E.facing) * E.speed;
+      E.x += E.vx * dt; E.y += E.vy * dt; E.dist += E.speed * dt;
+      if (sT >= st.d) { E.vx = E.vy = 0; done = true; }
+    } else if (st.summon) {
+      if (!st.fired) {
+        E.summonT -= dt;
+        if (E.summonT <= 0) {
+          st.fired = true; E.summonT = 3.3;
+          for (const sg of [-1, 1]) { const an = E.facing + sg * 1.1; rings.push({ x: E.x + Math.cos(an) * 75, y: E.y + Math.sin(an) * 75, ang: an, t: 0.45 }); }
+        }
+      } else if ((st.after += dt) > 1.1) done = true;
+    } else if (sT >= st.d) done = true;
+    if (st.fade) fade = Math.min(1, sT / st.d); else fade = Math.max(0, fade - dt * 4);
+    // brute shuffles where it is told; raise rings hatch rats
+    brute.vx = (brute.tx - brute.x) * 6; brute.vy = (brute.ty - brute.y) * 6;
+    brute.x += brute.vx * dt; brute.y += brute.vy * dt; brute.dist += Math.hypot(brute.vx, brute.vy) * dt;
+    brute.facing = Math.atan2(E.y - brute.y, E.x - brute.x);
+    for (const g of rings) if (g.t > 0 && (g.t -= dt) <= 0) rats.push({ id: 100 + rats.length + epoch * 10, body: 'rat', def: B.rat, r: B.rat.r, speed: B.rat.speed, x: g.x, y: g.y, vx: 0, vy: 0, dist: 0, state: 'move', facing: g.ang });
+    rings = rings.filter((g) => g.t > -0.3);
+    for (const f of fxs) f.t += dt;
+    fxs = fxs.filter((f) => f.t < f.d);
+    if (done) enter();
+  }
+
+  // =====================================================================================================
+  // VIEWS
+  // =====================================================================================================
+  const NOW = 0, V1 = 1, V2 = 2;
+  const NAMES = ['now', '(1) her look, animated', '(2) + two bone arms'];
+  const views = [];
+  function makeView(parent, kind, w, h, zoom, live) {
+    const cell = document.createElement('div'); cell.className = 'cell';
+    cell.innerHTML = `<div class="lbl">${NAMES[kind]}</div>`;
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h; cell.appendChild(cv);
+    document.getElementById(parent).appendChild(cell);
+    const v = { kind, cv, ctx: cv.getContext('2d'), w, h, zoom, live, anims: new Map(), epoch: -1, hurtN: 0, cx: 0, cy: 0 };
+    views.push(v);
+  }
+  for (let k = 0; k < 3; k++) makeView('close', k, 380, 380, 2, false);
+  for (let k = 0; k < 3; k++) makeView('live', k, 620, 600, 1, true);
+
+  function animFor(v, ent) {
+    let a = v.anims.get(ent.id);
+    if (!a) { a = PZ.Rigs.createAnim(ent); v.anims.set(ent.id, a); }
+    return a;
+  }
+  // the new motion owns her wind-ups and strikes: the generic squash & lunge is left out (so her drawn
+  // body never leaves her hitbox by more than a sliver)
+  const proxy = {};
+  function hatch() {
+    const c = document.createElement('canvas'); c.width = c.height = 8;
+    const g = c.getContext('2d'); g.strokeStyle = G(0.85); g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(0, 8); g.lineTo(8, 0); g.moveTo(-2, 2); g.lineTo(2, -2); g.moveTo(6, 10); g.lineTo(10, 6); g.stroke();
+    return c;
+  }
+  const HATCH = hatch();
+
+  function drawView(v, dt) {
+    const ctx = v.ctx;
+    if (v.epoch !== epoch) { v.anims.clear(); v.epoch = epoch; v.cx = E.x; v.cy = E.y; }
+    if (v.live) { const k = 1 - Math.exp(-dt * 2.5); v.cx += (E.x + 60 - v.cx) * k; v.cy += (E.y + 20 - v.cy) * k; } else { v.cx = E.x; v.cy = E.y; }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = G(0.07); ctx.fillRect(0, 0, v.w, v.h);
+    ctx.translate(v.w / 2, (v.live ? v.h - 40 : v.h) / 2); ctx.scale(v.zoom, v.zoom); ctx.translate(-v.cx, -v.cy);
+    // floor flagstones (world-fixed, so you can see her move)
+    const S = 80, x0 = Math.floor((v.cx - v.w / v.zoom) / S) * S, y0 = Math.floor((v.cy - v.h / v.zoom) / S) * S;
+    ctx.strokeStyle = G(0.14); ctx.lineWidth = 1 / v.zoom; ctx.beginPath();
+    for (let x = x0; x < v.cx + v.w / v.zoom; x += S) { ctx.moveTo(x, y0); ctx.lineTo(x, v.cy + v.h / v.zoom); }
+    for (let y = y0; y < v.cy + v.h / v.zoom; y += S) { ctx.moveTo(x0, y); ctx.lineTo(v.cx + v.w / v.zoom, y); }
+    ctx.stroke();
+    // raise rings
+    for (const g of rings) {
+      const k = clamp(g.t / 0.45, 0, 1);
+      ctx.strokeStyle = G(0.8); ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(g.x, g.y, 10 + 18 * k, 0, TAU); ctx.stroke();
+      ctx.fillStyle = G(0); ctx.beginPath(); ctx.arc(g.x, g.y, 10 * (g.t > 0 ? 1 : clamp(1 + g.t / 0.3, 0, 1)), 0, TAU); ctx.fill();
+    }
+    if (v.live) {
+      // telegraph
+      if (E.atk && E.state === 'windup') {
+        const a = E.atk, p = clamp(E.st / a.windup, 0, 1), ep = outCubic(p), late = p > 0.82;
+        const pat = ctx.createPattern(HATCH, 'repeat');
+        ctx.lineWidth = late ? 2.8 : 1.5; ctx.strokeStyle = G(late && Math.floor(clock * 24) % 2 ? 1 : 0.85); ctx.fillStyle = pat;
+        if (a.kind === 'blast') { ctx.beginPath(); ctx.arc(E.x, E.y, a.R * ep, 0, TAU); ctx.fill(); ctx.beginPath(); ctx.arc(E.x, E.y, a.R, 0, TAU); ctx.stroke(); }
+        else if (a.kind === 'ring') {
+          ctx.beginPath(); ctx.arc(E.x, E.y, a.r0 + (a.r1 - a.r0) * ep, 0, TAU); ctx.moveTo(E.x + a.r0, E.y); ctx.arc(E.x, E.y, a.r0, 0, TAU, true); ctx.fill();
+          ctx.beginPath(); ctx.arc(E.x, E.y, a.r0, 0, TAU); ctx.moveTo(E.x + a.r1, E.y); ctx.arc(E.x, E.y, a.r1, 0, TAU); ctx.stroke();
+        } else {
+          const L = a.dist, w = E.r + a.width * 0.3;
+          ctx.save(); ctx.translate(E.x, E.y); ctx.rotate(E.adir);
+          ctx.fillRect(0, -w, L * ep, w * 2); ctx.beginPath(); ctx.rect(0, -w, L, w * 2); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(L - 14, -w - 6); ctx.lineTo(L + 4, 0); ctx.lineTo(L - 14, w + 6); ctx.stroke();
+          ctx.restore();
+        }
+      }
+      // the blow landing (a stand-in for the game's effects)
+      for (const f of fxs) {
+        const k = f.t / f.d;
+        ctx.globalAlpha = 1 - k; ctx.fillStyle = G(1);
+        if (f.kind === 'blast') { ctx.beginPath(); ctx.arc(f.x, f.y, f.R * (0.3 + 0.7 * outCubic(Math.min(1, k * 2))), 0, TAU); ctx.fill(); }
+        else { ctx.beginPath(); ctx.arc(f.x, f.y, f.r1, 0, TAU); ctx.moveTo(f.x + f.r0, f.y); ctx.arc(f.x, f.y, f.r0, 0, TAU, true); ctx.fill(); }
+        ctx.globalAlpha = 1;
+      }
+      const ba = animFor(v, brute);
+      PZ.Rigs.updateAnim(ba, brute, brute.x, brute.y, dt);
+      PZ.Rigs.draw(ctx, ba, brute, { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 }, 1);
+    }
+    for (const rt of rats) {
+      const ra = animFor(v, rt);
+      PZ.Rigs.updateAnim(ra, rt, rt.x, rt.y, dt);
+      PZ.Rigs.draw(ctx, ra, rt, { fill: G(1), detail: G(0), outline: null, lw: 2 }, 1);
+    }
+    // her
+    const a = animFor(v, E);
+    if (v.hurtN !== hurtN) { v.hurtN = hurtN; a.flash = 0.12; a.rx.kick(-260); }
+    const P = a.flash > 0 ? { fill: G(0), detail: G(1), outline: G(1), lw: 2 } : { fill: G(1), detail: G(0), outline: null, lw: 2 };
+    if (E.angry && v.live) {
+      ctx.strokeStyle = G(0.9); ctx.lineWidth = 2; ctx.beginPath();
+      for (let i = 0; i <= 22; i++) { const an = (i / 22) * TAU, rr = E.r + 6 + (i % 2 ? 8 : 16) + Math.sin(clock * 31 + i * 2.7) * 3; if (i) ctx.lineTo(E.x + Math.cos(an) * rr, E.y + Math.sin(an) * rr); else ctx.moveTo(E.x + Math.cos(an) * rr, E.y + Math.sin(an) * rr); }
+      ctx.stroke();
+    }
+    if (v.kind === NOW) {
+      PZ.Rigs.updateAnim(a, E, E.x, E.y, dt);
+      PZ.Rigs.draw(ctx, a, E, P, 1);
+    } else {
+      Object.assign(proxy, E); proxy.state = 'move'; proxy.atk = null; proxy.vx = 0; proxy.vy = 0;
+      PZ.Rigs.updateAnim(a, proxy, E.x, E.y, dt);
+      ctx.save();
+      ctx.translate(a.x + a.rx.y, a.y + a.ry.y);
+      ctx.rotate(a.facing.y + a.lean.y);
+      ctx.scale(a.pop.y, a.pop.y);
+      drawMother(ctx, a.r, P, a, E, v.kind === V2);
+      ctx.restore();
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // label, and (game size) the attack's timeline
+    ctx.fillStyle = G(0.75); ctx.font = '11px Consolas, monospace';
+    ctx.fillText(STEPS[si] ? STEPS[si].name : '', 8, 16);
+    if (v.live) {
+      const y = v.h - 26, x = 10, W = v.w - 20;
+      ctx.fillStyle = G(0.03); ctx.fillRect(0, v.h - 40, v.w, 40);
+      if (E.atk && E.state !== 'move' && STEPS[si] && STEPS[si].atk) {
+        const a = E.atk, tot = a.windup + a.strike + a.recover, k = W / tot;
+        ctx.fillStyle = ctx.createPattern(HATCH, 'repeat'); ctx.fillRect(x, y, a.windup * k, 12);
+        ctx.fillStyle = G(1); ctx.fillRect(x + a.windup * k, y, Math.max(2, a.strike * k), 12);
+        ctx.fillStyle = G(0.35); ctx.fillRect(x + (a.windup + a.strike) * k, y, a.recover * k, 12);
+        const at = E.state === 'windup' ? E.st : E.state === 'strike' ? a.windup + E.st : a.windup + a.strike + E.st;
+        ctx.fillStyle = G(1); ctx.fillRect(x + at * k - 1, y - 5, 2, 22);
+        ctx.fillStyle = G(0.7); ctx.fillText('wind-up ' + a.windup.toFixed(2) + ' s', x, y - 3);
+      }
+      if (clock - hitAt < 0.35) { ctx.fillStyle = G(1); ctx.font = 'bold 13px Consolas, monospace'; ctx.fillText('HIT', v.w - 44, v.h - 14); }
+    }
+    if (fade > 0) { ctx.fillStyle = 'rgba(0,0,0,' + fade + ')'; ctx.fillRect(0, 0, v.w, v.h); }
+  }
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, (now - last) / 1000) * RATE; last = now;
+    // fixed sim steps (like the game), views drawn once per frame
+    let left = dt;
+    while (left > 1e-6) { const h = Math.min(left, 1 / 120); stepSim(h); left -= h; }
+    for (const v of views) drawView(v, dt);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
