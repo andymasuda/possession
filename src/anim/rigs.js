@@ -239,23 +239,53 @@
     if (pull > 0.05) { ctx.lineWidth = 0.1 * r; ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx + 1.6 * r, 0); ctx.stroke(); }
   };
 
-  // A hydra: three heads on long necks, one quill each; the necks rear back through the wind-up and strike out as it looses
+  // A hydra: three snakes. Each neck runs back into its own body, and the three braid into one tail that sways as
+  // it crawls; the necks rear back through the wind-up and strike out as it looses. (tools/hydra-preview.html, C)
+  // Each strand is one filled ribbon with a rim, so the three stay apart at game size (no per-segment strokes,
+  // and the points go in shared buffers: this runs every frame for every hydra)
+  const BRAID_N = 9, BX = new Float64Array(BRAID_N + 1), BY = new Float64Array(BRAID_N + 1);
+  const HX = new Float64Array(3), HY = new Float64Array(3), HA = new Float64Array(3); // its three heads
+  function braidStrand(ctx, r, P, k, t, sway) {
+    for (let i = 0; i <= BRAID_N; i++) {
+      BX[i] = 0.2 * r - i * 0.235 * r;
+      BY[i] = k * 0.3 * r * Math.cos(i * 0.9 + t * 2.5 * Math.min(1, i / 2)) + Math.sin(t * 4 - i * 0.6) * 0.3 * r * (i / BRAID_N) * sway; // (rooted where its neck is)
+    }
+    // the rim is a wider fill under it, not a stroke: Firefox draws fills far more cheaply than round-joined strokes
+    const rim = P.outline ? P.lw : 0.05 * r;
+    ribbon(ctx, r, rim); ctx.fillStyle = P.outline || P.detail; ctx.fill();
+    ribbon(ctx, r, 0); ctx.fillStyle = P.fill; ctx.fill();
+  }
+  // the ribbon along BX/BY: down one side, round the pointed tail, back up the other (half-width 0.24 r tapering
+  // to 0.05 r, plus `grow`)
+  function ribbon(ctx, r, grow) {
+    ctx.beginPath();
+    for (let side = 1; side >= -1; side -= 2) {
+      for (let j = 0; j <= BRAID_N; j++) {
+        const i = side > 0 ? j : BRAID_N - j, a = Math.max(0, i - 1), b = Math.min(BRAID_N, i + 1);
+        const dx = BX[b] - BX[a], dy = BY[b] - BY[a], l = Math.hypot(dx, dy) || 1, w = ((0.24 - 0.19 * (i / BRAID_N)) * r + grow) * side;
+        const x = BX[i] - dy / l * w, y = BY[i] + dx / l * w;
+        if (side > 0 && j === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+    }
+    ctx.closePath();
+  }
   RIG.quillback = (ctx, r, P, a, e) => {
     const prog = e.state === 'windup' ? V.ease.outCubic(attackProgress(e)) : 0;
     const spent = e.state === 'strike' || e.state === 'recover';
     const L = r * (spent ? 1.25 : 0.95 - 0.35 * prog);
-    ctx.beginPath(); ellipse(ctx, -0.25 * r, 0, 0.9 * r, 0.78 * r, 0); paint(ctx, P);
+    const sway = 0.4 + 0.6 * V.clamp(Math.hypot(e.vx || 0, e.vy || 0) / Math.max(1, e.speed || 1), 0, 1);
+    braidStrand(ctx, r, P, -1, a.t, sway); braidStrand(ctx, r, P, 1, a.t, sway); braidStrand(ctx, r, P, 0, a.t, sway);
     ctx.strokeStyle = P.outline || P.fill; ctx.lineWidth = 0.28 * r; ctx.lineCap = 'round';
-    const heads = [];
     for (let k = -1; k <= 1; k++) {
       const an = k * (0.55 + 0.15 * prog) + Math.sin(a.t * 3 + k * 2) * 0.06;
       const bx = 0.2 * r, by = k * 0.3 * r;
       const hx = bx + Math.cos(an) * L, hy = by + Math.sin(an) * L;
       ctx.beginPath(); ctx.moveTo(bx, by); ctx.quadraticCurveTo(bx + Math.cos(an) * L * 0.5 + Math.sin(an) * 0.2 * r, by + Math.sin(an) * L * 0.5, hx, hy); ctx.stroke();
-      heads.push([hx, hy, an]);
+      HX[k + 1] = hx; HY[k + 1] = hy; HA[k + 1] = an;
     }
     ctx.beginPath();
-    for (const [hx, hy, an] of heads) {
+    for (let j = 0; j < 3; j++) {
+      const hx = HX[j], hy = HY[j], an = HA[j];
       ellipse(ctx, hx, hy, 0.3 * r, 0.22 * r, an);
       ctx.moveTo(hx + Math.cos(an) * 0.2 * r - Math.sin(an) * 0.16 * r, hy + Math.sin(an) * 0.2 * r + Math.cos(an) * 0.16 * r);
       ctx.lineTo(hx + Math.cos(an) * 0.52 * r, hy + Math.sin(an) * 0.52 * r);
@@ -263,7 +293,7 @@
     }
     paint(ctx, P);
     ctx.fillStyle = P.detail; ctx.beginPath();
-    for (const [hx, hy, an] of heads) circle(ctx, hx + Math.cos(an) * 0.08 * r, hy + Math.sin(an) * 0.08 * r, 0.08 * r);
+    for (let j = 0; j < 3; j++) circle(ctx, HX[j] + Math.cos(HA[j]) * 0.08 * r, HY[j] + Math.sin(HA[j]) * 0.08 * r, 0.08 * r);
     ctx.fill();
   };
 

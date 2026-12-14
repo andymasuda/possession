@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · Hydra preview</title>
+<style>
+  body { background: #111; color: #e8e0cc; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 24px; }
+  h1 { letter-spacing: .3em; font-size: 15px; margin: 0 0 4px; }
+  .note { opacity: .7; font-size: 12px; margin: 0 0 18px; max-width: 980px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 16px; }
+  .card { border: 1px solid #333; padding: 10px; width: 452px; }
+  .card h2 { font-size: 13px; letter-spacing: .15em; margin: 0 0 2px; }
+  .card p { margin: 0 0 8px; opacity: .75; font-size: 12px; min-height: 54px; }
+  canvas { display: block; background: #1a1a1a; margin-bottom: 6px; }
+  .lbl { font-size: 11px; opacity: .55; margin: 2px 0 8px; }
+  .zooms { display: flex; gap: 6px; }
+</style>
+</head>
+<body>
+<h1>HYDRA · LOOKS</h1>
+<p class="note">The same three snake necks and heads; only what they grow from changes (no more ball).
+Each card loops: it crawls, the necks rear back (the wind-up), they strike forward spitting quills, then rest.
+Top: zoomed ×2.4, as an enemy (light) and as your host (dark). Bottom: game size, among a rat, an archer, a hound and a brute.
+Tails and coils are solid strokes: no dashes, no clips (Firefox).</p>
+<div class="grid" id="grid"></div>
+
+<script src="../src/vec.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script>
+(function () {
+  const TAU = Math.PI * 2;
+  const BG = [0x1a, 0x1a, 0x1a], FG = [0xe8, 0xe0, 0xcc];
+  const G = (v) => 'rgb(' + BG.map((b, i) => Math.round(b + (FG[i] - b) * v)).join(',') + ')';
+  const circle = (ctx, x, y, r) => { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, TAU); };
+  const ellipse = (ctx, x, y, rx, ry, rot) => { ctx.moveTo(x + rx * Math.cos(rot), y + rx * Math.sin(rot)); ctx.ellipse(x, y, rx, ry, rot, 0, TAU); };
+  const paint = (ctx, P) => { if (P.fill) { ctx.fillStyle = P.fill; ctx.fill(); } if (P.outline) { ctx.strokeStyle = P.outline; ctx.lineWidth = P.lw; ctx.stroke(); } };
+  const ease = (t) => 1 - Math.pow(1 - t, 3);
+
+  // the three necks and heads, as the game draws them now (RIG.quillback); bx: where the necks root
+  function heads(ctx, r, P, a, e, bx, spread) {
+    const prog = e.state === 'windup' ? ease(Math.min(1, e.st / 0.8)) : 0;
+    const spent = e.state === 'strike' || e.state === 'recover';
+    const L = r * (spent ? 1.25 : 0.95 - 0.35 * prog);
+    ctx.strokeStyle = P.outline || P.fill; ctx.lineWidth = 0.28 * r; ctx.lineCap = 'round';
+    const hs = [];
+    for (let k = -1; k <= 1; k++) {
+      const an = k * (0.55 + 0.15 * prog) + Math.sin(a.t * 3 + k * 2) * 0.06;
+      const by = k * spread * r;
+      const hx = bx + Math.cos(an) * L, hy = by + Math.sin(an) * L;
+      ctx.beginPath(); ctx.moveTo(bx, by); ctx.quadraticCurveTo(bx + Math.cos(an) * L * 0.5 + Math.sin(an) * 0.2 * r, by + Math.sin(an) * L * 0.5, hx, hy); ctx.stroke();
+      hs.push([hx, hy, an]);
+    }
+    ctx.beginPath();
+    for (const [hx, hy, an] of hs) {
+      ellipse(ctx, hx, hy, 0.3 * r, 0.22 * r, an);
+      ctx.moveTo(hx + Math.cos(an) * 0.2 * r - Math.sin(an) * 0.16 * r, hy + Math.sin(an) * 0.2 * r + Math.cos(an) * 0.16 * r);
+      ctx.lineTo(hx + Math.cos(an) * 0.52 * r, hy + Math.sin(an) * 0.52 * r);
+      ctx.lineTo(hx + Math.cos(an) * 0.2 * r + Math.sin(an) * 0.16 * r, hy + Math.sin(an) * 0.2 * r - Math.cos(an) * 0.16 * r);
+    }
+    paint(ctx, P);
+    ctx.fillStyle = P.detail; ctx.beginPath();
+    for (const [hx, hy, an] of hs) circle(ctx, hx + Math.cos(an) * 0.08 * r, hy + Math.sin(an) * 0.08 * r, 0.08 * r);
+    ctx.fill();
+  }
+
+  // a tapering tube along pts (width w0 -> w1): an outline pass under it for the host colours, then a thin
+  // stripe down its back so its turns read against each other. Every segment has length (no round-capped dots).
+  function tube(ctx, pts, w0, w1, P, stripe) {
+    const n = pts.length - 1;
+    const pass = (col, extra, wk) => {
+      ctx.strokeStyle = col; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      for (let i = 0; i < n; i++) {
+        ctx.lineWidth = (w0 + (w1 - w0) * (i / n)) * wk + extra;
+        ctx.beginPath(); ctx.moveTo(pts[i][0], pts[i][1]); ctx.lineTo(pts[i + 1][0], pts[i + 1][1]); ctx.stroke();
+      }
+    };
+    if (P.outline) pass(P.outline, 2 * P.lw, 1);
+    pass(P.fill, 0, 1);
+    if (stripe) { ctx.strokeStyle = P.detail; ctx.lineWidth = stripe; ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < Math.ceil(n * 0.75); i++) ctx.lineTo(pts[i][0], pts[i][1]); ctx.stroke(); }
+  }
+  // B · one serpent body: the necks join a thick trunk that tapers back into a swaying tail
+  function serpent(ctx, r, P, a, e) {
+    const pts = [], n = 11, sway = e.state === 'move' ? 1 : 0.4;
+    for (let i = 0; i <= n; i++) pts.push([0.15 * r - i * 0.22 * r, Math.sin(a.t * 4 - i * 0.6) * 0.38 * r * (i / n) * sway]);
+    tube(ctx, pts, 0.95 * r, 0.12 * r, P, 0.07 * r);
+    heads(ctx, r, P, a, e, 0.2 * r, 0.3);
+  }
+  // C · three snakes: each neck runs back into its own body, and the three braid into one tail
+  function braid(ctx, r, P, a, e) {
+    const n = 10, sway = e.state === 'move' ? 1 : 0.4;
+    for (const k of [-1, 1, 0]) {
+      const pts = [];
+      for (let i = 0; i <= n; i++) pts.push([0.2 * r - i * 0.21 * r, k * 0.3 * r * Math.cos(i * 0.9 + a.t * 2.5) + Math.sin(a.t * 4 - i * 0.6) * 0.3 * r * (i / n) * sway]);
+      tube(ctx, pts, 0.36 * r, 0.08 * r, P, 0);
+    }
+    heads(ctx, r, P, a, e, 0.2 * r, 0.3);
+  }
+  // D · a coiled snake seen from above: the necks rise out of the middle of its coil
+  function coil(ctx, r, P, a, e) {
+    const pts = [], cx = -0.35 * r, breath = 1 + 0.03 * Math.sin(a.t * 2.2);
+    for (let u = 0.6; u <= 2.7 * Math.PI; u += 0.32) { const R = (0.2 * r + u * 0.115 * r) * breath; pts.push([cx + Math.cos(u + Math.PI) * R, Math.sin(u + Math.PI) * R]); }
+    tube(ctx, pts, 0.5 * r, 0.22 * r, P, 0.06 * r);
+    heads(ctx, r, P, a, e, 0.1 * r, 0.26);
+  }
+  const VARIANTS = [
+    { name: 'In the game now (C, picked)', desc: 'Drawn by the game code itself (RIG.quillback in src/anim/rigs.js): the braid, each strand rimmed so the three stay apart.', game: true },
+    { name: 'B · Serpent tail', desc: 'One snake body: the necks join a thick trunk that tapers into a long tail, swaying as it crawls.', body: serpent },
+    { name: 'C · Braid of three', desc: 'Three snakes: each neck runs back into its own body, and the three braid into one tail.', body: braid },
+    { name: 'D · Coil', desc: 'A coiled snake seen from above: the necks rise out of the middle of its coil.', body: coil },
+  ];
+
+  const DEFS = {
+    quillback: { r: 16, speed: 150, spring: { f: 3, z: 0.45, r: 1 } },
+    rat: { r: 11, speed: 265, spring: { f: 6, z: 0.6, r: 2 } },
+    hound: { r: 14, speed: 225, spring: { f: 4.5, z: 0.45, r: 1.5 } },
+    archer: { r: 13, speed: 175, spring: { f: 3.5, z: 0.5, r: 1 } },
+    brute: { r: 22, speed: 128, spring: { f: 2.2, z: 0.35, r: 0.5 } },
+  };
+  function makeEnt(body, x, y, facing, opts) {
+    const d = DEFS[body];
+    const e = { id: Math.random(), body, r: d.r, speed: d.speed, def: { spring: d.spring }, x, y, vx: 0, vy: 0, facing, adir: facing, state: 'move', st: 0, atk: { windup: 0.8 }, dist: 0, tx: x, ty: y, clock: Math.random() * 3, opts: opts || {} };
+    e.anim = PZ.Rigs.createAnim(e);
+    return e;
+  }
+  // the loop: crawl 1.8 s, wind up 0.8 s (the necks rear back), strike 0.1 s, recover 0.3 s, rest
+  function step(e, dt, bounds) {
+    e.clock += dt;
+    const isH = e.body === 'quillback', ph = e.clock % 4.0;
+    if (isH && ph > 1.8 && ph < 2.6) { if (e.state !== 'windup') { e.state = 'windup'; e.st = 0; e.adir = e.facing; } e.st += dt; e.vx *= 0.8; e.vy *= 0.8; }
+    else if (isH && ph >= 2.6 && ph < 2.7) { e.state = 'strike'; e.vx = e.vy = 0; }
+    else if (isH && ph >= 2.7 && ph < 3.0) { e.state = 'recover'; }
+    else {
+      e.state = 'move';
+      if (e.opts.still) { e.vx = e.vy = 0; if (ph < dt * 1.5) e.facing += Math.PI / 5; e.dist += 60 * dt; }
+      else {
+        if (Math.hypot(e.tx - e.x, e.ty - e.y) < 12) { e.tx = bounds.x0 + Math.random() * (bounds.x1 - bounds.x0); e.ty = bounds.y0 + Math.random() * (bounds.y1 - bounds.y0); }
+        const dx = e.tx - e.x, dy = e.ty - e.y, d = Math.hypot(dx, dy) || 1, sp = e.speed * 0.45;
+        e.vx += (dx / d * sp - e.vx) * Math.min(1, dt * 6); e.vy += (dy / d * sp - e.vy) * Math.min(1, dt * 6);
+        e.x += e.vx * dt; e.y += e.vy * dt; e.dist += Math.hypot(e.vx, e.vy) * dt;
+        e.facing = Math.atan2(e.vy, e.vx);
+      }
+    }
+    PZ.Rigs.updateAnim(e.anim, e, e.x, e.y, dt);
+  }
+  function drawHydra(ctx, e, P, v) {
+    const a = e.anim, r = a.r;
+    if (v.game) { PZ.Rigs.draw(ctx, a, e, P, P.U); return; }
+    // as the game positions every rig: the hit recoil, the bob, the lunge along its axis, then its facing
+    ctx.save();
+    ctx.translate(a.x + a.rx.y, a.y + (a.bob || 0) + a.ry.y);
+    ctx.rotate(a.axis); ctx.translate(a.off.y, 0); ctx.rotate(-a.axis);
+    ctx.rotate(a.facing.y + a.lean.y); ctx.scale(a.pop.y, a.pop.y);
+    v.body(ctx, r, P, a, e);
+    ctx.restore();
+  }
+
+  const GAME = 1.4, U = 1 / GAME;
+  const enemyP = { fill: G(1), detail: G(0), outline: null, lw: 2 * U, U };
+  const hostP = { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 * U, U };
+  const scenes = [], grid = document.getElementById('grid');
+  const mk = (w, h) => { const c = document.createElement('canvas'), d = window.devicePixelRatio || 1; c.width = w * d; c.height = h * d; c.style.width = w + 'px'; c.style.height = h + 'px'; return c; };
+  for (const v of VARIANTS) {
+    const card = document.createElement('div'); card.className = 'card';
+    card.innerHTML = '<h2>' + v.name + '</h2><p>' + v.desc + '</p>';
+    const zr = document.createElement('div'); zr.className = 'zooms';
+    const z1 = mk(223, 175), z2 = mk(223, 175), g = mk(432, 230);
+    zr.append(z1, z2); card.append(zr);
+    const l1 = document.createElement('div'); l1.className = 'lbl'; l1.textContent = 'enemy · host  (zoomed ×2.4)'; card.append(l1);
+    card.append(g);
+    const l2 = document.createElement('div'); l2.className = 'lbl'; l2.textContent = 'game size'; card.append(l2);
+    grid.append(card);
+    const zb1 = makeEnt('quillback', 0, 0, 0, { still: true }); zb1.clock = 0.3;
+    const zb2 = makeEnt('quillback', 0, 0, 0, { still: true }); zb2.clock = 2.0;
+    const bounds = { x0: 30, x1: 432 / GAME - 30, y0: 30, y1: 230 / GAME - 25 };
+    const ents = [];
+    for (const [b, n] of [['quillback', 2], ['rat', 1], ['archer', 1], ['hound', 1], ['brute', 1]]) for (let i = 0; i < n; i++) {
+      const e = makeEnt(b, bounds.x0 + Math.random() * (bounds.x1 - bounds.x0), bounds.y0 + Math.random() * (bounds.y1 - bounds.y0), Math.random() * TAU);
+      if (b === 'quillback') e.clock = i * 2.0;
+      ents.push(e);
+    }
+    scenes.push({ v, z1, z2, g, zb1, zb2, ents, bounds });
+  }
+  function frame(ctx, c, scale, cx, cy) {
+    const d = window.devicePixelRatio || 1;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = G(0); ctx.fillRect(0, 0, c.width, c.height);
+    ctx.setTransform(d * scale, 0, 0, d * scale, cx * d, cy * d);
+  }
+  // ?still=1: one frame (the zoomed enemy crawling, the host mid-wind-up), for screenshots
+  const still = new URLSearchParams(location.search).has('still');
+  if (still) for (const s of scenes) for (let k = 0; k < 150; k++) { step(s.zb1, 1 / 60, null); step(s.zb2, 1 / 60, null); for (const e of s.ents) step(e, 1 / 60, s.bounds); }
+  let last = performance.now();
+  function tick(now) {
+    const dt = still ? 0 : Math.min(0.05, (now - last) / 1000); last = now;
+    for (const s of scenes) {
+      step(s.zb1, dt, null); step(s.zb2, dt, null);
+      for (const e of s.ents) step(e, dt, s.bounds);
+      for (let i = 0; i < s.ents.length; i++) for (let j = i + 1; j < s.ents.length; j++) {
+        const p = s.ents[i], q = s.ents[j], dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1, m = p.r + q.r + 8;
+        if (d < m) { const k = (m - d) / d * 0.5; p.x -= dx * k; p.y -= dy * k; q.x += dx * k; q.y += dy * k; }
+      }
+      let ctx = s.z1.getContext('2d'); frame(ctx, s.z1, 2.4, 120, 88); drawHydra(ctx, s.zb1, enemyP, s.v);
+      ctx = s.z2.getContext('2d'); frame(ctx, s.z2, 2.4, 120, 88); drawHydra(ctx, s.zb2, hostP, s.v);
+      ctx = s.g.getContext('2d'); frame(ctx, s.g, GAME, 0, 0);
+      for (const e of s.ents.slice().sort((p, q) => p.y - q.y)) {
+        if (e.body === 'quillback') drawHydra(ctx, e, enemyP, s.v); else PZ.Rigs.draw(ctx, e.anim, e, enemyP, U);
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

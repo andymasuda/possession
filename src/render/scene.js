@@ -1626,7 +1626,7 @@
         const vit = h.marked || h.infinite ? 1 : V.clamp(h.t / h.max, 0, 1);
         const age = s.t - (h.born || 0);
         const fadeIn = h.born ? V.clamp((age - 0.12) / 0.2, 0, 1) : 1;
-        if (fadeIn <= 0) continue;
+        if (fadeIn * h.r < 1.5) continue; // (not until it is a pixel and a half across: frozen time can hold a near-zero frame forever)
         const breath = 1 + 0.035 * Math.sin(this.time * 3 + h.id);
         let a = this.huskAnim || (this.huskAnim = { x: 0, y: 0, r: 10, axis: 0, stretch: { y: 1 }, off: { y: 0 }, facing: { y: 0 }, lean: { y: 0 }, pop: { y: 1 }, bob: 0, t: 0, chain: null, spin: 0, swell: 0 });
         a.x = h.x; a.y = h.y; a.r = h.r; a.axis = h.facing; a.stretch.y = 0.92; a.facing.y = h.facing; a.pop.y = breath * fadeIn; a.t = this.time; a.spin = 0;
