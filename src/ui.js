@@ -331,7 +331,7 @@
     }
     setScreen(`<div class="scr deep"><h2>Choose your nature</h2><div class="natures">${nh}</div>
       <h2>Choose your grave</h2><div class="sub dim">tiers stack: each includes all before it</div><div class="tiers">${h}</div>
-      <div class="menu"><button class="btn" data-a="descend">Descend</button><button class="btn ghost" data-a="back">Back</button></div></div>`);
+      <div class="menu"><button class="btn big" data-a="descend">Descend</button><button class="btn ghost" data-a="back">Back</button></div></div>`);
     screen().onclick = (ev) => {
       const n = ev.target.closest('[data-n]');
       if (n) {
