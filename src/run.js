@@ -110,7 +110,7 @@
     const tags = run.mods.tags;
     let w = 1;
     const have = tags[q.tag] || 0;
-    if (PZ.RESONANCE[q.tag]) w *= have >= PZ.RES_AT ? 1.25 : 1 + 0.75 * have;
+    if (PZ.RESONANCE[q.tag]) w *= have >= PZ.RES_AT ? 1.25 : 1 + run.bal.draftTagWeight * have;
     if (q.kind) {
       const fits = PZ.formBodies(q.kind);
       const rec = recentBodies(run);
