@@ -225,6 +225,7 @@
       this.drawList = [];
       this.cacheFloor = document.createElement('canvas');
       this.cachePillars = document.createElement('canvas');
+      this.cacheEdges = document.createElement('canvas'); // the pillars' outlines alone: laid over the telegraphs
       this.cacheDecal = document.createElement('canvas');
       this.decals = []; this.decalArena = null;
       this.arenaKey = null;
@@ -352,6 +353,7 @@
       this.lastHitDir.clear();
       this.fx.clear();
       this.kingText = null; this.spikes = null; // no decree outlives its floor
+      this.intro = null; this.barsK = 0;
     }
 
     // ------------------------------------------------------------------ caches
@@ -359,7 +361,7 @@
       const A = s.arena;
       const k = this.camera.scale;
       const w = Math.ceil(A.W * k) + 4, h = Math.ceil(A.H * k) + 4;
-      for (const c of [this.cacheFloor, this.cachePillars, this.cacheDecal]) { c.width = w; c.height = h; }
+      for (const c of [this.cacheFloor, this.cachePillars, this.cacheDecal, this.cacheEdges]) { c.width = w; c.height = h; }
       const U = this.dpr / k;
       // ---- floor engraving (into cacheDecal, kept as the clean floor; cacheFloor is it plus the decals: one blit)
       let g = this.cacheDecal.getContext('2d');
@@ -461,6 +463,35 @@
         g.strokeStyle = G(1); g.lineWidth = 1.2 * U; g.stroke();
       }
       if (A.throne) this.drawThrone(g, A.throne, !!(s.king && s.king.form > 1), pat, U);
+      // their outlines and ring hatching, into their own layer: drawn again over the telegraphs, so an attack's area
+      // never hides where the pillars stand. The outlines (a dark rule inside a light one, to read on a light fill as
+      // on the floor) at 60%; the ring's "\" lines at full, crossing the telegraph's "/" (off a telegraph they land
+      // on the pillar's own lines, and change nothing)
+      const e = this.cacheEdges.getContext('2d');
+      e.setTransform(1, 0, 0, 1, 0, 0);
+      e.clearRect(0, 0, this.cacheEdges.width, this.cacheEdges.height);
+      e.setTransform(k, 0, 0, k, 0, 0);
+      for (const ob of A.obstacles) {
+        if (ob.border || ob.bell) continue;
+        e.beginPath(); // (one small path each: one path across the whole hall would be a slow path in Firefox)
+        if (ob.kind === 'circle') e.arc(ob.x, ob.y, ob.r, 0, TAU);
+        else e.roundRect(ob.x, ob.y, ob.w, ob.h, 6);
+        // the light rule at 60%, then the dark one atop it (it takes the light rule's 60%, edges and all)
+        e.globalAlpha = 0.6; e.strokeStyle = G(1); e.lineWidth = 2.5 * U; e.stroke();
+        e.globalAlpha = 1; e.globalCompositeOperation = 'source-atop';
+        e.strokeStyle = G(0); e.lineWidth = 0.9 * U; e.stroke();
+        e.globalCompositeOperation = 'source-over';
+      }
+      const clear = e.createPattern(this.hatchTile(true), 'repeat');
+      clear.setTransform(new DOMMatrix().scale(1 / k, 1 / k));
+      e.fillStyle = clear;
+      for (const ob of A.obstacles) {
+        if (ob.border || ob.bell) continue;
+        e.beginPath();
+        if (ob.kind === 'circle') { e.arc(ob.x, ob.y, ob.r, 0, TAU); e.moveTo(ob.x + Math.max(2, ob.r - 7), ob.y); e.arc(ob.x, ob.y, Math.max(2, ob.r - 7), 0, TAU); }
+        else { e.roundRect(ob.x, ob.y, ob.w, ob.h, 6); e.roundRect(ob.x + 7, ob.y + 7, Math.max(2, ob.w - 14), Math.max(2, ob.h - 14), 3); }
+        e.fill('evenodd');
+      }
     }
 
     // The throne on its dais: a high back of bone spires behind him, armrests ending in skulls. Burst, the
@@ -595,15 +626,19 @@
         this.fx.particle(px, y, (Math.random() - 0.5) * 260, -60 - Math.random() * 160, 0.4, sz * 0.5, 1, 0, false, 2, 500);
       }
     }
-    hatchTile() {
+    // the hatching of the things that stand on the floor: it runs "\", across the telegraphs' "/", so where an
+    // attack's area covers a pillar the two cross (clear: lines only, for the layer laid over the telegraphs)
+    hatchTile(clear) {
+      const key = clear ? '_tileC' : '_tileP';
+      if (this[key]) return this[key];
       const n = 7;
       const c = document.createElement('canvas');
       c.width = c.height = n;
       const g = c.getContext('2d');
-      g.fillStyle = '#000'; g.fillRect(0, 0, n, n);
+      if (!clear) { g.fillStyle = '#000'; g.fillRect(0, 0, n, n); }
       g.strokeStyle = '#fff'; g.lineWidth = 1.6;
-      g.beginPath(); g.moveTo(-1, n + 1); g.lineTo(n + 1, -1); g.moveTo(-1, 1); g.lineTo(1, -1); g.moveTo(n - 1, n + 1); g.lineTo(n + 1, n - 1); g.stroke();
-      return c;
+      g.beginPath(); g.moveTo(-1, -1); g.lineTo(n + 1, n + 1); g.moveTo(n - 1, -1); g.lineTo(n + 1, 1); g.moveTo(-1, n - 1); g.lineTo(1, n + 1); g.stroke();
+      return (this[key] = c);
     }
 
     // ------------------------------------------------------------------ events -> choreography
@@ -612,7 +647,10 @@
       const fx = this.fx, cam = this.camera;
       const shake = this.settings.reduceMotion ? 0 : this.settings.shake;
       cam.shakeMul = shake;
+      let X = this.introSync(s, 0);
       for (const ev of s.events) {
+        if (ev.type === 'introend') { if (this.intro) this.introEnd(s, ev.skipped); X = null; continue; }
+        if (X && X.M.event && X.M.event(this, s, X, ev)) continue; // (an entrance may hold the floor's arrival back for its own beats)
         switch (ev.type) {
           case 'hit': {
             const a = this.anims.get(ev.id);
@@ -758,6 +796,12 @@
             fx.shatter(ev.x, ev.y, ev.r, 0, 0, false, 8);
             fx.burst(ev.x, ev.y, 14, 160, 0.6, 2.5, 0.6, { drag: 3 });
             break;
+          case 'soulleave':
+            // your soul slips out of the body that falls away (it flies on to his lantern: drawSoulFlight)
+            fx.invert(ev.x, ev.y, 60, 0.25, 0);
+            fx.ring(ev.x, ev.y, 6, 60, 0.45, 2, 0.8);
+            cam.addTrauma(0.2);
+            break;
           case 'eject': {
             fx.shatter(ev.x, ev.y, 18, 0, 0, false, 12);
             fx.invert(ev.x, ev.y, 150, 0.4, 0);
@@ -770,6 +814,22 @@
             break;
           }
           case 'possess': {
+            if (ev.last) {
+              // into his lantern: it blazes up with your fire. You wear him as he is: his rig carries over, mid-pose.
+              const na = this.anims.get(s.necro.unit.id);
+              if (na) this.anims.set(ev.id, na);
+              const L = na ? this.lantAt(na) : [ev.x, ev.y - 55];
+              fx.invert(L[0], L[1], 125, 0.45, 0);
+              for (let i = 0; i < 26; i++) {
+                const a = (i / 26) * TAU, R = 110 + Math.random() * 40;
+                fx.particle(L[0] + Math.cos(a) * R, L[1] + Math.sin(a) * R, -Math.cos(a) * R * 3.2, -Math.sin(a) * R * 3.2, 0.3, 2.5, 1, 1, false, 2);
+              }
+              fx.ring(L[0], L[1], 8, 160, 0.6, 3, 1); fx.ring(L[0], L[1], 30, 230, 0.8, 8, 0.35); // (no wider: a ring past a quarter of the view is a slow path)
+              fx.burst(L[0], L[1], 20, 260, 0.6, 2.5, 1, { drag: 3 });
+              fx.wave(L[0], L[1], 700, 9, 0.5);
+              cam.addTrauma(0.35); cam.punch(0.05); A.possess();
+              break;
+            }
             this.pendingPop.set(ev.id, 0.35);
             fx.invert(ev.x, ev.y, ev.enemy ? 70 : 125, ev.swift ? 0.25 : 0.42, 0);
             fx.wave(ev.x, ev.y, 700, 9, 0.5);
@@ -1250,7 +1310,24 @@
       const dtP = frozen ? 0 : dtReal;
 
       // camera target
-      if (s) {
+      const NC = s && s.necro && s.necro.phase === 5 ? s.necro : null;
+      const X = this.introSync(s, alpha);
+      if (X) {
+        // a boss's entrance: its module frames the shot and fires its beats
+        const f = X.M.cam(this, s, X);
+        if (!X.started) { X.started = true; cam.x.reset(f[0]); cam.y.reset(f[1]); cam.zoom.reset(f[2]); }
+        cam.zoomBase = this.settings.reduceMotion ? Math.min(1.25, f[2]) : f[2];
+        cam.update(dtReal, f[0], f[1]);
+        if (X.M.beats) X.M.beats(this, s, X);
+        X.last = X.T;
+      } else if (NC) {
+        // the Necromancer's end: the camera leaves you and frames him (and your soul on its way to him)
+        const f = this.necroFrame(s, NC.endT);
+        cam.zoomBase = this.settings.reduceMotion ? Math.min(1.25, f[2]) : f[2];
+        cam.update(dtReal, f[0], f[1]);
+        this.necroBeats(s, NC.endT);
+      } else if (s) {
+        cam.zoomBase = 1;
         const p = s.player;
         const px = V.lerp(p.px, p.x, alpha), py = V.lerp(p.py, p.y, alpha);
         const cx = s.arena.W / 2 + (px - s.arena.W / 2) * 0.1 + (this.aimX !== undefined ? (this.aimX - px) * 0.02 : 0);
@@ -1259,9 +1336,9 @@
       } else cam.update(dtReal, 640, 400);
 
       this.fx.reduceMotion = !!this.settings.reduceMotion;
-      this.fx.update(dtReal, frozen ? 0 : Math.max(dtW, 0));
+      this.fx.update(dtReal, frozen ? 0 : X ? dtReal : Math.max(dtW, 0));
       // vignette follows time scale
-      const vt = s && mode === 'play' ? V.clamp(1 - ts, 0, 1) : 0;
+      const vt = X ? X.vig || 0 : s && mode === 'play' ? V.clamp(1 - ts, 0, 1) : 0;
       this.vignette += (vt - this.vignette) * (1 - Math.exp(-dtReal * 6));
       this.mark('setup');
 
@@ -1289,6 +1366,13 @@
       ctx.globalAlpha = 0.2 + (this.tollFlash || 0) * 0.1;
       const LR = p.body === 'spirit' ? 280 : 340;
       blitIn(ctx, this.lightSprite, plx - LR, ply - LR, LR * 2, AW, AH);
+      const NA = NC && this.necroEndA;
+      if (NA && NA.cine && NA.cine.flame > 0.02) {
+        const L = this.lantAt(NA);
+        ctx.globalAlpha = Math.min(0.32, 0.13 * NA.cine.flame);
+        blitIn(ctx, this.lightSprite, L[0] - 180, L[1] - 180, 360, AW, AH);
+        ctx.globalAlpha = 0.2 + (this.tollFlash || 0) * 0.1;
+      }
       if (s.portalOpen) {
         ctx.globalAlpha = 0.28 + 0.05 * Math.sin(this.time * 4);
         blitIn(ctx, this.lightSprite, s.arena.portal.x - 220, s.arena.portal.y - 220, 440, AW, AH);
@@ -1334,15 +1418,19 @@
       this.drawHusks(ctx, s, U);
       if (s.raises.length || this.riseRings.length) this.drawRaiseRings(ctx, s, U);
       if (s.necro) this.drawNecroUnder(ctx, s, alpha, U);
+      if (X && X.M.under) X.M.under(this, ctx, s, X, U);
       this.mark('world');
       // ---- telegraphs
       this.drawTelegraphs(ctx, s, alpha, U);
       if (s.king && s.boss) this.drawKing(ctx, s, alpha, U);
       else if (s.hall) { ctx.save(); this.drawDecrees(ctx, s.hall.decrees, U); ctx.restore(); }
-      this.drawAimPreview(ctx, s, plx, ply, U);
+      // the pillars' outlines again, over the telegraphs (under the bodies): an attack's area never hides them
+      ctx.drawImage(this.cacheEdges, 0, 0, this.cacheEdges.width / this.cacheScale, this.cacheEdges.height / this.cacheScale);
+      if (!X) this.drawAimPreview(ctx, s, plx, ply, U);
       this.mark('tele');
       // ---- entities
       this.drawEntities(ctx, s, alpha, dtW, dtP, U);
+      if (NC) this.drawSoulFlight(ctx, s, dtP, U);
       this.mark('ents');
       // ---- projectiles
       this.drawProjectiles(ctx, s, alpha, U);
@@ -1350,6 +1438,7 @@
       // ---- fx
       this.updateMotes(dtReal);
       this.fx.drawOver(ctx, U);
+      if (X && X.M.over) X.M.over(this, ctx, s, X, U);
       this.mark('fx');
       // ---- the light closes in while the Still is moving (drawn by the post pass: no full-screen fill here)
       const stillMoving = s && s.boss && s.act === 2 && s.bossUnits && s.bossUnits[1] && s.bossUnits[1].alive && !s.bossUnits[1].frozen && !(s.bossUnits[1].wakeIn > 0);
@@ -1358,6 +1447,8 @@
         this.darkT = Math.min(1, (this.darkT || 0) + dtReal * 0.8);
         this.darkAt = { x: V.lerp(p.px, p.x, alpha), y: V.lerp(p.py, p.y, alpha) };
       } else this.darkT = 0;
+      this.darkR = null; this.darkK = 0;
+      if (X && X.M.dark) X.M.dark(this, s, X); // (sets darkT, darkAt, and maybe darkR [inner, outer] and darkK, its depth)
       // ---- a boss's phase turn: rings pulse out of it, and roar lines burst around it
       if (this.phaseFx && s) {
         const F = this.phaseFx;
@@ -1378,9 +1469,17 @@
         } else if (F.t > 1.5) this.phaseFx = null;
       }
       // ---- overlays
-      this.drawOverlays(ctx, s, alpha, U);
+      if (!X) this.drawOverlays(ctx, s, alpha, U);
       if (s.king && s.boss) this.drawKingTop(ctx, s, alpha, U);
       else if (s.hall) this.drawNamed(ctx, s.player, alpha, U);
+      {
+        // letterbox bars, while a boss's entrance or the Necromancer's end plays (they ease out after a skip)
+        const tgt = X ? (X.M.bars ? X.M.bars(this, X) : 1 - smooth(segT(X.T, X.I.len - 0.6, X.I.len))) : NC ? smooth(segT(NC.endT, 0.15, 0.75)) : 0;
+        this.barsK = (this.barsK || 0) + (tgt - (this.barsK || 0)) * (1 - Math.exp(-dtReal * 9));
+        if (this.barsK < 0.002) this.barsK = 0;
+        const bh = Math.round(56 * dpr * this.barsK);
+        if (bh > 0) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, bh); ctx.fillRect(0, H - bh, W, bh); }
+      }
       this.mark('over');
 
       if (this.tollFlash) this.tollFlash = Math.max(0, this.tollFlash - dtReal * 1.5);
@@ -1391,7 +1490,8 @@
       this.padForProfile();
       const tJs = performance.now() - tJs0;
       this.present();
-      this.watchScene(tJs, this.postMs || 0); // (after present: a canvas moved to the CPU shows its cost in the upload)
+      if (!this.wiping) this.watchScene(tJs, this.postMs || 0); // (after present: a canvas moved to the CPU shows its cost in the upload; not during his end's wipe, whose two small canvases are on the CPU by design)
+      this.wiping = false;
     }
 
     present() {
@@ -1436,7 +1536,7 @@
       let dark = null;
       if (this.darkT > 0 && this.darkAt) {
         const kk = cam.k() * f, D = this._dark || (this._dark = new Float32Array(5));
-        D[0] = cam.toScreenX(this.darkAt.x) * f; D[1] = cam.toScreenY(this.darkAt.y) * f; D[2] = 140 * kk; D[3] = 560 * kk; D[4] = 0.82 * this.darkT;
+        D[0] = cam.toScreenX(this.darkAt.x) * f; D[1] = cam.toScreenY(this.darkAt.y) * f; D[2] = (this.darkR ? this.darkR[0] : 140) * kk; D[3] = (this.darkR ? this.darkR[1] : 560) * kk; D[4] = (this.darkK || 0.82) * this.darkT;
         dark = D;
       }
       const t0 = performance.now();
@@ -1620,6 +1720,33 @@
     fillAnnulus(ctx, x, y, r0, r1, style, U) {
       ctx.fillStyle = style;
       ctx.beginPath(); ctx.arc(x, y, r1, 0, TAU); ctx.arc(x, y, r0, TAU, 0, true); ctx.fill();
+    }
+
+    // A hall-sized ring band (the King's KNEEL wave) as short arcs, each its own small path, only those in view:
+    // one hall-wide circle is a path Firefox rasterizes on the CPU. Hatched band, white front, gray back edge.
+    drawWaveArcs(ctx, x, y, r0, r1, U) {
+      const cam = this.camera, k = cam.k(), vx = cam.cx + cam.sx, vy = cam.cy + cam.sy;
+      const hw = cam.cw / 2 / k + 90, hh = cam.ch / 2 / k + 90, rm = (r0 + r1) / 2;
+      const n = Math.max(8, Math.ceil(r1 * TAU / 100)), cap = ctx.lineCap;
+      ctx.lineCap = 'butt';
+      for (let pass = 0; pass < 3; pass++) {
+        if (pass === 0) { if (r1 - r0 <= 2) continue; ctx.fillStyle = this.hatchPattern(true); }
+        else if (pass === 1) { ctx.strokeStyle = G(1); ctx.lineWidth = 3.5 * U; }
+        else { if (r0 <= 4) break; ctx.strokeStyle = G(0.55); ctx.lineWidth = 1.5 * U; }
+        for (let i = 0; i < n; i++) {
+          const a0 = TAU * i / n, a1 = TAU * (i + 1) / n, am = (a0 + a1) / 2;
+          if (Math.abs(x + Math.cos(am) * rm - vx) > hw || Math.abs(y + Math.sin(am) * rm - vy) > hh) continue;
+          ctx.beginPath();
+          if (pass === 0) {
+            ctx.moveTo(x + Math.cos(a0) * r1, y + Math.sin(a0) * r1); ctx.arc(x, y, r1, a0, a1);
+            ctx.arc(x, y, Math.max(1, r0), a1, a0, true); ctx.closePath(); ctx.fill();
+          } else {
+            const rr = pass === 1 ? r1 : r0;
+            ctx.moveTo(x + Math.cos(a0) * rr, y + Math.sin(a0) * rr); ctx.arc(x, y, rr, a0, a1); ctx.stroke();
+          }
+        }
+      }
+      ctx.lineCap = cap;
     }
 
     drawHusks(ctx, s, U) {
@@ -1882,11 +2009,7 @@
       // KNEEL: the wave rolling out of the throne (parry it as it reaches you)
       if (K.wave) {
         const w = K.wave, band = B.wave.band, r0 = Math.max(0, w.r - band);
-        this.fillAnnulus(ctx, w.x, w.y, r0, w.r, this.hatchPattern(true), U);
-        ctx.strokeStyle = G(1); ctx.lineWidth = 3.5 * U;
-        ctx.beginPath(); ctx.arc(w.x, w.y, w.r, 0, TAU); ctx.stroke();
-        ctx.strokeStyle = G(0.55); ctx.lineWidth = 1.5 * U;
-        ctx.beginPath(); ctx.arc(w.x, w.y, r0, 0, TAU); ctx.stroke();
+        this.drawWaveArcs(ctx, w.x, w.y, r0, w.r, U);
       }
       // the crown, rolling to the middle of the hall and lying there: a beacon pulls in around it
       const c = K.crown;
@@ -2050,7 +2173,7 @@
       list.length = 0;
       // the Necromancer's procession is drawn as one thing at its depth: its carriers, the palanquin, him on it
       const N = s.necro, pal = N && N.phase === 1 ? N.pal : null;
-      for (const e of s.entities) if (e.alive && !(pal && (e.carrier !== undefined || e === N.unit))) list.push(e);
+      for (const e of s.entities) if (e.alive && !e.hidden && !(pal && (e.carrier !== undefined || e === N.unit))) list.push(e);
       if (pal) { PAL_MARK.y = pal.y; list.push(PAL_MARK); }
       list.sort(byY);
       // purge dead anims
@@ -2079,7 +2202,8 @@
           a.pop.reset(0.2); a.stretch.kick(3);
           this.riseFx(x, y, e.r);
         }
-        PZ.Rigs.updateAnim(a, e, x, y, e.isPlayer || e.still || e.living ? dtP : dtW); // (the Still and the Necromancer keep their own time)
+        const X = this.intro;
+        PZ.Rigs.updateAnim(a, e, x, y, X ? (X.M.animDt ? X.M.animDt(this, s, X, e, dtP) : dtP) : e.isPlayer || e.still || e.living ? dtP : dtW); // (the Still and the Necromancer keep their own time; an entrance runs on real time)
         // struck bodies tremble while the hit-stop holds the world
         if (s.hitStop > 0 && a.flash > 0) { a.x += (Math.random() - 0.5) * 3.2; a.y += (Math.random() - 0.5) * 3.2; }
         // (not for the standing figures: the King and his steed draw their own motion, and a copy of their whole
@@ -2095,7 +2219,7 @@
     // ------------------------------------------------------------------ the Necromancer
     // the palanquin from above, heading pal.h: two poles on its carriers' shoulders, a dark platform of
     // planks with a scalloped cloth along its sides and a candle at each corner. listing: its tilt.
-    drawPalanquinBody(ctx, pal, x, y, h, tilt, t, U, alpha1) {
+    drawPalanquinBody(ctx, pal, x, y, h, tilt, t, U, alpha1, lit) {
       ctx.save();
       ctx.globalAlpha = alpha1;
       ctx.translate(x, y); ctx.rotate(h + tilt);
@@ -2117,11 +2241,14 @@
       ctx.stroke();
       ctx.strokeStyle = G(1); ctx.beginPath(); ctx.roundRect(-70, -40, 140, 80, 5); ctx.stroke();
       // corner candles: a stub, and its flame (upright on screen, so turned back against the heading)
-      for (const [cx, cy] of [[-66, -38], [66, -38], [-66, 38], [66, 38]]) {
-        ctx.fillStyle = G(1); ctx.beginPath(); ctx.arc(cx, cy, 5, 0, TAU); ctx.fill();
+      // (lit: his entrance's per-candle flame, 0 out .. 1.6 catching .. 1; none given, all burn)
+      for (let ci = 0; ci < 4; ci++) {
+        const cx = ci & 1 ? 66 : -66, cy = ci & 2 ? 38 : -38, lk = lit ? lit[ci] : 1;
+        ctx.fillStyle = G(lk > 0.02 ? 1 : 0.7); ctx.beginPath(); ctx.arc(cx, cy, 5, 0, TAU); ctx.fill();
+        if (lk <= 0.15) continue; // (no sub-pixel flame as one catches)
         ctx.save(); ctx.translate(cx, cy); ctx.rotate(-(h + tilt));
-        const f = 1 + 0.18 * Math.sin(t * 13 + cx * cy) + 0.1 * Math.sin(t * 7.3 + cx);
-        ctx.fillStyle = G(alpha1 < 1 ? 0.5 : 1); ctx.beginPath(); ctx.moveTo(0, -2 - 7.6 * f); ctx.quadraticCurveTo(3.6, -3.6, 0, -2); ctx.quadraticCurveTo(-3.6, -3.6, 0, -2 - 7.6 * f); ctx.fill();
+        const f = 1 + 0.18 * Math.sin(t * 13 + cx * cy) + 0.1 * Math.sin(t * 7.3 + cx), fs = lit ? Math.min(1.5, lk) : 1;
+        ctx.fillStyle = G(alpha1 < 1 ? 0.5 : 1); ctx.beginPath(); ctx.moveTo(0, -2 - 7.6 * f * fs); ctx.quadraticCurveTo(3.6 * fs, -3.6 * fs, 0, -2); ctx.quadraticCurveTo(-3.6 * fs, -3.6 * fs, 0, -2 - 7.6 * f * fs); ctx.fill();
         ctx.restore();
       }
       ctx.restore();
@@ -2137,7 +2264,8 @@
       for (const sl of N.slots) if (sl.unit && sl.unit.alive) cs.push(sl.unit);
       cs.sort(byY);
       for (const e of cs) this.drawOne(ctx, s, e, alpha, dtW, dtP, U);
-      this.drawPalanquinBody(ctx, pal, pal.x, pal.y - 10, pal.h, pal.tilt, this.time, U, 1);
+      const NI = this.intro && this.intro.id === 'necro' ? this.intro.st : null; // (his entrance, intro-necro.js: it rests low until the heave; its candles catch one by one)
+      this.drawPalanquinBody(ctx, pal, pal.x, pal.y - 10 + ((NI && NI.lift) || 0), pal.h, pal.tilt, this.time, U, 1, NI && NI.cand);
       if (n.alive) {
         ctx.fillStyle = G(0); ctx.globalAlpha = 0.6;
         ctx.beginPath(); ctx.ellipse(pal.x, pal.y + 8, 26, 9, 0, 0, TAU); ctx.fill();
@@ -2166,11 +2294,14 @@
     }
 
     drawEntity(ctx, s, e, a, U) {
+      const X = this.intro;
+      if (X && X.M.entity && X.M.entity(this, ctx, s, X, e, a, U)) return; // (an entrance may pose it through a.cine, or draw it itself)
+      if (e.body === 'necro' && s.necro && s.necro.phase === 5) { this.drawNecroEnd(ctx, s, e, a, U); return; }
       const flash = a.flash > 0;
       let P;
       const t = this.time;
       if (e.isPlayer) {
-        const blink = e.invuln > 0 && Math.floor(t * 18) % 2 === 0;
+        const blink = e.invuln > 0 && !s.cine && Math.floor(t * 18) % 2 === 0;
         if (e.body === 'spirit') {
           P = { fill: G(1), detail: G(0), outline: null, lw: 2 * U, trail: G(0.6) };
           if (blink) P = { fill: G(0.45), detail: G(0), outline: G(1), lw: 1.5 * U, trail: G(0.3) };
@@ -2213,6 +2344,164 @@
         ctx.fillStyle = G(0.6);
         for (let i = 0; i < 3; i++) { const ph = (t * 0.6 + i / 3) % 1; const sz = (2 + i) * U; ctx.fillRect(a.x + e.r * 0.6 + ph * 10, a.y - e.r - 6 - ph * 16, sz, sz); }
       }
+    }
+
+    // ------------------------------------------------------------------ boss entrances
+    // The sim holds the floor still while s.intro runs (game.js introStep); everything seen is choreography by the
+    // boss's module, src/render/intro-<id>.js, registered as PZ.Intros[id]. Its hooks, each optional but cam:
+    //   cam(R, s, X) -> [x, y, zoom]       the shot (the last keyframe must be the fight's own framing)
+    //   beats(R, s, X)                     one-shot fx and sounds: R.introAt(X, t) is true on the frame t is crossed
+    //   under / over(R, ctx, s, X, U)      world-space drawing below the bodies / above the fx
+    //   entity(R, ctx, s, X, e, a, U)      pose a body (a.cine) and return false, or draw or hide it and return true
+    //   animDt(R, s, X, e, dtP) -> dt      a body's animation clock (default: real time)
+    //   event(R, s, X, ev) -> true         hold back one of the floor's arrival events (replay it as a beat)
+    //   dark(R, s, X)                      set R.darkT, R.darkAt (and R.darkR [inner, outer], R.darkK)
+    //   bars(R, X) -> 0..1                 the letterbox (default: in at once, out over the last 0.6 s)
+    //   end(R, s, X, skipped)              clean up (clear a.cine), snap anything still mid-move
+    // X: { I (s.intro), M, id, T (its clock, smoothed between sim steps), last (T at the previous frame), st (the
+    // module's own state), vig (0..1: the frozen-world vignette), titled }. R.introTitle(s, X) shows the boss's title.
+    introSync(s, alpha) {
+      const I = s && s.intro, M = I && PZ.Intros && PZ.Intros[I.id];
+      if (!M) { if (this.intro) this.introEnd(s, false); return null; }
+      let X = this.intro;
+      if (!X || X.I !== I) X = this.intro = { I, M, id: I.id, T: I.t, last: I.t - 1e-6, st: {}, vig: 0, titled: false, started: false };
+      X.T = Math.min(I.len, I.t + (alpha || 0) * PZ.BALANCE_BASE.step);
+      return X;
+    }
+    introAt(X, t) { return X.last < t && X.T >= t; }
+    // the fight's own framing (the camera's target in play, without the aim's lead): an entrance's last keyframe
+    fightFrame(s) { const p = s.player, W = s.arena.W, H = s.arena.H; return [W / 2 + (p.x - W / 2) * 0.1, H / 2 + (p.y - H / 2) * 0.1, 1]; }
+    introTitle(s, X) { if (X.titled) return; X.titled = true; if (this.onBanner) this.onBanner(s.bossName, s.bossSub); }
+    introEnd(s, skipped) {
+      const X = this.intro;
+      this.intro = null;
+      if (X && X.M.end) X.M.end(this, s, X, skipped);
+      for (const a of this.anims.values()) a.cine = null;
+    }
+
+    // ------------------------------------------------------------------ the Necromancer's end
+    // (take (b) of tools/necro-end-preview.html): he kneels, his lantern gutters out, your body falls away and your
+    // soul flies into his dead lantern, which blazes up with your fire; a spark of it runs down into his hand, your
+    // ink spreads down him from the hood, his eyes open, he stands and lifts the lantern high.
+    necroFrame(s, T) {
+      const N = s.necro, n = N.unit, C = NECRO_CAM;
+      let i = 0;
+      while (i < C.length - 2 && C[i + 1][0] <= T) i++;
+      const A = C[i], B = C[i + 1], u = smooth(segT(T, A[0], B[0]));
+      const mix = V.lerp(A[1], B[1], u), L = N.leftAt || [n.x, n.y];
+      let z = V.lerp(A[3], B[3], u);
+      if (mix > 0) {
+        // pull back far enough to hold both him and the body you leave
+        const d = Math.max(Math.abs(L[0] - n.x), Math.abs(L[1] - n.y) * s.arena.W / s.arena.H);
+        z = V.lerp(z, Math.min(z, Math.max(1, (s.arena.W + 50) / (d + 260))), Math.min(1, mix * 2));
+      }
+      const f = this.necroF || (this.necroF = [0, 0, 1]);
+      f[0] = n.x + (L[0] - n.x) * 0.5 * mix; f[1] = n.y + V.lerp(A[2], B[2], u) + (L[1] - n.y) * 0.5 * mix; f[2] = z;
+      return f;
+    }
+    // where his lantern hangs in the hall, and his hand on the crook (the rig leaves them in its own frame)
+    lantAt(a) { return this.rigAt(a, a.lant || [1.45 * a.r, -2.9 * a.r], this.lantP || (this.lantP = [0, 0])); }
+    rigAt(a, q, out) {
+      const pop = a.pop.y, sx = a.sx === undefined ? 1 : a.sx, b = a.bob || 0;
+      out[0] = a.x + pop * sx * q[0]; out[1] = a.y + b + pop * (a.r - b + q[1]);
+      return out;
+    }
+    // the beats that are only seen (the sim's own beats come as events: lastbreath, crumble, soulleave, possess)
+    necroBeats(s, T) {
+      const B = this.necroB || (this.necroB = { t: -1 });
+      if (T < B.t) B.t = -1;
+      const E = PZ.Necro.NECRO.end, at = (x) => B.t < x && T >= x, a = this.necroEndA, fx = this.fx, cam = this.camera;
+      if (a) {
+        if (at(E.out)) {
+          // the flame goes out: a thread of smoke from the lantern
+          const L = this.lantAt(a);
+          for (let i = 0; i < 7; i++) fx.particle(L[0] + (Math.random() - 0.5) * 4, L[1] - 6, (Math.random() - 0.5) * 14, -30 - Math.random() * 20, 1.4 + i * 0.12, 2 + i * 0.4, 0.55, 0, true, 0.6);
+        }
+        if (at(E.wear + 0.45)) {
+          // the spark reaches his hand
+          const q = this.rigAt(a, a.grip || [0.9 * a.r, -1.8 * a.r], [0, 0]);
+          fx.ring(q[0], q[1], 4, 70, 0.45, 2.5, 1);
+        }
+        if (at(E.raise)) {
+          // he lifts it high: its light goes out over the hall
+          const L = this.lantAt(a);
+          fx.ring(L[0], L[1], 10, 230, 1.0, 6, 0.6); fx.ring(L[0], L[1], 6, 140, 0.6, 3, 1);
+          fx.burst(L[0], L[1], 30, 360, 0.9, 2.5, 1, { drag: 2.5 });
+          fx.wave(L[0], L[1], 1100, 10, 0.8);
+          cam.addTrauma(0.3);
+          A.boom(200, false, true);
+        }
+      }
+      B.t = T;
+    }
+    drawNecroEnd(ctx, s, e, a, U) {
+      const T = s.necro.endT, E = PZ.Necro.NECRO.end, wr = E.wear;
+      const c = a.cine || (a.cine = {}), mine = !!e.isPlayer;
+      c.mine = mine;
+      c.flame = mine ? 1.2 + 1.2 * Math.exp(-(T - wr) * 3) : T < E.gutter ? 1 : T < E.out ? (E.out - T) / (E.out - E.gutter) * (0.55 + 0.45 * Math.sin(T * 41)) : 0;
+      c.eyes = T < 1.6 ? 1 : T < 2.25 ? 0.5 : T < wr + 0.7 ? 0 : 1;
+      c.bow = T < 0.35 ? -0.45 : T >= 2.3 && T < wr + 0.8 ? 0.24 : 0;
+      c.spark = mine && T < wr + 0.5 ? segT(T, wr, wr + 0.45) : -1;
+      c.still = T > 0.35 && T < E.raise + 0.4;
+      this.necroEndA = a;
+      const Pd = { fill: G(1 - 0.38 * (mine ? 1 : segT(T, 1.8, 2.8))), detail: G(0), outline: null, lw: 2 * U };
+      const w = mine ? segT(T, wr + 0.45, wr + 1.5) : 0;
+      if (w <= 0) { PZ.Rigs.draw(ctx, a, e, Pd, U); return; }
+      const Pm = { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 * U };
+      if (w >= 1) { PZ.Rigs.draw(ctx, a, e, Pm, U); return; }
+      // your ink spreads down him: his colours, yours above the wipe, and a white seam where it runs. Two passes
+      // into small canvases at screen resolution, cropped with drawImage (no clip()); the seam is painted source-atop,
+      // only where he is. The rig's springs step once per frame (a repeat draw has dt 0). The canvases are on the CPU
+      // from the start (all-new geometry every frame: on the GPU each would fail its own profile and move mid-wipe,
+      // and a GPU source drawn into a CPU canvas is a readback), and grow with headroom, so a settling zoom doesn't
+      // reallocate them frame after frame.
+      const k = this.camera.k(), r = e.r, x0 = a.x - 3.5 * r, y0 = a.y - 5.2 * r;
+      const W = Math.ceil(7 * r * k), H = Math.ceil(7 * r * k);
+      const S = this.wipeCv || (this.wipeCv = [0, 1].map(() => { const cv = document.createElement('canvas'); cv.width = cv.height = 2; return { cv, x: cv.getContext('2d', { willReadFrequently: true }) }; }));
+      for (const o of S) if (o.cv.width < W || o.cv.height < H) { o.cv.width = Math.max(o.cv.width, Math.ceil(W * 1.25 / 32) * 32); o.cv.height = Math.max(o.cv.height, Math.ceil(H * 1.25 / 32) * 32); }
+      this.wiping = true;
+      const pass = (o, P) => {
+        const X = o.x;
+        X.setTransform(1, 0, 0, 1, 0, 0); X.clearRect(0, 0, W, H);
+        X.setTransform(k, 0, 0, k, -x0 * k, -y0 * k);
+        PZ.Rigs.draw(X, a, e, P, U);
+      };
+      pass(S[0], Pd); pass(S[1], Pm);
+      const py = V.clamp(Math.round((a.y + r + V.lerp(-4.4 * r, 0.6 * r, w) - y0) * k), 0, H);
+      const X = S[0].x;
+      X.setTransform(1, 0, 0, 1, 0, 0);
+      if (py > 0) X.drawImage(S[1].cv, 0, 0, W, py, 0, 0, W, py);
+      const bh = Math.max(2, Math.round(0.12 * r * k)), b0 = V.clamp(py - bh, 0, H), b1 = V.clamp(py + bh, 0, H);
+      if (b1 > b0) { X.globalCompositeOperation = 'source-atop'; X.fillStyle = G(1); X.fillRect(0, b0, W, b1 - b0); X.globalCompositeOperation = 'source-over'; }
+      ctx.drawImage(S[0].cv, 0, 0, W, H, x0, y0, W / k, H / k);
+    }
+    // your soul, out of the body you leave: up, a breath of hovering, then along an arc into his lantern
+    drawSoulFlight(ctx, s, dt, U) {
+      const N = s.necro, T = N.endT, E = PZ.Necro.NECRO.end, t0 = E.leave + 0.05, t1 = E.leave + 0.9, t2 = E.wear;
+      if (!N.left || N.worn || !N.leftAt || T < t0) { this.soulFly = null; return; }
+      const L = N.leftAt, p1x = L[0] + 14, p1y = L[1] - 74;
+      const g = this.necroEndA ? this.lantAt(this.necroEndA) : [N.unit.x, N.unit.y - 55];
+      let x, y;
+      if (T < t1) {
+        const u = V.ease.outCubic(segT(T, t0, t1 - 0.25));
+        x = V.lerp(L[0], p1x, u); y = V.lerp(L[1] - 4, p1y, u) + Math.sin(T * 5) * 3 * u;
+      } else {
+        const u = segT(T, t1, t2), q = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2, ee = V.lerp(q, u * u * u, 0.35);
+        const cx = (p1x + g[0]) / 2, cy = Math.min(p1y, g[1]) - 110, v = 1 - ee;
+        x = v * v * p1x + 2 * v * ee * cx + ee * ee * g[0];
+        y = v * v * (p1y + Math.sin(t1 * 5) * 3) + 2 * v * ee * cy + ee * ee * g[1];
+      }
+      let F = this.soulFly;
+      if (!F) {
+        const d = PZ.BODIES.spirit;
+        const e = { id: -1, body: 'spirit', def: d, r: d.r, speed: d.speed, x, y, px: x, py: y, vx: 0, vy: 0, facing: -Math.PI / 2, state: 'move', dist: 0, isPlayer: true, alive: true };
+        F = this.soulFly = { e, a: PZ.Rigs.createAnim(e) };
+      }
+      const e = F.e;
+      if (dt > 0) { e.vx = (x - e.x) / dt; e.vy = (y - e.y) / dt; if (e.vx || e.vy) e.facing = Math.atan2(e.vy, e.vx); }
+      e.x = e.px = x; e.y = e.py = y;
+      PZ.Rigs.updateAnim(F.a, e, x, y, dt);
+      PZ.Rigs.draw(ctx, F.a, e, { fill: G(1), detail: G(0), outline: null, lw: 2 * U, trail: G(0.6) }, U);
     }
 
     drawProjectiles(ctx, s, alpha, U) {
@@ -2285,7 +2574,7 @@
     drawOverlays(ctx, s, alpha, U) {
       const t = this.time;
       for (const e of s.entities) {
-        if (!e.alive) continue;
+        if (!e.alive || e.hidden) continue;
         const x = V.lerp(e.px, e.x, alpha), y = V.lerp(e.py, e.y, alpha);
         if (e.isPlayer) {
           if (e.body !== 'spirit') {
@@ -2481,6 +2770,12 @@
   const FONT = '"Cascadia Mono", "JetBrains Mono", Consolas, "SF Mono", Menlo, monospace';
   function spaced(t) { return t.split('').join(' '); }
   function byY(a, b) { return a.y - b.y; }
+  const segT = (t, a, b) => V.clamp((t - a) / (b - a), 0, 1);
+  const smooth = (u) => u * u * (3 - 2 * u);
+  // the Necromancer's end, framed: [time, toward your soul's flight (0 him .. 1 halfway to your body), height over
+  // him, zoom]. Timed on N.endT against NECRO.end (gutter 1.3, out 2.2, leave 2.7, wear 4.2, stand 5.3, raise 6.5).
+  const NECRO_CAM = [[0, 0, -20, 1.0], [0.5, 0, -40, 1.3], [1.4, 0, -55, 1.6], [2.5, 0, -45, 1.42], [2.85, 1, -30, 1.05],
+    [3.6, 0.6, -50, 1.2], [4.2, 0, -60, 1.65], [5.0, 0, -45, 1.5], [6.4, 0, -55, 1.45], [8.0, 0, -45, 1.25]];
   const PAL_MARK = { y: 0 }; // where the Necromancer's procession sits in the depth sort
 
   // Monotone chain convex hull over n points; writes indices into out; returns count

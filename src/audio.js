@@ -256,6 +256,7 @@
     },
     // the Still: stone grinding as it creeps, and the snap of its hands
     creep() { if (this.gate('creep', 0.3)) this.noise(0.35, 'lowpass', 420, 160, 0.7, 0.16, this.master); },
+    stone() { if (this.gate('stone', 0.3)) { this.tone(82, 38, 0.3, 'sine', 0.5, this.master); this.noise(0.18, 'bandpass', 1300, 380, 2, 0.3, this.master); this.noise(0.03, 'highpass', 3200, 3200, 0.7, 0.16, this.master); } }, // her entrance: turned to stone in your sight
     grab() { if (this.gate('grab', 0.2)) { this.noise(0.08, 'bandpass', 900, 400, 2, 0.4, this.master); this.tone(110, 45, 0.25, 'square', 0.12, this.master); } },
     blinkTell() { if (this.gate('blinkt', 0.3)) this.tone(1800, 2400, 0.3, 'sine', 0.03, this.master, 0, 0.25); },
     blink() { if (this.gate('blink', 0.3)) { this.noise(0.06, 'highpass', 3000, 3000, 0.7, 0.5, this.master); this.tone(90, 40, 0.5, 'sawtooth', 0.12, this.master); } },

@@ -1,0 +1,940 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · The Bone King's entrance</title>
+<style>
+  body { background: #111; color: #e8e0cc; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 24px; }
+  h1 { letter-spacing: .3em; font-size: 15px; margin: 0 0 4px; }
+  .note { opacity: .7; font-size: 12px; margin: 0 0 10px; max-width: 1000px; }
+  .cell { border: 1px solid #333; display: inline-block; }
+  canvas { display: block; background: #1a1a1a; cursor: pointer; }
+  a { color: #e8e0cc; }
+  .pick a { margin-right: 14px; opacity: .55; }
+  .pick a.on { opacity: 1; text-decoration: none; border-bottom: 1px solid; }
+  .bar { margin: 10px 0 8px; }
+  .bar button { background: #1a1a1a; color: #e8e0cc; border: 1px solid #444; font: inherit; font-size: 12px; padding: 3px 10px; margin: 0 6px 4px 0; cursor: pointer; opacity: .55; }
+  .bar button.on { opacity: 1; border-color: #e8e0cc; }
+  .bar .gap { display: inline-block; width: 18px; }
+  .cap { display: flex; justify-content: space-between; width: 960px; font-size: 12px; opacity: .7; margin: 4px 0 6px; }
+  .keys { opacity: .45; font-size: 11px; }
+</style>
+</head>
+<body>
+<h1>THE BONE KING · HIS ENTRANCE</h1>
+<p class="note">A mockup of the Bone King's entrance cinematic. Takes A, B and C each end on the fight's real first frame (the King seated on his throne, the warden and the brute standing, the lancer and the archer kneeling, you at the foot of the runner, the whole hall in view), so the cut to play is seamless. D is how he enters as the Necromancer's phase-3 champion (presentation only). Every figure is drawn by src/anim/rigs.js. Where a rig has no input for a beat, the page draws its own copy of that part (see the comment at the top of the script). The ink &amp; bone tint is applied. Click the picture to restart it.</p>
+<div class="pick" id="pick"></div>
+<div id="app"></div>
+
+<script src="../src/vec.js"></script>
+<script src="../src/data/bodies.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script>
+(function () {
+  // =====================================================================================================
+  // RIG INPUTS THE REAL BUILD WOULD NEED (none are in src/anim/rigs.js today; this page fakes each one)
+  //  RIG.king (enthroned), e.g. on a.cine:
+  //   bow      0..1  his skull drawn back and down into the mantle (slumped on the throne)
+  //   tine     0..1  the crown's tines' length (short when he is slumped); tineDim 0..1 their shade (dark when short)
+  //   eyes     0..2  a light in each eye socket (2 = the flare as they first light)
+  //   lift     -0.5..1  the scepter raised (1) and brought down (negative: past rest, then back), outside a cast
+  //   build    { mantle, folds, scepter, skull } 0..1 each: the coronation (he builds on the seat, mantle first)
+  //   crowned  bool: tines drawn or not (and the bare skull's rim inked, so it reads on the white mantle)
+  //   -> local copy here: kingSeated() / kingSkullL(). With all inputs at rest it draws exactly RIG.king.
+  //  RIG.kingBeast: fold 0..1 (its legs give way, its body sinks onto them, the saddle stays upright on top).
+  //   -> faked here: the rig is drawn into a sprite and cropped with drawImage into body and leg bands; the
+  //      leg band is squashed and the body lowered onto it (no clip()).
+  //  RIG.kingRisen: build 0..1 (he assembles from the feet up) and crowned (the thorns of his crown drawn only
+  //   once it lands). His crouched, head-bowed 'broken' pose (stunT + vulnT) and the roar (stunT) are reused.
+  //   -> faked here: the rig is drawn into a sprite and revealed from the bottom up by cropping with drawImage;
+  //      the head (and its thorns) is revealed only when the crown lands.
+  //  The court and you need nothing new: the kneel palette, a pop kick (a.pop.kick), and P.scale for being
+  //   pressed down. drawKingTop's kneel ring needs its k from the cinematic instead of s.kneelT.
+  //  The KNEEL wave and every ring here are drawn as short arcs (one small path each), not one wide circle.
+  //  The inverting flash and C's "inverted ring of light" belong in the WebGL post pass (post.js inv): Canvas2D's
+  //   'difference' blend falls back to the CPU in Firefox, so this page stands in with a light sprite and a white band.
+  // =====================================================================================================
+  const TAU = Math.PI * 2;
+  const B = PZ.BODIES, G = PZ.Rigs.G;
+  const qs = new URLSearchParams(location.search);
+  const RATE = qs.get('slow') === '1' ? 0.35 : 1;
+  const ONLY = /^[abcd]$/.test(qs.get('only') || '') ? qs.get('only') : null;
+  const STILL = qs.get('still') === '1';
+  let REPEAT = qs.get('repeat') === '1';
+
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, k) => a + (b - a) * k;
+  const smooth = (u) => u * u * (3 - 2 * u), easeIn = (u) => u * u, easeOut = (u) => 1 - (1 - u) * (1 - u);
+  const easeOut3 = (u) => 1 - Math.pow(1 - u, 3);
+  const easeOutBack = (u, c = 1.4) => 1 + (c + 1) * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2);
+  const seg = (T, a, b) => clamp((T - a) / (b - a), 0, 1);
+  const pulse = (T, t0, w) => Math.exp(-Math.pow((T - t0) / (w || 0.07), 2));
+  const circle = (ctx, x, y, rr) => { ctx.moveTo(x + rr, y); ctx.arc(x, y, rr, 0, TAU); };
+  const ellipse = (ctx, x, y, rx, ry, rot) => { ctx.moveTo(x + rx * Math.cos(rot), y + rx * Math.sin(rot)); ctx.ellipse(x, y, rx, ry, rot, 0, TAU); };
+  function rng(seed) { let s = seed; return () => ((s = (s * 16807) % 2147483647) / 2147483647); }
+  function mkCv(w, h) { const c = document.createElement('canvas'); c.width = w || 2; c.height = h || 2; return c; }
+
+  // =====================================================================================================
+  // THE HALL (as bosses.js and arena.js lay it out): 1280 × 800, the throne on its dais at (640, 104), his seat
+  // at (640, 122), the court kneeling before the dais, four pillars, you at the foot of the runner
+  // =====================================================================================================
+  const W = 1280, H = 800, THRONE = { x: 640, y: 104 }, SEAT = { x: 640, y: 122 }, HOST = { x: 640, y: 690 };
+  const SEATS = [[452, 230, 'warden'], [562, 250, 'brute'], [718, 250, 'lancer'], [828, 230, 'archer']]; // raiseRoyal() stands the first two
+  const PILLARS = [[330, 330], [950, 330], [330, 590], [950, 590]];
+  const KR = B.king.r;
+  const PW = 960, PH = 600, K0 = PW / W; // zoom 1 = the whole hall: the fight's framing
+  const HOLD = 1.2; // the fight's first frame, held before the loop
+  const ENEMY = { fill: G(1), detail: G(0), outline: null, lw: 2 };
+  const KNEELP = { fill: G(0.42), detail: G(0), outline: G(0.8), lw: 1.4 }; // scene.js: the court, kneeling
+  const PLAYER = { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 };
+  const PRESSED = Object.assign({ scale: 1 }, PLAYER); // you, pressed to the floor (P.scale)
+
+  function hatchTile(v) {
+    const c = mkCv(8, 8), g = c.getContext('2d');
+    g.strokeStyle = G(v); g.lineWidth = 1.3; g.beginPath();
+    g.moveTo(-1, 9); g.lineTo(9, -1); g.moveTo(-1, 1); g.lineTo(1, -1); g.moveTo(7, 9); g.lineTo(9, 7);
+    g.stroke(); return c;
+  }
+  const PAT_CTX = mkCv(2, 2).getContext('2d');
+  const HATCH = PAT_CTX.createPattern(hatchTile(0.35), 'repeat'), HATCH_LO = PAT_CTX.createPattern(hatchTile(0.3), 'repeat'), HATCH_HI = PAT_CTX.createPattern(hatchTile(0.6), 'repeat');
+  const LIGHT = (() => { const c = mkCv(64, 64), x = c.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); return c; })();
+
+  // the throne (scene.js drawThrone, whole)
+  function drawThrone(g, T, pat, U) {
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      const ins = i * 16;
+      g.beginPath(); g.roundRect(T.x - 200 + ins, T.y - 74 + ins * 0.4, 400 - ins * 2, 160 - ins * 1.4, 10);
+      g.fillStyle = '#000'; g.fill();
+      g.strokeStyle = G(0.75 - i * 0.18); g.lineWidth = (2 - i * 0.4) * U; g.stroke();
+    }
+    g.beginPath(); g.moveTo(T.x - 118, T.y - 6);
+    for (let i = 0; i < 7; i++) {
+      const cx = T.x - 102 + i * 34, tall = 40 + (3 - Math.abs(i - 3)) * 16, top = T.y - 30 - tall;
+      g.lineTo(cx - 12, T.y - 32); g.lineTo(cx, top); g.lineTo(cx + 12, T.y - 32);
+    }
+    g.lineTo(T.x + 118, T.y - 6); g.closePath();
+    g.fillStyle = '#000'; g.fill(); if (pat) { g.fillStyle = pat; g.fill(); }
+    g.strokeStyle = G(1); g.lineWidth = 2.4 * U; g.stroke();
+    g.beginPath();
+    g.moveTo(T.x - 84, T.y - 8); g.lineTo(T.x + 84, T.y - 8);
+    g.roundRect(T.x - 96, T.y - 8, 24, 88, 6); g.roundRect(T.x + 72, T.y - 8, 24, 88, 6);
+    g.fillStyle = '#000'; g.fill(); g.strokeStyle = G(1); g.lineWidth = 2 * U; g.stroke();
+    g.beginPath(); g.arc(T.x - 84, T.y + 88, 13, 0, TAU); g.moveTo(T.x + 97, T.y + 88); g.arc(T.x + 84, T.y + 88, 13, 0, TAU);
+    g.fillStyle = G(0.9); g.fill();
+    g.fillStyle = '#000'; g.beginPath();
+    for (const sx of [T.x - 84, T.x + 84]) { g.rect(sx - 7, T.y + 87, 5, 5); g.rect(sx + 2, T.y + 87, 5, 5); }
+    g.fill();
+  }
+  // the hall, cached once (the floor's flagstones and runner, grit, the pillars, the throne): from y = CY0, so
+  // the throne's spires above the hall's edge are kept
+  const SC = 1.4, CY0 = -60;
+  function buildHall(withThrone) {
+    const c = mkCv(Math.round(W * SC), Math.round((H - CY0) * SC)), g = c.getContext('2d'), U = 1.25;
+    g.setTransform(SC, 0, 0, SC, 0, -CY0 * SC);
+    g.fillStyle = '#000'; g.fillRect(0, CY0, W, H - CY0);
+    const T = 160;
+    g.strokeStyle = G(0.2); g.lineWidth = 1.6 * U; g.beginPath();
+    for (let x = T; x < W; x += T) { g.moveTo(x, 0); g.lineTo(x, H); }
+    for (let y = T; y < H; y += T) { g.moveTo(0, y); g.lineTo(W, y); }
+    g.stroke();
+    g.strokeStyle = G(0.08); g.lineWidth = U; g.beginPath();
+    for (let y = 0; y < H; y += T) for (let x = 0; x < W; x += T) g.rect(x + 9, y + 9, T - 18, T - 18);
+    g.stroke();
+    const rx = W / 2;
+    g.strokeStyle = G(0.14); g.lineWidth = 1.4 * U; g.beginPath();
+    g.moveTo(rx - 74, 190); g.lineTo(rx - 74, H); g.moveTo(rx + 74, 190); g.lineTo(rx + 74, H);
+    g.moveTo(rx - 62, 190); g.lineTo(rx - 62, H); g.moveTo(rx + 62, 190); g.lineTo(rx + 62, H);
+    for (let y = 230; y < H; y += 56) { g.moveTo(rx - 40, y + 14); g.lineTo(rx, y); g.lineTo(rx + 40, y + 14); }
+    g.stroke();
+    const rnd = rng(11);
+    g.fillStyle = G(0.22);
+    for (let i = 0; i < 900; i++) { const x = rnd() * W, y = rnd() * H, sz = (1 + rnd() * 1.2) * U; g.fillRect(x, y, sz, sz); }
+    for (const [x, y] of PILLARS) {
+      g.beginPath(); g.arc(x, y, 36, 0, TAU); g.fillStyle = '#000'; g.fill(); if (HATCH) { g.fillStyle = HATCH; g.fill(); }
+      g.strokeStyle = G(1); g.lineWidth = 2.5 * U; g.stroke();
+      g.beginPath(); g.arc(x, y, 29, 0, TAU); g.fillStyle = '#000'; g.fill(); g.lineWidth = 1.2 * U; g.stroke();
+    }
+    if (withThrone) drawThrone(g, THRONE, HATCH, U);
+    return c;
+  }
+  const HALL = buildHall(true), HALL_NT = buildHall(false); // (the Necromancer's hall: the same, without the throne)
+  // only the part of the cached hall in view is drawn
+  function drawHall(ctx, cache, cx, cy, k) {
+    const hw = PW / 2 / k + 24, hh = PH / 2 / k + 24;
+    const x0 = clamp(cx - hw, 0, W), x1 = clamp(cx + hw, 0, W), y0 = clamp(cy - hh, CY0, H), y1 = clamp(cy + hh, CY0, H);
+    if (x1 - x0 < 1 || y1 - y0 < 1) return;
+    ctx.drawImage(cache, x0 * SC, (y0 - CY0) * SC, (x1 - x0) * SC, (y1 - y0) * SC, x0, y0, x1 - x0, y1 - y0);
+  }
+
+  // =====================================================================================================
+  // WORDS: every one rendered once into its own canvas (the title, what he names, the sound captions)
+  // =====================================================================================================
+  function card(lines) {
+    let w = 0, h = 8;
+    for (const [t, px] of lines) { w = Math.max(w, Math.ceil(t.length * px * 0.62) + px + 8); h += Math.ceil(px * 1.45); }
+    const c = mkCv(w, h), g = c.getContext('2d');
+    g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+    let y = 4;
+    for (const [t, px, bold, gray, edge] of lines) {
+      const lh = Math.ceil(px * 1.45);
+      g.font = (bold ? 'bold ' : '') + px + 'px Consolas, monospace';
+      if (edge) { g.lineWidth = edge; g.strokeStyle = '#000'; g.strokeText(t, w / 2, y + lh / 2); }
+      g.fillStyle = G(gray); g.fillText(t, w / 2, y + lh / 2);
+      y += lh;
+    }
+    return c;
+  }
+  const TITLE = card([['T H E   B O N E   K I N G', 38, true, 1, 7], ['all the dead kneel', 15, false, 0.78, 4]]);
+  const WD = {
+    kneel: card([['K N E E L', 56, true, 1, 9]]),
+    rank: card([['B Y   R A N K', 40, true, 1, 8]]),
+    stand: card([['S T A N D', 46, true, 1, 8]]),
+    rises: card([['T H E   K I N G   R I S E S', 30, true, 1, 6]]),
+  };
+  const CAPS = {};
+  for (const [k, t] of Object.entries({ thud: '[thud]', grind: '[bone grinds on bone]', bell: '[a bell, once]', drum: '[drum]', boom: '[boom]', crack: '[crack]',
+    rattle: '[bone rattles]', clatter: '[bones clatter down]', rush: '[a rush of bone]', roar: '[a roar]', sink: '[bone sinks, grinding]' })) CAPS[k] = card([[t, 13, false, 0.85, 3]]);
+
+  // =====================================================================================================
+  // EFFECTS (stand-ins for render/fx.js): bursts, shards, rings (capped at 280 world px, drawn in short arcs),
+  // the flash and the band standing in for post.js's inversion, sound captions, and bone in flight (C, D)
+  // =====================================================================================================
+  const RING_MAX = 280;
+  const fxNew = () => ({ p: [], rings: [], inv: [], ir: [], caps: [], str: [] });
+  function burst(F, x, y, n, sp, life, size, opt) {
+    opt = opt || {};
+    for (let i = 0; i < n; i++) {
+      const an = opt.ang !== undefined ? opt.ang + (Math.random() - 0.5) * (opt.spread || 1) : Math.random() * TAU, v = sp * (0.3 + 0.7 * Math.random());
+      const l = life * (0.6 + 0.4 * Math.random());
+      F.p.push({ x, y, vx: Math.cos(an) * v, vy: Math.sin(an) * v - (opt.up || 0), life: l, max: l, size: size * (0.6 + 0.6 * Math.random()), grav: opt.grav || 0, drag: opt.drag === undefined ? 2 : opt.drag, col: opt.col === undefined ? 1 : opt.col, shard: !!opt.shard, rot: Math.random() * TAU });
+    }
+  }
+  const ring = (F, x, y, r0, r1, life, lw, col) => F.rings.push({ x, y, r0, r1: Math.min(r1, RING_MAX), life, max: life, lw, col: col === undefined ? 1 : col });
+  const inv = (F, x, y, R, life) => F.inv.push({ x, y, R: Math.min(R, 140), life, max: life });
+  const invRing = (F, x, y, r0, r1, life, lw) => F.ir.push({ x, y, r0, r1: Math.min(r1, RING_MAX), life, max: life, lw });
+  const cap = (key, x, y) => R.F.caps.push({ spr: CAPS[key], x, y, life: 1.1, max: 1.1 });
+  function stepFx(F, dt) {
+    for (const p of F.p) { p.life -= dt; p.vy += p.grav * dt; const d = Math.exp(-p.drag * dt); p.vx *= d; p.vy *= d; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += dt * 6; }
+    F.p = F.p.filter((p) => p.life > 0);
+    for (const L of [F.rings, F.inv, F.ir, F.caps]) for (const g of L) g.life -= dt;
+    F.rings = F.rings.filter((g) => g.life > 0); F.inv = F.inv.filter((g) => g.life > 0); F.ir = F.ir.filter((g) => g.life > 0); F.caps = F.caps.filter((g) => g.life > 0);
+    for (const s of F.str) s.t += dt;
+    const done = F.str.filter((s) => s.t >= s.dur);
+    for (const s of done) if (s.arrive) burst(F, s.x1, s.y1, 2, 60, 0.3, 1.8, { shard: true, col: 0.85, drag: 4 });
+    F.str = F.str.filter((s) => s.t < s.dur);
+  }
+  // a ring as short arcs, one small path each (a ring wider than a quarter of the view is drawn on the CPU in
+  // Firefox: at this page's zoom that is a radius of only ~90 world px)
+  function ringArcs(ctx, x, y, rr, col, lw) {
+    if (rr < 2 || lw < 0.2) return;
+    ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.lineCap = 'butt';
+    if (rr <= 45) { ctx.beginPath(); circle(ctx, x, y, rr); ctx.stroke(); return; }
+    const n = Math.ceil(TAU * rr / 90);
+    for (let i = 0; i < n; i++) { const a0 = (i / n) * TAU, a1 = ((i + 1) / n) * TAU + 0.01; ctx.beginPath(); ctx.moveTo(x + Math.cos(a0) * rr, y + Math.sin(a0) * rr); ctx.arc(x, y, rr, a0, a1); ctx.stroke(); }
+  }
+  function strAt(s) {
+    const e = smooth(clamp(s.t / s.dur, 0, 1)), cx = (s.x0 + s.x1) / 2, cy = Math.min(s.y0, s.y1) - s.arc, v = 1 - e;
+    return [v * v * s.x0 + 2 * v * e * cx + e * e * s.x1, v * v * s.y0 + 2 * v * e * cy + e * e * s.y1];
+  }
+  function chip(ctx, x, y, s, a) { const c = Math.cos(a) * s, d = Math.sin(a) * s; ctx.moveTo(x + c, y + d); ctx.lineTo(x - d * 0.4, y + c * 0.4); ctx.lineTo(x - c, y - d); ctx.lineTo(x + d * 0.4, y - c * 0.4); ctx.closePath(); }
+  function drawFx(ctx, F, k) {
+    for (const p of F.p) {
+      const q = p.life / p.max;
+      if (p.shard) { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = G(p.col * Math.min(1, q * 1.5)); ctx.fillRect(-p.size, -p.size * 0.35, p.size * 2, p.size * 0.7); ctx.restore(); }
+      else { ctx.fillStyle = G(p.col * q); ctx.beginPath(); circle(ctx, p.x, p.y, Math.max(0.5, p.size * (0.4 + 0.6 * q))); ctx.fill(); }
+    }
+    // bone in flight, a path per group (each group stays small)
+    const grp = {};
+    for (const s of F.str) (grp[s.grp] || (grp[s.grp] = [])).push(s);
+    ctx.fillStyle = G(0.92);
+    for (const key in grp) { ctx.beginPath(); for (const s of grp[key]) { const p = strAt(s); chip(ctx, p[0], p[1], s.s, s.rot + s.t * 9); } ctx.fill(); }
+    for (const g of F.rings) { const u = 1 - g.life / g.max; ringArcs(ctx, g.x, g.y, lerp(g.r0, g.r1, easeOut(u)), G(g.col * (1 - u)), g.lw * (1 - u * 0.6)); }
+    // the inverting flash and ring: the game inverts in its WebGL post pass (post.js); Canvas2D's 'difference'
+    // falls back to the CPU in Firefox, so the mockup stands in with a light (a sprite, no path) and a white band
+    for (const g of F.inv) { const u = 1 - g.life / g.max, s = g.R * (0.9 + 0.5 * easeOut(u)) * 2; ctx.globalAlpha = 0.9 * (1 - u); ctx.drawImage(LIGHT, g.x - s / 2, g.y - s / 2, s, s); ctx.globalAlpha = 1; }
+    for (const g of F.ir) {
+      const u = 1 - g.life / g.max, rr = lerp(g.r0, g.r1, easeOut3(u)), lw = g.lw * (1 - 0.5 * u);
+      ringArcs(ctx, g.x, g.y, rr, G(1 - u * 0.7), lw);
+      if (rr - lw > 4) ringArcs(ctx, g.x, g.y, rr - lw * 0.9, G(0.35 * (1 - u)), lw * 0.35);
+    }
+    // sound captions: world-placed, screen-sized, rising and fading
+    for (const c of F.caps) {
+      const u = 1 - c.life / c.max, a = Math.min(1, u * 10) * Math.min(1, (c.life / c.max) * 3);
+      const w = c.spr.width / k, h = c.spr.height / k;
+      ctx.globalAlpha = a; ctx.drawImage(c.spr, c.x - w / 2, c.y - h / 2 - u * 22 / k, w, h); ctx.globalAlpha = 1;
+    }
+  }
+
+  // =====================================================================================================
+  // THE KING ENTHRONED: a copy of RIG.king (rigs.js) with the inputs his entrance needs (see the top comment).
+  // Local space: facing +x, his seat at (0, 0). With bow 0, tine 1, eyes 0, lift 0 and everything built it
+  // draws exactly what RIG.king draws for a king not casting.
+  // =====================================================================================================
+  function kingSkullL(ctx, hx, R, P, t, o) {
+    if (R < 2) return; // (the first frame of it building: too small to draw)
+    ctx.beginPath(); circle(ctx, hx, 0, R); ctx.fillStyle = P.fill; ctx.fill();
+    if (P.outline) { ctx.strokeStyle = P.outline; ctx.lineWidth = P.lw; ctx.stroke(); }
+    if (!o.crowned) { ctx.strokeStyle = P.detail; ctx.lineWidth = 0.1 * R; ctx.beginPath(); ctx.arc(hx, 0, 1.02 * R, 0, TAU); ctx.stroke(); } // bare: its rim inked
+    ctx.fillStyle = P.detail;
+    ctx.beginPath();
+    ellipse(ctx, hx + 0.5 * R, -0.36 * R, 0.24 * R, 0.2 * R, 0.3); ellipse(ctx, hx + 0.5 * R, 0.36 * R, 0.24 * R, 0.2 * R, -0.3);
+    ctx.moveTo(hx + 0.82 * R, 0); ctx.lineTo(hx + 0.98 * R, -0.08 * R); ctx.lineTo(hx + 0.98 * R, 0.08 * R); ctx.closePath();
+    ctx.fill();
+    // a light in each socket
+    if (o.eyes > 0.01) {
+      const e = o.eyes, L = 1.3 * R * Math.min(1.6, e);
+      ctx.globalAlpha = Math.min(1, 0.55 * e);
+      for (const sy of [-0.36, 0.36]) ctx.drawImage(LIGHT, hx + 0.52 * R - L / 2, sy * R - L / 2, L, L);
+      ctx.globalAlpha = 1;
+      const d = 0.085 * R * Math.min(1.7, e);
+      if (d > 0.6) { ctx.fillStyle = G(1); ctx.beginPath(); circle(ctx, hx + 0.52 * R, -0.36 * R, d); circle(ctx, hx + 0.52 * R, 0.36 * R, d); ctx.fill(); }
+    }
+    if (!o.crowned) return;
+    ctx.beginPath();
+    for (let i = 0; i < 7; i++) {
+      const an = (i / 7) * TAU + 0.2, b = 0.95 * R, tip = (lerp(1.08, 1.5, o.tine) + 0.06 * Math.sin(t * 2 + i) * clamp(o.tine, 0, 1)) * R;
+      ctx.moveTo(hx + Math.cos(an - 0.2) * b, Math.sin(an - 0.2) * b);
+      ctx.lineTo(hx + Math.cos(an) * tip, Math.sin(an) * tip);
+      ctx.lineTo(hx + Math.cos(an + 0.2) * b, Math.sin(an + 0.2) * b);
+    }
+    ctx.fillStyle = o.tineCol >= 1 ? (P.outline || P.fill) : G(lerp(0.3, 1, o.tineCol)); ctx.fill();
+    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.1 * R; ctx.stroke();
+    ctx.beginPath(); ctx.arc(hx, 0, 1.02 * R, 0, TAU); ctx.stroke();
+  }
+  function kingSeated(ctx, r, P, t, o) {
+    const ms = o.mantle;
+    if (ms > 0.01) {
+      ctx.save();
+      if (ms < 1) { ctx.translate(-0.1 * r, 0); ctx.scale(ms, ms); ctx.translate(0.1 * r, 0); }
+      ctx.beginPath();
+      ctx.moveTo(0.95 * r, -0.5 * r);
+      ctx.quadraticCurveTo(1.08 * r, 0, 0.95 * r, 0.5 * r);
+      ctx.lineTo(0.2 * r, 0.98 * r);
+      ctx.quadraticCurveTo(-0.6 * r, 1.25 * r, -1.12 * r, 0.78 * r);
+      ctx.lineTo(-1.12 * r, -0.78 * r);
+      ctx.quadraticCurveTo(-0.6 * r, -1.25 * r, 0.2 * r, -0.98 * r);
+      ctx.closePath();
+      ctx.fillStyle = ms < 1 ? G(0.35 + 0.65 * ms) : P.fill; ctx.fill();
+      if (P.outline) { ctx.strokeStyle = P.outline; ctx.lineWidth = P.lw; ctx.stroke(); }
+      if (o.folds > 0.01) {
+        ctx.globalAlpha = Math.min(1, o.folds);
+        ctx.strokeStyle = P.detail; ctx.lineWidth = 0.05 * r; ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0.25 * r, -0.62 * r); ctx.lineTo(0.88 * r, -0.28 * r);
+        ctx.moveTo(0.25 * r, 0.62 * r); ctx.lineTo(0.88 * r, 0.28 * r);
+        ctx.moveTo(0.35 * r, 0); ctx.lineTo(0.95 * r, 0);
+        for (let i = -2; i <= 2; i++) { const y = i * 0.32 * r; ctx.moveTo(-0.7 * r, y); ctx.lineTo(-1.08 * r, y * 1.15); }
+        ctx.moveTo(-0.15 * r + Math.cos(-1.1) * 0.62 * r, Math.sin(-1.1) * 0.62 * r); ctx.arc(-0.15 * r, 0, 0.62 * r, -1.1, 1.1);
+        ctx.moveTo(-0.15 * r + Math.cos(-1.0) * 0.48 * r, Math.sin(-1.0) * 0.48 * r); ctx.arc(-0.15 * r, 0, 0.48 * r, -1.0, 1.0);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+      ctx.restore();
+    }
+    // the scepter: lift 1 = raised (as RIG.king's cast), negative = brought down past rest
+    if (o.scep > 0.01) {
+      const cast = o.lift;
+      ctx.globalAlpha = Math.min(1, o.scep);
+      const sx = 0.3 * r, sy = 0.78 * r, sa = 0.35 - cast * 0.5, SL = (1.25 + 0.25 * cast) * r;
+      const ox = sx + Math.cos(sa) * SL, oy = sy + Math.sin(sa) * SL;
+      ctx.strokeStyle = P.outline || P.fill; ctx.lineWidth = 0.1 * r;
+      ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ox, oy); ctx.stroke();
+      ctx.beginPath(); circle(ctx, ox, oy, Math.max(0.08, 0.17 + 0.12 * cast + (cast > 0.8 ? 0.04 * Math.sin(t * 60) : 0)) * r);
+      ctx.fillStyle = P.outline || P.fill; ctx.fill();
+      ctx.strokeStyle = P.detail; ctx.lineWidth = 0.05 * r; ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+    if (o.skull > 0.01) {
+      const sk = o.skull < 1 ? Math.max(0.05, easeOutBack(o.skull, 1.6)) : 1;
+      kingSkullL(ctx, -0.12 * r - 0.3 * r * o.bow, 0.36 * r * (1 - 0.2 * o.bow) * sk, P, t, o);
+    }
+  }
+  // where a point of him (local) is in the hall
+  const kingAt = (lx, ly) => [SEAT.x - ly, SEAT.y + lx];
+  function scepterTip(lift) { const sa = 0.35 - lift * 0.5, SL = (1.25 + 0.25 * lift) * KR; return kingAt(0.3 * KR + Math.cos(sa) * SL, 0.78 * KR + Math.sin(sa) * SL); }
+  // the scepter over time: raised over a..b, held trembling, brought down at c past rest, settling
+  function scepter(T, a, b, c) {
+    if (T < a) return 0;
+    if (T < b) return easeOut(seg(T, a, b));
+    if (T < c) return 1 + 0.08 * seg(T, b, c);
+    const u = T - c;
+    if (u < 0.05) return lerp(1.08, -0.5, u / 0.05);
+    if (u > 1.2) return 0;
+    return -0.5 * Math.exp(-(u - 0.05) * 7) * Math.cos((u - 0.05) * 9);
+  }
+  const KING_REST = { mantle: 1, folds: 1, scep: 1, skull: 1, crowned: true, bow: 0, tine: 1, tineCol: 1, eyes: 0, lift: 0 };
+
+  // =====================================================================================================
+  // FIGURES: the court, you, and (D) the steed and the risen King, all on the game's own rigs
+  // =====================================================================================================
+  let nid = 1;
+  function ent(body, x, y, facing) {
+    const d = B[body];
+    const e = { id: nid++, body, r: d.r, speed: d.speed, def: d, x, y, vx: 0, vy: 0, facing, adir: facing, state: 'move', st: 0, atk: null, pattern: null, dist: 0, stunT: 0, vulnT: 0, dazed: false };
+    return { e, a: PZ.Rigs.createAnim(e) };
+  }
+  // the elite halo, its dashes as plain arcs (scene.js dashes it; this is the dash pattern [3, 4] by hand)
+  function halo(ctx, x, y, R, t) {
+    const n = Math.max(6, Math.round(TAU * R / 7)), off = t * 20 / R;
+    ctx.strokeStyle = G(0.9); ctx.lineWidth = 1.4; ctx.lineCap = 'butt';
+    ctx.beginPath();
+    for (let i = 0; i < n; i++) { const a0 = (i / n) * TAU + off, a1 = a0 + (3 / 7) * (TAU / n); ctx.moveTo(x + Math.cos(a0) * R, y + Math.sin(a0) * R); ctx.arc(x, y, R, a0, a1); }
+    ctx.stroke();
+  }
+  function sparkle(ctx, x, y, s) {
+    ctx.fillStyle = G(1); ctx.beginPath();
+    ctx.moveTo(x, y - s); ctx.lineTo(x + s * 0.22, y); ctx.lineTo(x, y + s); ctx.lineTo(x - s * 0.22, y); ctx.closePath();
+    ctx.moveTo(x - s * 0.7, y); ctx.lineTo(x, y + s * 0.16); ctx.lineTo(x + s * 0.7, y); ctx.lineTo(x, y - s * 0.16); ctx.closePath();
+    ctx.fill();
+  }
+  function drawRoyal(ctx, i, kneel, glint) {
+    const { e, a } = R.court[i];
+    halo(ctx, a.x, a.y, e.r * 1.6 + 4, R.tt);
+    PZ.Rigs.draw(ctx, a, e, kneel ? KNEELP : ENEMY, 1);
+    const cy = a.y - e.r - 14 + Math.sin(R.tt * 3 + e.id) * 1.5;
+    PZ.Rigs.drawCrown(ctx, a.x, cy, 15, G(1), G(0), 1.5);
+    if (glint > 0) { const ph = (R.tt * 0.8 + i * 0.29) % 1.1, s = 9 * glint * pulse(ph, 0.12, 0.07); if (s > 0.6) sparkle(ctx, a.x + 3, cy - 6, s); }
+  }
+  // drawKingTop's kneel ring (k: 1 just pressed, toward 0 as it lets go)
+  function kneelRing(ctx, x, y, r, k) {
+    const RR = r + 8 + 16 * k;
+    ctx.strokeStyle = G(1); ctx.lineWidth = 3; ctx.lineCap = 'butt';
+    ctx.beginPath(); circle(ctx, x, y, RR);
+    for (let i = 0; i < 4; i++) { const an = i * Math.PI / 2 + Math.PI / 4; ctx.moveTo(x + Math.cos(an) * (RR + 4), y + Math.sin(an) * (RR + 4)); ctx.lineTo(x + Math.cos(an) * (RR + 16), y + Math.sin(an) * (RR + 16)); }
+    ctx.stroke();
+  }
+  // the KNEEL wave (drawKing: a hatched band, a white front, a gray back edge), drawn as short arcs, each its own
+  // small path: one hall-wide circle is a path Firefox draws on the CPU
+  function drawWave(ctx, w) {
+    if (w.r < 12) return;
+    ctx.lineCap = 'butt';
+    const band = 48, r1 = w.r, r0 = Math.max(0, w.r - band), A0 = -0.3, A1 = Math.PI + 0.3;
+    const n = Math.max(4, Math.ceil(r1 * (A1 - A0) / 100));
+    for (let i = 0; i < n; i++) {
+      const a0 = A0 + (A1 - A0) * i / n, a1 = A0 + (A1 - A0) * (i + 1) / n;
+      if (HATCH_HI && r1 - r0 > 2) {
+        ctx.beginPath(); ctx.moveTo(SEAT.x + Math.cos(a0) * r1, SEAT.y + Math.sin(a0) * r1); ctx.arc(SEAT.x, SEAT.y, r1, a0, a1); ctx.arc(SEAT.x, SEAT.y, Math.max(1, r0), a1, a0, true); ctx.closePath();
+        ctx.globalAlpha = w.a; ctx.fillStyle = HATCH_HI; ctx.fill(); ctx.globalAlpha = 1;
+      }
+      ctx.strokeStyle = G(w.a); ctx.lineWidth = 3.5; ctx.beginPath(); ctx.moveTo(SEAT.x + Math.cos(a0) * r1, SEAT.y + Math.sin(a0) * r1); ctx.arc(SEAT.x, SEAT.y, r1, a0, a1); ctx.stroke();
+      if (r0 > 4) { ctx.strokeStyle = G(0.55 * w.a); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(SEAT.x + Math.cos(a0) * r0, SEAT.y + Math.sin(a0) * r0); ctx.arc(SEAT.x, SEAT.y, r0, a0, a1); ctx.stroke(); }
+    }
+  }
+
+  // ---- B: BY RANK. The flagstone rows (8 × 5 of 160) mark and erupt one at a time; the runner, the court's
+  // places, the dais and the pillars are spared. Spikes as drawDecrees draws them, a path per flagstone.
+  const ROW_T = [1.0, 1.5, 2.0, 2.5, 3.0], CORR = [560, 720], DAIS = [430, 850];
+  const ROWS = (() => {
+    const rnd = rng(23), out = [];
+    for (let r = 0; r < 5; r++) {
+      const groups = [];
+      for (let c = 0; c < 8; c++) {
+        const pts = [];
+        for (let j = 0; j < 9; j++) {
+          const x = c * 160 + 12 + rnd() * 136, y = r * 160 + 34 + rnd() * 116, L = 20 + rnd() * 16;
+          if (x > CORR[0] - 8 && x < CORR[1] + 8) continue;
+          if (x > DAIS[0] && x < DAIS[1] && y < 206) continue;
+          if (SEATS.some(([sx, sy]) => Math.hypot(x - sx, y - sy) < 50)) continue;
+          if (PILLARS.some(([px, py]) => Math.hypot(x - px, y - py) < 50)) continue;
+          pts.push([x, y, L]);
+        }
+        pts.sort((p, q) => p[1] - q[1]);
+        if (pts.length) groups.push({ x: c * 160 + 80, y: r * 160 + 95, pts });
+      }
+      out.push(groups);
+    }
+    return out;
+  })();
+  function spans(r, a, b) {
+    let out = [[a, b]];
+    const cut = (lo, hi) => { const n = []; for (const [p, q] of out) { if (q <= lo || p >= hi) n.push([p, q]); else { if (p < lo) n.push([p, lo]); if (q > hi) n.push([hi, q]); } } out = n; };
+    cut(CORR[0], CORR[1]);
+    if (r === 0) cut(DAIS[0], DAIS[1]);
+    return out;
+  }
+  function drawRows(ctx, tm) {
+    for (let r = 0; r < 5; r++) {
+      const te = ROW_T[r], tk = te - 0.4;
+      if (tm >= tk && tm < te) {
+        const p = (tm - tk) / 0.4, late = p > 0.7, ins = 8 + (1 - easeOut3(p)) * 72;
+        if (HATCH_LO) ctx.fillStyle = late ? HATCH_HI : HATCH_LO;
+        ctx.strokeStyle = G(late && Math.floor(R.tt * 24) % 2 ? 1 : 0.8); ctx.lineWidth = late ? 3 : 1.6;
+        for (let c = 0; c < 8; c++) {
+          const x0 = c * 160, y0 = r * 160;
+          for (const [a, b] of spans(r, x0 + ins, x0 + 160 - ins)) {
+            let top = y0 + ins; if (r === 1 && b > DAIS[0] && a < DAIS[1]) top = Math.max(top, 200);
+            const hh = y0 + 160 - ins - top; if (b - a > 1 && hh > 1) ctx.fillRect(a, top, b - a, hh);
+          }
+          for (const [a, b] of spans(r, x0 + 5, x0 + 155)) {
+            let top = y0 + 5; if (r === 1 && b > DAIS[0] && a < DAIS[1]) top = 200;
+            if (b - a > 2) ctx.strokeRect(a, top, b - a, y0 + 155 - top);
+          }
+        }
+      } else if (tm >= te) {
+        const u = tm - te;
+        let h = u < 0.08 ? 1.2 * u / 0.08 : 1 + 0.2 * Math.exp(-(u - 0.08) * 12);
+        h *= 1 - smooth(seg(tm, 4.4 + 0.05 * r, 4.75 + 0.05 * r));
+        if (h <= 0.01) continue;
+        ctx.fillStyle = G(1); ctx.strokeStyle = G(0); ctx.lineWidth = 1; ctx.lineJoin = 'miter';
+        for (const g of ROWS[r]) {
+          ctx.beginPath();
+          for (const [x, y, L] of g.pts) { const l = L * h; ctx.moveTo(x - L * 0.32, y); ctx.lineTo(x, y - l); ctx.lineTo(x + L * 0.32, y); ctx.closePath(); }
+          ctx.fill(); ctx.stroke();
+        }
+      }
+    }
+  }
+
+  // ---- C: CORONATION. A strand of bone from each royal up the dais steps to the seat
+  const STR = SEATS.map(([x, y]) => { const tx = SEAT.x + (x - SEAT.x) * 0.16, ty = SEAT.y + 34; return [x, y - 8, (x + tx) / 2 + (SEAT.x - x) * 0.12, (y + ty) / 2 + 22, tx, ty]; });
+  const qpt = (C, u) => { const v = 1 - u; return [v * v * C[0] + 2 * v * u * C[2] + u * u * C[4], v * v * C[1] + 2 * v * u * C[3] + u * u * C[5]]; };
+  function drawStrands(ctx, s, tm) {
+    ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
+    for (let i = 0; i < 4; i++) {
+      const g = s.grow[i]; if (g <= 0.02) continue;
+      const C = STR[i], m = Math.max(2, Math.round(18 * g));
+      ctx.beginPath();
+      for (let j = 0; j <= m; j++) { const p = qpt(C, g * j / m); if (j) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); }
+      ctx.strokeStyle = G(0); ctx.lineWidth = 5; ctx.stroke(); ctx.strokeStyle = G(0.82 * s.a); ctx.lineWidth = 2.4; ctx.stroke();
+      if (s.flow) {
+        ctx.fillStyle = G(s.a); ctx.beginPath();
+        for (let j = 0; j < 9; j++) { const u = (tm * 0.9 + j / 9 + i * 0.13) % 1; if (u > g) continue; const p = qpt(C, u); chip(ctx, p[0], p[1], 3.6, j * 1.7 + tm * 8); }
+        ctx.fill();
+      }
+    }
+  }
+  function drawHangingCrown(ctx, c) {
+    ctx.globalAlpha = 0.3 * c.a; ctx.drawImage(LIGHT, c.x - c.w * 1.6, c.y - c.w * 1.6, c.w * 3.2, c.w * 3.2); ctx.globalAlpha = 1;
+    PZ.Rigs.drawCrown(ctx, c.x, c.y, c.w, G(c.a), G(0), Math.max(1.2, c.w * 0.06));
+  }
+
+  // ---- D: the steed and the risen King, each drawn into a sprite by its rig (fixed scale), then cropped
+  const DX = 640, GY = 430;
+  const ST = { r: 38, ks: 2, ox: 2.6 * 38, oy: 3.0 * 38, w: 5.6 * 38, h: 4.4 * 38, wx: DX - 0.2 * 38, wy: GY - 0.95 * 38 };
+  const RS = { r: 40, ks: 2, ox: 2.2 * 40, oy: 3.2 * 40, w: 5.2 * 40, h: 5.6 * 40, wx: DX, wy: GY - 1.25 * 40 };
+  for (const S of [ST, RS]) S.cv = mkCv(Math.ceil(S.w * S.ks), Math.ceil(S.h * S.ks));
+  const PILE = (() => { const rnd = rng(5), out = [], r = 38; for (let i = 0; i < 18; i++) { const x = (rnd() * 2 - 1) * 1.6 * r; out.push([DX + 0.1 * r + x, GY - 0.05 * r - rnd() * 0.55 * r * (1 - Math.abs(x) / (1.9 * r)), (0.25 + rnd() * 0.25) * r, rnd() * TAU]); } return out; })();
+  function paintSprite(S, c) {
+    const g = S.cv.getContext('2d');
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, S.cv.width, S.cv.height);
+    g.setTransform(S.ks, 0, 0, S.ks, 0, 0); PZ.Rigs.draw(g, c.a, c.e, ENEMY, 1);
+  }
+  // the steed folding: the sprite cut into the body (above the belly), the legs (down to the ground) and what
+  // hangs below; the legs squashed toward the ground, the body lowered onto them
+  function drawSteed(ctx, o) {
+    const S = ST, r = S.r, ks = S.ks, f = o.fold, X0 = S.wx - S.ox, Y0 = S.wy - S.oy;
+    paintSprite(S, R.steed);
+    const yb = S.oy + 0.1 * r, yg = S.oy + 1.08 * r, wx = 1 + 0.1 * f, drop = (yg - yb) * 0.82 * f, lh = (yg - yb) * (1 - 0.82 * f);
+    const dx = S.wx + (X0 - S.wx) * wx, dw = S.w * wx;
+    ctx.globalAlpha = clamp(o.steedA, 0, 1);
+    ctx.drawImage(S.cv, 0, 0, S.cv.width, yb * ks, dx, Y0 + drop, dw, yb);
+    ctx.drawImage(S.cv, 0, yb * ks, S.cv.width, (yg - yb) * ks, dx, Y0 + yb + drop, dw, lh);
+    ctx.drawImage(S.cv, 0, yg * ks, S.cv.width, (S.h - yg) * ks, dx, Y0 + yg, dw, S.h - yg);
+    ctx.globalAlpha = 1;
+  }
+  function drawPile(ctx, a, n) {
+    if (n < 1) return;
+    ctx.lineCap = 'round';
+    for (let pass = 0; pass < 2; pass++) {
+      ctx.beginPath();
+      for (let i = 0; i < n; i++) { const [x, y, L, an] = PILE[i]; ctx.moveTo(x - Math.cos(an) * L / 2, y - Math.sin(an) * L / 2); ctx.lineTo(x + Math.cos(an) * L / 2, y + Math.sin(an) * L / 2); }
+      ctx.strokeStyle = pass ? G(0.85 * a) : G(0); ctx.lineWidth = pass ? 3 : 5.4; ctx.stroke();
+    }
+  }
+  const risenCut = (build) => lerp(RS.h, RS.oy - 1.62 * RS.r, build); // sprite-local: everything below it is built
+  function drawRisen(ctx, o) {
+    const S = RS, r = S.r, ks = S.ks, X0 = S.wx - S.ox, Y0 = S.wy - S.oy;
+    const cut = o.top ? 0 : risenCut(o.build);
+    if (!o.top) { ctx.globalAlpha = 0.28; ctx.drawImage(LIGHT, DX - 0.9 * r, Y0 + cut - 0.4 * r, 1.8 * r, S.h - cut + 0.4 * r); ctx.globalAlpha = 1; } // the column
+    paintSprite(S, R.risen);
+    if (S.h - cut > 0.5) ctx.drawImage(S.cv, 0, cut * ks, S.cv.width, (S.h - cut) * ks, X0, Y0 + cut, S.w, S.h - cut);
+    if (!o.top) {
+      const yy = Y0 + cut;
+      ctx.globalAlpha = 0.6; ctx.drawImage(LIGHT, DX - 1.1 * r, yy - 0.5 * r, 2.2 * r, r); ctx.globalAlpha = 1;
+      ctx.strokeStyle = G(0.95); ctx.lineWidth = 2; ctx.lineCap = 'butt'; ctx.beginPath(); ctx.moveTo(DX - 0.75 * r, yy); ctx.lineTo(DX + 0.9 * r, yy); ctx.stroke();
+    }
+  }
+
+  // =====================================================================================================
+  // THE TAKES. Each: len, beats, camera keys [t, x, y, zoom], events [t, fn], state(T) -> what to draw, and for
+  // A–C a short repeat: a map from repeat time to the take's own time (piecewise linear), so the repeat is the
+  // same scene, cut. Times are the take's own (the map converts).
+  // =====================================================================================================
+  const TAKES = {};
+  const kneelPop = (i) => { const c = R.court[i]; c.a.pop.kick(-5); burst(R.F, c.e.x, c.e.y + c.e.r * 0.6, 8, 90, 0.45, 2.2, { col: 0.55, drag: 4 }); cap('thud', c.e.x, c.e.y + c.e.r + 22); R.shake = Math.max(R.shake, 0.14); };
+  const risePop = (i) => { const c = R.court[i]; c.a.pop.kick(4.5); burst(R.F, c.e.x, c.e.y, 10, 120, 0.5, 2.2, { col: 0.7, drag: 4 }); ring(R.F, c.e.x, c.e.y, c.e.r, c.e.r * 2.4, 0.4, 2, 0.8); };
+  const courtKneel = (T, at, rise) => [0, 1, 2, 3].map((i) => T >= at[i] && !(i < 2 && T >= rise[i]));
+
+  // ---------------------------------------------------------------------------------------------- A
+  const A_KNEEL = [1.4, 1.52, 1.52, 1.4], A_RISE = [4.3, 4.4], A_WAVE = 3.15, A_WV = 2300;
+  TAKES.a = {
+    key: 'a', name: 'A · AUDIENCE', len: 5.2,
+    desc: 'Recommended. You stand at the foot of the runner; the camera climbs the hall past the four royals, standing, crowns glinting, and they kneel as one, the outside seats first. At the dais the King sits slumped: his skull sunk into his mantle, his crown\'s tines short and dark. He lifts his skull (bone grinds, the tines grow, his sockets light), raises the scepter and brings it down: K N E E L. The wave rolls out of the throne and presses you to the floor (the kneel ring, a kick). Pull back to the fight; the title; the two royals who will fight you rise, and your ring breaks.',
+    repeatDesc: 'Repeat (2.6 s): it starts at the dais. Skull at 0, scepter at 0.6, you kneel at 0.9, pull back at 1.2, title at 1.4, royals rise at 1.8.',
+    repeat: { len: 2.6, map: [[0, 2.5], [1.8, 4.3], [2.6, 5.2]] },
+    beats: [[0, 'the foot of the runner'], [0.3, 'up the hall'], [1.4, 'the court kneels'], [1.6, 'to the dais'], [2.5, 'he lifts his skull'], [2.85, 'his eyes light'], [2.95, 'the scepter'], [3.15, 'K N E E L'], [3.4, 'pressed down'], [3.55, 'pull back'], [3.9, 'the title'], [4.3, 'two royals rise · your ring breaks'], [5.2, 'fight']],
+    cam: [[0, 640, 650, 1.55], [0.3, 640, 650, 1.55], [1.4, 640, 420, 1.45], [1.6, 640, 420, 1.45], [2.4, 640, 190, 1.8], [3.55, 640, 190, 1.8], [4.05, 640, 400, 1.0], [5.2, 640, 400, 1.0]],
+    events: [
+      [A_KNEEL[0], () => { kneelPop(0); kneelPop(3); }], [A_KNEEL[1], () => { kneelPop(1); kneelPop(2); }],
+      [2.5, () => { cap('grind', SEAT.x + 95, SEAT.y + 10); burst(R.F, SEAT.x, SEAT.y + 10, 8, 50, 0.6, 1.8, { col: 0.5, drag: 3, up: 20 }); }],
+      [2.86, () => { const p = kingAt(-0.12 * KR + 0.18 * KR, 0); inv(R.F, p[0], p[1], 34, 0.25); burst(R.F, p[0], p[1] + 8, 10, 120, 0.35, 1.6, { col: 1, drag: 5 }); }],
+      [A_WAVE, () => {
+        const p = scepterTip(-0.5);
+        R.shake = 0.45; R.punch = 0.05; R.kingPop.kick(-1.2);
+        ring(R.F, p[0], p[1], 6, 90, 0.4, 3, 1); burst(R.F, p[0], p[1], 18, 220, 0.6, 2.5, { shard: true, col: 0.85, drag: 4 });
+        cap('boom', SEAT.x - 120, SEAT.y + 90);
+      }],
+      ...SEATS.map(([x, y], i) => [A_WAVE + Math.hypot(x - SEAT.x, y - SEAT.y) / A_WV, () => { const c = R.court[i]; c.a.pop.kick(-2); burst(R.F, x, y + 10, 6, 90, 0.4, 2, { col: 0.5, drag: 4 }); }]),
+      [A_WAVE + (HOST.y - SEAT.y) / A_WV, () => {
+        R.host.a.pop.kick(-7); R.shake = 0.65; R.punch = 0.07;
+        ring(R.F, HOST.x, HOST.y, 8, 70, 0.4, 3, 1); burst(R.F, HOST.x, HOST.y + 6, 14, 150, 0.5, 2.2, { col: 0.6, drag: 4 });
+        cap('thud', HOST.x, HOST.y + 50);
+      }],
+      [A_RISE[0], () => {
+        const RR = R.host.e.r + 8 + 16 * 0.35;
+        for (let i = 0; i < 18; i++) { const an = (i / 18) * TAU; burst(R.F, HOST.x + Math.cos(an) * RR, HOST.y + Math.sin(an) * RR, 1, 160, 0.5, 3, { ang: an, spread: 0.4, shard: true, drag: 3 }); }
+        ring(R.F, HOST.x, HOST.y, RR, RR + 40, 0.35, 2.5, 1); cap('crack', HOST.x + 60, HOST.y - 20);
+        risePop(0);
+      }],
+      [A_RISE[1], () => risePop(1)],
+    ],
+    state(T) {
+      const o = { king: { mantle: 1, folds: 1, scep: 1, skull: 1, crowned: true } };
+      Object.assign(o.king, {
+        bow: T < 2.5 ? 1 : Math.max(-0.12, 1 - easeOutBack(seg(T, 2.5, 2.95), 1.5)),
+        tine: T < 2.55 ? 0 : easeOutBack(seg(T, 2.55, 3.0), 1.8), tineCol: seg(T, 2.55, 2.95),
+        eyes: T < 2.82 ? 0 : (1 + 1.6 * pulse(T, 2.88, 0.07)) * (1 - seg(T, 4.4, 5.0)),
+        lift: scepter(T, 2.95, 3.1, A_WAVE),
+      });
+      o.kneel = courtKneel(T, A_KNEEL, A_RISE);
+      o.glint = T < A_KNEEL[0] ? 1 : 0;
+      if (T >= A_WAVE && T < 3.9 && (T - A_WAVE) * A_WV < 950) o.wave ={ r: (T - A_WAVE) * A_WV, a: 1 - seg(T, 3.45, 3.9) };
+      if (T >= 3.4 && T < A_RISE[0]) { o.press = 1; o.ring = 1 - 0.65 * seg(T, 3.4, A_RISE[0]); } else if (T >= A_RISE[0]) o.press = 1 - seg(T, A_RISE[0], A_RISE[0] + 0.2);
+      o.words = [];
+      const kn = seg(T, A_WAVE, A_WAVE + 0.05) * (1 - seg(T, 3.85, 4.15));
+      if (kn > 0) o.words.push([WD.kneel, kn, 1.3 - 0.3 * easeOut(seg(T, A_WAVE, 3.35)), 0.7]);
+      o.title = seg(T, 3.9, 4.25) * (1 - seg(T, 4.85, 5.15));
+      o.bars = seg(T, 0, 0.35) * (1 - seg(T, 4.75, 5.2));
+      return o;
+    },
+  };
+
+  // ---------------------------------------------------------------------------------------------- B
+  const B_KNEEL = [3.5, 3.6, 3.6, 3.5], B_RISE = [4.5, 4.6];
+  TAKES.b = {
+    key: 'b', name: 'B · BY RANK', len: 5.0,
+    desc: 'High on the throne. He raises the scepter and names a decree, BY RANK, and it marches down the hall at you: one row of flagstones at a time is marked and erupts in bone, each landing like a drum, the camera riding it down. The last row stops at your feet. Only the runner is spared, a corridor of bone leading to the throne; the court kneels in it (their places are spared too, so they kneel in clearings among the spikes). The title; the spikes sink; two royals rise.',
+    repeatDesc: 'Repeat (2.6 s): the decree is named at 0.3, the rows march twice as fast, the court kneels at 1.6, the title follows.',
+    repeat: { len: 2.6, map: [[0, 0.3], [0.3, 0.6], [1.5, 3.0], [1.9, 3.6], [2.2, 4.4], [2.6, 5.0]] },
+    beats: [[0, 'high on the throne'], [0.35, 'BY RANK'], [0.6, 'the first row'], [1.0, 'row by row, down the hall'], [3.0, 'at your feet'], [3.5, 'the court kneels in the corridor'], [3.6, 'the title'], [4.4, 'the spikes sink'], [4.5, 'two royals rise'], [5.0, 'fight']],
+    cam: [[0, 640, 150, 1.6], [0.6, 640, 150, 1.6], [1.0, 640, 205, 1.45], [1.5, 640, 300, 1.38], [2.0, 640, 400, 1.36], [2.5, 640, 480, 1.36], [3.0, 640, 530, 1.42], [3.5, 640, 520, 1.32], [4.2, 640, 400, 1.0], [5.0, 640, 400, 1.0]],
+    events: [
+      [0.6, () => { const p = scepterTip(-0.5); R.shake = 0.3; R.punch = 0.03; ring(R.F, p[0], p[1], 6, 80, 0.4, 3, 1); burst(R.F, p[0], p[1], 12, 180, 0.5, 2.2, { shard: true, col: 0.85, drag: 4 }); }],
+      ...ROW_T.map((te, r) => [te, () => {
+        R.shake = Math.max(R.shake, 0.42); R.punch = 0.035;
+        for (const g of ROWS[r]) burst(R.F, g.x, g.y, 5, 130, 0.5, 2.4, { shard: true, col: 0.8, drag: 4, up: 30 });
+        cap('drum', r % 2 ? 840 : 440, r * 160 + 40);
+        if (r === 4) R.host.a.pop.kick(-3);
+      }]),
+      [B_KNEEL[0], () => { kneelPop(0); kneelPop(3); }], [B_KNEEL[1], () => { kneelPop(1); kneelPop(2); }],
+      [4.4, () => cap('sink', 640, 470)],
+      [B_RISE[0], () => risePop(0)], [B_RISE[1], () => risePop(1)],
+    ],
+    state(T) {
+      const o = { king: Object.assign({}, KING_REST, { lift: scepter(T, 0.15, 0.4, 0.6) }) };
+      o.kneel = courtKneel(T, B_KNEEL, B_RISE);
+      o.glint = T < B_KNEEL[0] ? 0.6 : 0;
+      o.rows = true;
+      o.words = [];
+      const nm = seg(T, 0.35, 0.45) * (1 - seg(T, 1.3, 1.6));
+      if (nm > 0) o.words.push([WD.rank, nm, 1.2 - 0.2 * easeOut(seg(T, 0.35, 0.5)), 0.66]);
+      o.title = seg(T, 3.6, 3.95) * (1 - seg(T, 4.5, 4.8));
+      o.bars = seg(T, 0, 0.35) * (1 - seg(T, 4.55, 5.0));
+      return o;
+    },
+  };
+
+  // ---------------------------------------------------------------------------------------------- C
+  const C_RISE = [4.6, 4.7], C_CROWN = 3.2;
+  TAKES.c = {
+    key: 'c', name: 'C · CORONATION', len: 5.5,
+    desc: 'The throne is empty, a crown hangs over the seat, and the court kneels. A strand of bone streams up the dais steps from each royal, and the King builds on the seat out of it: the mantle first, then its folds, the scepter, and his bare skull rising out of the mantle (his subjects are what he is made of, and what can wound him). The crown comes down onto his skull: a bell, a ring of inverted light, his tines spring out and his sockets flare. Pull back; the title; two royals rise.',
+    repeatDesc: 'Repeat (2.6 s): it starts with him half built; the crown lands at 1.0, the title at 1.3, the royals rise at 1.8.',
+    repeat: { len: 2.6, map: [[0, 1.9], [1.0, 3.2], [1.3, 3.9], [1.8, 4.7], [2.6, 5.5]] },
+    beats: [[0, 'the empty throne'], [0.8, 'strands of bone from the court'], [0.9, 'he builds: the mantle'], [2.1, 'the scepter'], [2.35, 'the skull'], [2.95, 'the crown descends'], [3.2, 'crowned'], [3.8, 'pull back'], [3.9, 'the title'], [4.6, 'two royals rise'], [5.5, 'fight']],
+    cam: [[0, 640, 215, 1.45], [0.8, 640, 205, 1.5], [2.6, 640, 165, 1.75], [3.2, 640, 150, 1.85], [3.8, 640, 160, 1.8], [4.5, 640, 400, 1.0], [5.5, 640, 400, 1.0]],
+    events: [
+      [0.8, () => { for (let i = 0; i < 4; i++) { const C = STR[i]; burst(R.F, C[0], C[1], 6, 80, 0.4, 2, { shard: true, col: 0.8, drag: 4 }); } cap('rattle', 640, 300); }],
+      [2.35, () => cap('grind', SEAT.x + 100, SEAT.y + 20)],
+      [C_CROWN, () => {
+        const p = kingAt(-0.12 * KR, 0);
+        cap('bell', p[0] + 110, p[1] - 10);
+        inv(R.F, p[0], p[1], 110, 0.5); invRing(R.F, p[0], p[1], 20, 260, 0.9, 16);
+        ring(R.F, p[0], p[1], 8, 140, 0.55, 3, 1);
+        burst(R.F, p[0], p[1], 20, 260, 0.6, 2.4, { shard: true, col: 0.9, drag: 4 });
+        R.shake = 0.35; R.punch = 0.05; R.kingPop.kick(-1.5);
+      }],
+      [C_RISE[0], () => risePop(0)], [C_RISE[1], () => risePop(1)],
+    ],
+    tick(tm, dt) {
+      R.spawnT -= dt;
+      if (tm > 1.05 && tm < 3.0 && R.spawnT <= 0) { R.spawnT = 0.09; const C = STR[(Math.random() * 4) | 0]; burst(R.F, C[4] + (Math.random() - 0.5) * 30, C[5] - Math.random() * 20, 3, 70, 0.35, 1.8, { shard: true, col: 0.85, drag: 4 }); }
+    },
+    state(T) {
+      const crowned = T >= C_CROWN;
+      const o = { king: {
+        mantle: Math.max(0, easeOutBack(seg(T, 0.9, 2.1), 1.2)) * (T > 0.9 ? 1 : 0), folds: seg(T, 1.9, 2.3), scep: seg(T, 2.1, 2.5), skull: seg(T, 2.3, 2.6),
+        bow: 1 - smooth(seg(T, 2.4, 3.0)), crowned, tine: crowned ? easeOutBack(seg(T, C_CROWN, C_CROWN + 0.25), 2) : 0, tineCol: 1,
+        eyes: crowned ? (1 + 1.4 * pulse(T, C_CROWN + 0.05, 0.08)) * (1 - seg(T, 4.2, 4.8)) : 0, lift: 0,
+      } };
+      o.kneel = courtKneel(T, [0, 0, 0, 0], C_RISE);
+      o.strands = { grow: [0, 1, 2, 3].map((i) => seg(T, 0.8 + 0.1 * i, 1.3 + 0.1 * i) * (T < 3.35 ? 1 : 0)), flow: T >= 1.0 && T < 3.1, a: 1 - seg(T, 3.0, 3.35) };
+      if (T < C_CROWN) {
+        const hang = SEAT.y - 72 + Math.sin(T * 2.2) * 3, u = seg(T, 2.95, C_CROWN), land = kingAt(-0.12 * KR, 0)[1];
+        o.crown = { x: SEAT.x, y: lerp(hang, land, easeIn(u)), w: lerp(42, 30, u), a: 1 };
+      }
+      o.words = [];
+      o.title = seg(T, 3.9, 4.25) * (1 - seg(T, 4.95, 5.25));
+      o.bars = seg(T, 0, 0.35) * (1 - seg(T, 5.05, 5.5));
+      return o;
+    },
+  };
+
+  // ---------------------------------------------------------------------------------------------- D
+  const D_CROWN = 2.2;
+  TAKES.d = {
+    key: 'd', name: 'D · THE KING RISES', len: 2.6, hall: 'necro',
+    desc: 'His entrance as the Necromancer\'s phase-3 champion (presentation only: no fight-start state to match). The steed\'s legs give way and it sinks into a heap of bone, the empty saddle upright on top. A raise ring opens on the heap: STAND. Bones stream up out of the heap into a column and the risen King builds from the feet up, crouched and bowed; at 1.6 his crown lifts out of the heap to head height, then drops onto his skull (a bell, shards) and he roars.',
+    repeatDesc: 'D has no short version (the toggle applies to A–C).',
+    beats: [[0, 'THE KING RISES · the steed folds'], [0.62, 'into a heap'], [1.0, 'STAND'], [1.05, 'bone streams up · he builds from the feet'], [1.6, 'the crown lifts'], [D_CROWN, 'crowned'], [2.3, 'he roars'], [2.6, 'fight']],
+    cam: [[0, 640, 375, 1.5], [1.0, 640, 362, 1.65], [2.2, 640, 345, 1.8], [2.6, 640, 352, 1.7], [3.6, 640, 360, 1.6]],
+    events: [
+      [0.62, () => { burst(R.F, DX, GY - 6, 22, 220, 0.6, 2.6, { shard: true, col: 0.85, drag: 4, up: 40 }); burst(R.F, DX, GY, 14, 120, 0.7, 2.5, { col: 0.5, drag: 3 }); cap('clatter', DX + 110, GY - 40); R.shake = 0.35; R.punch = 0.03; }],
+      [1.0, () => { ring(R.F, DX, GY, 10, 200, 0.8, 4, 0.9); ring(R.F, DX, GY, 6, 90, 0.5, 2.5, 1); inv(R.F, DX, GY, 60, 0.3); cap('rush', DX - 120, GY - 30); }],
+      [D_CROWN, () => {
+        const hx = RS.wx + 0.12 * RS.r, hy = RS.wy - 1.6 * RS.r;
+        cap('bell', hx + 100, hy - 20); burst(R.F, hx, hy, 20, 240, 0.55, 2.4, { shard: true, col: 0.95, drag: 4 });
+        inv(R.F, hx, hy, 50, 0.3); invRing(R.F, hx, hy, 10, 150, 0.6, 10); R.shake = 0.3; R.punch = 0.05;
+      }],
+      [2.3, () => { cap('roar', DX - 100, GY - 110); R.shake = Math.max(R.shake, 0.3); }],
+    ],
+    tick(tm, dt) {
+      R.spawnT -= dt;
+      while (tm > 1.0 && tm < 2.15 && R.spawnT <= 0) {
+        R.spawnT += 0.028;
+        const cy = RS.wy - RS.oy + risenCut(seg(tm, 1.0, 2.15)), r = ST.r;
+        R.F.str.push({ x0: DX + (Math.random() * 2 - 0.9) * 1.4 * r, y0: GY - Math.random() * 0.4 * r, x1: DX + (Math.random() - 0.4) * 0.9 * RS.r, y1: cy + Math.random() * 0.25 * RS.r, t: 0, dur: 0.22 + Math.random() * 0.15, s: 2 + Math.random() * 2, rot: Math.random() * TAU, arc: 18 + Math.random() * 20, grp: 0 });
+      }
+      if (tm <= 1.0 || tm >= 2.15) R.spawnT = Math.max(R.spawnT, 0);
+    },
+    state(T) {
+      let fold = T < 0.05 ? 0 : easeIn(seg(T, 0.05, 0.62));
+      if (T > 0.62) fold -= 0.06 * Math.exp(-(T - 0.62) * 10) * Math.abs(Math.sin((T - 0.62) * 25));
+      const drain = seg(T, 1.0, 1.9);
+      const o = { fold, steedA: 1 - drain, pile: seg(fold, 0.5, 1) * (1 - 0.55 * drain), pileN: Math.ceil(PILE.length * (1 - 0.65 * drain)) };
+      o.build = T < 1.0 ? 0 : seg(T, 1.0, 2.15); o.top = T >= D_CROWN;
+      o.pose = T < D_CROWN ? 'broken' : T < 2.95 ? 'roar' : 'idle';
+      if (T >= 1.6 && T < D_CROWN) {
+        const hx = RS.wx + 0.12 * RS.r, land = RS.wy - 1.74 * RS.r, hover = land - 30;
+        const y = T < 2.12 ? lerp(GY - 8, hover, easeOut3(seg(T, 1.6, 2.0))) + Math.sin(T * 9) * 1.5 * seg(T, 1.9, 2.1) : lerp(hover, land, easeIn(seg(T, 2.12, D_CROWN)));
+        o.crown = { x: lerp(DX + 0.1 * ST.r, hx, seg(T, 1.6, 2.0)), y, w: 0.65 * RS.r, a: 1 };
+      }
+      o.words = [];
+      const a1 = seg(T, 0, 0.12) * (1 - seg(T, 0.95, 1.15));
+      if (a1 > 0) o.words.push([WD.rises, a1, 1, 0.2]);
+      const a2 = seg(T, 1.0, 1.06) * (1 - seg(T, 1.7, 1.95));
+      if (a2 > 0) o.words.push([WD.stand, a2, 1.25 - 0.25 * easeOut(seg(T, 1.0, 1.2)), 0.3]);
+      o.title = 0;
+      o.bars = seg(T, 0, 0.25) * (1 - seg(T, 2.25, 2.6));
+      return o;
+    },
+  };
+
+  // =====================================================================================================
+  // THE PLAYER: one panel, a take at a time, looping
+  // =====================================================================================================
+  const R = { take: null, T: 0, tm: 0, tt: 0, F: fxNew(), shake: 0, punch: 0, ei: 0, events: [], map: null, len: 0, o: null, spawnT: 0, skipped: false };
+  function mapT(T) {
+    const M = R.map; if (!M) return T;
+    if (T <= M[0][0]) return M[0][1];
+    for (let i = 1; i < M.length; i++) if (T <= M[i][0]) { const a = M[i - 1], b = M[i]; return lerp(a[1], b[1], (T - a[0]) / (b[0] - a[0])); }
+    const z = M[M.length - 1]; return z[1] + (T - z[0]);
+  }
+  function camAt(C, T) {
+    let i = 0;
+    while (i < C.length - 2 && C[i + 1][0] <= T) i++;
+    const a = C[i], b = C[i + 1], u = smooth(seg(T, a[0], b[0]));
+    return [lerp(a[1], b[1], u), lerp(a[2], b[2], u), lerp(a[3], b[3], u)];
+  }
+  function animate(o, dt) {
+    for (const c of R.court) PZ.Rigs.updateAnim(c.a, c.e, c.e.x, c.e.y, dt);
+    PZ.Rigs.updateAnim(R.host.a, R.host.e, R.host.e.x, R.host.e.y, dt);
+    R.kingPop.update(dt, 1);
+    if (R.take.key === 'd') {
+      R.steed.e.scriptMove = o.fold > 0.02; // (its crawl pose: crouched, head down; 'dazed' would draw stars)
+      PZ.Rigs.updateAnim(R.steed.a, R.steed.e, ST.ox, ST.oy, dt);
+      const e = R.risen.e; e.stunT = o.pose === 'idle' ? 0 : 1; e.vulnT = o.pose === 'broken' ? 1 : 0;
+      PZ.Rigs.updateAnim(R.risen.a, e, RS.ox, RS.oy, dt);
+    }
+  }
+  function reset() {
+    const tk = R.take, rep = REPEAT && tk.repeat;
+    R.map = rep ? tk.repeat.map : null; R.len = rep ? tk.repeat.len : tk.len;
+    R.T = 0; R.tt = 0; R.F = fxNew(); R.shake = 0; R.punch = 0; R.spawnT = 0; R.skipped = false;
+    R.court = SEATS.map(([x, y, b]) => ent(b, x, y, Math.PI / 2));
+    R.host = tk.key === 'd' ? ent('digger', 850, 520, Math.atan2(GY - 40 - 520, DX - 850)) : ent('digger', HOST.x, HOST.y, -Math.PI / 2);
+    R.kingPop = new PZ.Spring(3.5, 0.35, 0, 1);
+    R.steed = ent('kingBeast', ST.ox, ST.oy, 0); R.risen = ent('kingRisen', RS.ox, RS.oy, 0);
+    R.events = tk.events.slice().sort((a, b) => a[0] - b[0]);
+    const t0 = mapT(0);
+    R.ei = 0; while (R.ei < R.events.length && R.events[R.ei][0] < t0 - 1e-6) R.ei++;
+    R.tm = t0; R.o = tk.state(t0); animate(R.o, 0);
+    syncUI();
+  }
+  // straight to the fight's first frame (the state every take ends on), held, then the loop
+  function skip() {
+    R.T = R.len; R.tm = mapT(R.T); R.ei = R.events.length; R.F = fxNew(); R.shake = 0; R.punch = 0; R.skipped = true;
+    for (const c of R.court) c.a.pop.reset(1);
+    R.host.a.pop.reset(1); R.kingPop.reset(1);
+    R.o = R.take.state(R.tm);
+    for (let i = 0; i < 60; i++) animate(R.o, 1 / 60);
+  }
+  function step(dt) {
+    R.T += dt; R.tt += dt;
+    if (R.T > R.len + HOLD) reset();
+    const tm = mapT(R.T); R.tm = tm;
+    const o = R.take.state(tm);
+    while (R.ei < R.events.length && R.events[R.ei][0] <= tm) { R.events[R.ei][1](); R.ei++; }
+    if (R.take.tick) R.take.tick(tm, dt);
+    animate(o, dt);
+    stepFx(R.F, dt);
+    R.shake = Math.max(0, R.shake - dt * 1.7); R.punch *= Math.exp(-dt * 7);
+    R.o = o;
+  }
+
+  function renderHall(ctx, o, k, cx, cy) {
+    const tm = R.tm;
+    drawHall(ctx, HALL, cx, cy, k);
+    if (o.rows) drawRows(ctx, tm);
+    if (o.strands) drawStrands(ctx, o.strands, tm);
+    if (o.wave) drawWave(ctx, o.wave);
+    // the King on his throne
+    if (o.king && (o.king.mantle > 0.01 || o.king.skull > 0.01)) {
+      ctx.save(); ctx.translate(SEAT.x, SEAT.y); ctx.rotate(Math.PI / 2); const p = R.kingPop.y; ctx.scale(p, p); ctx.lineJoin = 'round';
+      kingSeated(ctx, KR, ENEMY, R.tt, o.king);
+      ctx.restore();
+    }
+    for (let i = 0; i < 4; i++) drawRoyal(ctx, i, o.kneel[i], o.glint || 0);
+    const press = o.press || 0;
+    PRESSED.scale = 1 - 0.12 * press;
+    PZ.Rigs.draw(ctx, R.host.a, R.host.e, press > 0 ? PRESSED : PLAYER, 1);
+    if (o.ring) kneelRing(ctx, R.host.a.x, R.host.a.y, R.host.e.r, o.ring);
+    if (o.crown) drawHangingCrown(ctx, o.crown);
+  }
+  function renderD(ctx, o, k, cx, cy) {
+    drawHall(ctx, HALL_NT, cx, cy, k);
+    PZ.Rigs.draw(ctx, R.host.a, R.host.e, PLAYER, 1);
+    if (o.steedA > 0.01) drawSteed(ctx, o);
+    if (o.pile > 0.01) drawPile(ctx, o.pile, o.pileN);
+    if (o.build > 0 || o.top) drawRisen(ctx, o);
+    if (o.crown) drawHangingCrown(ctx, o.crown);
+  }
+  function drawWord(ctx, spr, a, s, yf) {
+    if (a <= 0.01) return;
+    const w = spr.width * s, h = spr.height * s;
+    ctx.globalAlpha = Math.min(1, a); ctx.drawImage(spr, PW / 2 - w / 2, PH * yf - h / 2, w, h); ctx.globalAlpha = 1;
+  }
+  function render() {
+    const ctx = R.ctx, o = R.o, take = R.take;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1;
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, PW, PH);
+    const [cx0, cy0, cz] = camAt(take.cam, R.tm);
+    const sh = R.shake * R.shake * 14, cx = cx0 + sh * PZ.noise1(R.tt * 26), cy = cy0 + sh * PZ.noise1(R.tt * 26 + 91.7);
+    const k = K0 * cz * (1 + R.punch);
+    ctx.setTransform(k, 0, 0, k, PW / 2 - cx * k, PH / 2 - cy * k);
+    if (take.hall === 'necro') renderD(ctx, o, k, cx, cy); else renderHall(ctx, o, k, cx, cy);
+    drawFx(ctx, R.F, k);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    for (const [spr, a, s, yf] of o.words) drawWord(ctx, spr, a, s, yf);
+    drawWord(ctx, TITLE, o.title, 1, 0.24);
+    // the ink & bone tint: black -> #1a1a1a, white -> #e8e0cc (two composited fills, no pixel readback)
+    ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = 'rgb(206,198,178)'; ctx.fillRect(0, 0, PW, PH);
+    ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgb(26,26,26)'; ctx.fillRect(0, 0, PW, PH);
+    ctx.globalCompositeOperation = 'source-over';
+    // letterbox (thin for D); a repeat's bars snap in fast
+    const bars = o.bars * (R.map ? seg(R.T, 0, 0.2) : 1), bh = Math.round(PH * (take.hall === 'necro' ? 0.045 : 0.085) * smooth(clamp(bars, 0, 1)));
+    if (bh > 0) { ctx.fillStyle = '#0a0a0a'; ctx.fillRect(0, 0, PW, bh); ctx.fillRect(0, PH - bh, PW, bh); }
+    // the beat and the time: DOM text, changed only when it changes
+    let beat = ''; for (const [t, s] of take.beats) if (R.tm >= t) beat = s;
+    if (R.skipped) beat = 'fight (skipped)';
+    const L = beat, Rt = R.T.toFixed(1) + ' s / ' + R.len.toFixed(1) + ' s' + (R.map ? ' · repeat' : '');
+    if (L !== R.lastL) { R.lastL = L; capL.textContent = L; }
+    if (Rt !== R.lastR) { R.lastR = Rt; capR.textContent = Rt; }
+  }
+
+  // ---- the page
+  const link = (o) => { const p = new URLSearchParams(location.search); for (const k in o) { if (o[k] === null) p.delete(k); else p.set(k, o[k]); } return '?' + p.toString(); };
+  document.getElementById('pick').innerHTML =
+    `<a href="${link({ slow: null })}" class="${RATE === 1 ? 'on' : ''}">full speed</a><a href="${link({ slow: 1 })}" class="${RATE !== 1 ? 'on' : ''}">slow motion</a>` +
+    ` &nbsp; · &nbsp; ` + [null, 'a', 'b', 'c', 'd'].map((k) => `<a href="${link({ only: k })}" class="${(ONLY || null) === k ? 'on' : ''}">${k ? 'only ' + k : 'all four'}</a>`).join('');
+  const el = (tag, cls, txt) => { const d = document.createElement(tag); if (cls) d.className = cls; if (txt) d.textContent = txt; return d; };
+  const app = document.getElementById('app');
+  const bar = el('div', 'bar'); app.appendChild(bar);
+  const BTN = {};
+  for (const key of ['a', 'b', 'c', 'd']) {
+    if (ONLY && ONLY !== key) continue;
+    const b = el('button', '', TAKES[key].name); b.addEventListener('click', () => select(key)); bar.appendChild(b); BTN[key] = b;
+  }
+  bar.appendChild(el('span', 'gap'));
+  const bFirst = el('button', '', 'first sighting'), bRep = el('button', '', 'repeat (short)');
+  bFirst.addEventListener('click', () => setRepeat(false)); bRep.addEventListener('click', () => setRepeat(true));
+  bar.appendChild(bFirst); bar.appendChild(bRep);
+  bar.appendChild(el('span', 'gap'));
+  const bSkip = el('button', '', 'skip to the fight'), bRe = el('button', '', 'restart');
+  bSkip.addEventListener('click', () => skip()); bRe.addEventListener('click', () => reset());
+  bar.appendChild(bSkip); bar.appendChild(bRe);
+  const cell = el('div', 'cell'); app.appendChild(cell);
+  const cv = el('canvas'); cv.width = PW; cv.height = PH; cell.appendChild(cv);
+  cv.addEventListener('click', () => reset());
+  R.ctx = cv.getContext('2d');
+  const capRow = el('div', 'cap'), capL = el('span'), capR = el('span');
+  capRow.appendChild(capL); capRow.appendChild(capR); app.appendChild(capRow);
+  const desc = el('p', 'note'); app.appendChild(desc);
+  const desc2 = el('p', 'note'); app.appendChild(desc2);
+  app.appendChild(el('p', 'keys', 'keys: 1–4 or a–d pick a take · r toggles first sighting / repeat · s skips to the fight · space restarts · ?slow=1 · ?only=a|b|c|d · ?repeat=1'));
+  function syncUI() {
+    for (const key in BTN) BTN[key].className = R.take.key === key ? 'on' : '';
+    bFirst.className = REPEAT ? '' : 'on'; bRep.className = REPEAT ? 'on' : '';
+    desc.textContent = R.take.desc; desc2.textContent = R.take.repeatDesc || '';
+  }
+  function select(key) { if (ONLY && ONLY !== key) return; R.take = TAKES[key]; reset(); }
+  function setRepeat(v) { REPEAT = v; reset(); }
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('keydown', (ev) => {
+      const k = ev.key.toLowerCase();
+      const pick = { 1: 'a', 2: 'b', 3: 'c', 4: 'd', a: 'a', b: 'b', c: 'c', d: 'd' }[k];
+      if (pick) select(pick);
+      else if (k === 'r') setRepeat(!REPEAT);
+      else if (k === 'f') setRepeat(false);
+      else if (k === 's') skip();
+      else if (k === ' ') { ev.preventDefault(); reset(); }
+    });
+  }
+
+  R.take = TAKES[ONLY || 'a'];
+  reset();
+  if (qs.get('skip') === '1') skip();
+  let last = 0;
+  function frame(now) {
+    const dt = (last ? Math.min(0.05, (now - last) / 1000) : 1 / 60) * RATE; last = now;
+    step(dt); render();
+    if (!STILL) requestAnimationFrame(frame);
+  }
+  if (STILL) { const t0 = Number(qs.get('t') || 3); for (let i = 0; i < t0 * 60; i++) frame(i * (1000 / 60)); }
+  else requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

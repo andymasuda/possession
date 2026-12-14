@@ -213,6 +213,28 @@ function makeBot(s) {
       const d = V.dist(pr.x, pr.y, p.x, p.y);
       if (d < 110) { const l = Math.hypot(pr.vx, pr.vy) || 1; const ax = -pr.vy / l, ay = pr.vx / l; const sd = (p.x - pr.x) * ax + (p.y - pr.y) * ay >= 0 ? 1 : -1; mx = ax * sd * 3; my = ay * sd * 3; moving = true; }
     }
+    // the Necromancer's arts: out of a closing ring, out of the lantern's fan, away from his snatching soul
+    const NN = s.necro, nu = NN && NN.unit;
+    if (nu && nu.alive) {
+      let ex = 0, ey = 0;
+      for (const h of NN.hands) {
+        const d = V.dist(p.x, p.y, h.x, h.y);
+        if (d >= h.r + p.r + 10) continue;
+        if (d > 2) { ex += (p.x - h.x) / d; ey += (p.y - h.y) / d; } else { ex += -(nu.y - p.y); ey += nu.x - p.x; } // (dead centre: sideways)
+      }
+      const fan = NN.beam ? [NN.beam.a, NN.beam.a0 + NN.beam.dir * PZ.Necro.NECRO.sweep.arc, NN.beam.dir] : NN.cast && NN.cast.kind === 'sweep' ? [NN.cast.a0, NN.cast.a0 + NN.cast.dir * PZ.Necro.NECRO.sweep.arc, NN.cast.dir] : null;
+      if (fan) {
+        const d = V.dist(p.x, p.y, nu.x, nu.y), ap = Math.atan2(p.y - nu.y, p.x - nu.x);
+        const rel = V.angDiff(fan[0], ap) * fan[2], span = Math.abs(fan[1] - fan[0]);
+        if (d < PZ.Necro.NECRO.sweep.reach + p.r + 30 && rel > -0.3 && rel < span + 0.3 && !V.segmentBlocked(s.arena.obstacles, nu.x, nu.y, p.x, p.y, 0)) { ex += (p.x - nu.x) / (d || 1) * 2; ey += (p.y - nu.y) / (d || 1) * 2; }
+      }
+      for (const pr of s.projs) {
+        if (!pr.alive || !pr.snatch || p.body === 'spirit') continue;
+        const d = V.dist(p.x, p.y, pr.x, pr.y);
+        if (d < 220) { ex += (p.x - pr.x) / (d || 1) * 1.5; ey += (p.y - pr.y) / (d || 1) * 1.5; }
+      }
+      if (ex || ey) { mx = ex; my = ey; moving = true; dodging = true; inp.attack = false; }
+    }
     // BOTPARRY=1: parry blows that are about to land and bolts that are about to arrive (perfect reflexes)
     if (process.env.BOTPARRY && (p.body === 'spirit' || (s.bal.parryHost && p.state === 'move')) && !s.startPhase) {
       const W = s.bal.parryWindow * s.mods.parryWindowMul * 0.6;

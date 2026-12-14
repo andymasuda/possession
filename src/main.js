@@ -16,8 +16,9 @@
   const input = {
     keys: Object.create(null), mx: 0, my: 0, mouseDown: false, rightDown: false,
     attackBuf: 0, altBuf: 0, parryBuf: 0, possessBuf: 0, lastMouse: 0, kbAim: false,
+    skip: false, // (boss entrances can't be skipped: nothing sets this; the sim keeps it for the tests)
   };
-  const inp = { mx: 0, my: 0, ax: 0, ay: 0, attack: false, alt: false, parry: false, possess: false, wait: false };
+  const inp = { mx: 0, my: 0, ax: 0, ay: 0, attack: false, alt: false, parry: false, possess: false, wait: false, skip: false };
   const MOVE = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 
   // audio may only start after a user gesture
@@ -76,6 +77,7 @@
     inp.parry = input.parryBuf > 0;
     inp.possess = input.possessBuf > 0;
     inp.wait = !!input.keys.Space;
+    inp.skip = input.skip; input.skip = false;
     return inp;
   }
   function consumeInput(s) {
@@ -101,7 +103,7 @@
     init() {
       this.store = UI.load();
       this.renderer = new PZ.Renderer(document.getElementById('view'), this.store.settings);
-      this.renderer.onBanner = (t, sub) => UI.banner(t, sub);
+      this.renderer.onBanner = (t, sub) => { if (this.s && t === this.s.bossName) this.introTitled = true; UI.banner(t, sub); };
       this.renderer.onEssence = () => UI.bumpEssence();
       // a boss phase turn: letterbox for the beat it rears
       this.renderer.onPhase = () => { UI.letterbox(true); clearTimeout(this.phaseLb); this.phaseLb = setTimeout(() => UI.letterbox(false), 1500); };
@@ -286,8 +288,11 @@
       UI.clear(); UI.keys(null);
       if (type === 'shrine') { this.state = 'menu'; this.showShrine(); return; }
       if (type === 'pact') { this.state = 'menu'; this.showPact(); return; }
+      // a boss's entrance: the full cut the first time you meet it, the short one after (settings may say otherwise)
+      run.intro = this.store.settings.intros === 'off' ? 'off' : 'full'; // the whole entrance, every time run.introSeen = PZ.Meta.introSeen(this.store.meta);
       this.s = PZ.Run.beginFloor(run);
       this.renderer.reset();
+      input.skip = false; this.introTitled = false;
       const p = this.s.player;
       this.renderer.camera.snap(640 + (p.x - 640) * 0.1, 400 + (p.y - 400) * 0.1);
       this.acc = 0; this.endT = 0;
@@ -306,6 +311,8 @@
         const rv = run.revenant;
         UI.banner(rv.name + ' walks again', `${PZ.BODIES[rv.body].name} · fell on floor ${rv.floor} · run ${rv.runNo}`);
         PZ.Audio.uiSound('resonance');
+      } else if (s.boss && s.intro) {
+        // its entrance shows the title on its own beat (renderer.onBanner), or when it ends if skipped before that
       } else if (s.boss) {
         UI.letterbox(true);
         setTimeout(() => UI.banner(s.bossName, s.bossSub), 350);
@@ -447,6 +454,11 @@
         }
         this.simMs = performance.now() - tSim; this.simSteps = n;
         PZ.Meta.observe(this.run, s, s.events); // before the renderer consumes (and clears) them
+        for (const ev of s.events) if (ev.type === 'introend') {
+          PZ.Meta.markIntro(this.store.meta, ev.id);
+          input.attackBuf = input.altBuf = input.parryBuf = input.possessBuf = 0; input.mouseDown = false; // (a press made while it played is not a blow)
+          if (!this.introTitled) UI.banner(s.bossName, s.bossSub);
+        }
         if (n >= 24) this.acc = 0;
         alpha = this.acc / STEP;
         const cam = r.camera;
@@ -498,7 +510,7 @@
       // the score follows the floor: its clock is world time, its layers the state of the fight
       const live = (this.state === 'play' || this.state === 'pause') && this.s ? this.s : null;
       PZ.Music.update(dt, {
-        state: this.state, act: live && live.act, bossFloor: !!(live && live.boss), boss: !!(live && live.boss && !PZ.Bosses.allDead(live)), ts: live ? live.timeScale : 1,
+        state: this.state, act: live && live.act, bossFloor: !!(live && live.boss), boss: !!(live && live.boss && !PZ.Bosses.allDead(live)), intro: !!(live && live.intro), ts: live ? live.timeScale : 1,
         spirit: !!(live && live.player && live.player.body === 'spirit'), attackers: live ? live.attackers : 0,
         tolled: !!(live && live.dreadTolled), outcome: live ? live.outcome : null,
       });

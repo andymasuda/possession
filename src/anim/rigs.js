@@ -439,20 +439,39 @@
   // over nothing, its hem torn into tatters that stream behind it as it floats, and a scythe in a bony
   // hand: reared back over its head through the wind-up, swept down through the blow, and (reaping)
   // whirled all the way round.
+  // its entrance (scene.js, boss entrances; render/intro-twins.js) sets a.cine: sp (its drift, 0..1, for the lean
+  // and the hem), rear (0..1: its scythe reared back, not an attack), hood (0..1: the hood's dark pulled low over
+  // the skull). With a.cine set the rig leaves cine.skull: where the skull is, in world space (for a glint).
+  const REAP_CINE = [0, 0, 0];
   RIG.waking = (ctx, r, P, a, e) => {
     upright(ctx, a);
-    const ink = P.detail, bone = P.outline || P.fill, t = a.t;
+    const ink = P.detail, bone = P.outline || P.fill, t = a.t, cine = a.cine;
     const hole = ink === G(1) ? G(0) : ink; // a face's dark stays dark, even in inverted colours
-    const sp = Math.min(1, Math.hypot(e.vx, e.vy) / Math.max(1, e.speed));
+    const sp = cine && cine.sp !== undefined ? cine.sp : Math.min(1, Math.hypot(e.vx, e.vy) / Math.max(1, e.speed));
     // the pose: idle, reared, swung, and back
     let pose = REAP_IDLE, tilt = 0.06 * sp;
     if (e.atk && e.state === 'windup') { const k = V.ease.outCubic(attackProgress(e)); pose = lerpPose(REAP_IDLE, REAP_RAISED, k); tilt = -0.12 * k; }
     else if (e.atk && e.state === 'strike') { pose = REAP_SWUNG; tilt = 0.16; }
     else if (e.atk && e.state === 'recover') { const k = V.ease.outCubic(V.clamp(e.st / Math.max(0.01, e.atk.recover), 0, 1)); pose = lerpPose(REAP_SWUNG, REAP_IDLE, k); tilt = 0.16 * (1 - k); }
-    if (e.state === 'strike' && e.atk && e.atk.kind === 'arc' && e.atk.half > 3) ctx.scale(Math.cos(t * 30), 1); // the reap: it whirls
+    else if (cine && cine.rear > 0) {
+      const k = V.ease.outCubic(Math.min(1, cine.rear));
+      for (let i = 0; i < 3; i++) REAP_CINE[i] = REAP_IDLE[i] + (REAP_RAISED[i] - REAP_IDLE[i]) * k;
+      pose = REAP_CINE; tilt = -0.12 * k;
+    }
+    const whirl = e.state === 'strike' && e.atk && e.atk.kind === 'arc' && e.atk.half > 3 ? Math.cos(t * 30) : 1;
+    if (whirl !== 1) ctx.scale(whirl, 1); // the reap: it whirls
     // it floats: a slow hover, and it leans into its blows from the hem
-    ctx.translate(0, Math.sin(t * 2.4) * 0.06 * r - 0.1 * r);
+    const hov = Math.sin(t * 2.4) * 0.06 * r - 0.1 * r;
+    ctx.translate(0, hov);
     ctx.translate(0, 1.1 * r); ctx.rotate(tilt); ctx.translate(0, -1.1 * r);
+    if (cine) {
+      // the skull's centre (0.38r, -1.03r) through the transform above and draw()'s (a uniform scale and the mirror)
+      const lx = 0.38 * r, y0 = -1.03 * r - 1.1 * r, cs = Math.cos(tilt), sn = Math.sin(tilt), k = a.pop.y * (P.scale || 1);
+      const qx = lx * cs - y0 * sn, qy = lx * sn + y0 * cs + 1.1 * r + hov, mx = (a.sx === undefined ? 1 : a.sx) * whirl;
+      const S = cine.skull || (cine.skull = [0, 0]);
+      S[0] = a.x + a.rx.y + Math.cos(a.axis) * a.off.y + qx * mx * k;
+      S[1] = a.y + (a.bob || 0) + a.ry.y + Math.sin(a.axis) * a.off.y + qy * k;
+    }
 
     // the robe: a hood drooping forward to a peak at the back, narrow shoulders, flaring to the torn hem
     const back = -1.0 - 0.25 * sp;
@@ -499,6 +518,13 @@
     ctx.strokeStyle = hole; ctx.lineWidth = 0.025 * r; ctx.beginPath();
     for (let i = 0; i < 4; i++) { const x = (0.31 + i * 0.045) * r; ctx.moveTo(x, -0.91 * r); ctx.lineTo(x, -0.86 * r); }
     ctx.stroke();
+    if (cine && cine.hood > 0.01) {
+      // the hood pulled low: its dark over the skull
+      const ga = ctx.globalAlpha;
+      ctx.globalAlpha = ga * Math.min(1, cine.hood);
+      ctx.fillStyle = hole; ctx.beginPath(); ellipse(ctx, 0.34 * r, -1.06 * r, 0.22 * r, 0.27 * r, 0.15); ctx.fill();
+      ctx.globalAlpha = ga;
+    }
 
     // the scythe: the haft through the hand, the blade off its top, curving forward and down
     const hx = pose[0] * r, hy = pose[1] * r, th = pose[2];
@@ -525,23 +551,37 @@
   // face; while it moves they come down and reach for you (toward you, even up or down the screen), long
   // fingers curling, and under the veil there is a pale weeping mask, its mouth open. No scythe: its
   // hands are enough.
+  // Its entrance (render/intro-twins.js) sets a.cine: stone (0..1, apart from e.frozen: how far her hands are up
+  // over her face, 1 = the stone pose; between, they are lowering and the mask fades in), reach (0..1, apart from
+  // e.grabT) and facing (which way the hands go, apart from e.facing).
+  const STILL_FACE_FAR = [0.12, -0.9, 0.22, -1.24], STILL_FACE_NEAR = [-0.02, -0.78, 0.38, -1.2];
   RIG.still = (ctx, r, P, a, e) => {
     upright(ctx, a);
-    const ink = P.detail, bone = P.outline || P.fill, stone = !!e.frozen;
+    const cine = a.cine, cv = cine && cine.stone !== undefined ? V.clamp(cine.stone, 0, 1) : e.frozen ? 1 : 0;
+    const ink = P.detail, bone = P.outline || P.fill, stone = cv >= 1;
     const hole = ink === G(1) ? G(0) : ink;
-    const reach = e.grabT > 0 ? Math.min(1, e.grabT / 0.55) : 0;
+    const reach = cine && cine.reach !== undefined ? cine.reach : e.grabT > 0 ? Math.min(1, e.grabT / 0.55) : 0;
     // which way the hands go, in this mirrored space: toward you, tipped up or down the screen
-    const fy = Math.sin(e.facing), fx = Math.abs(Math.cos(e.facing));
+    const fa = cine && cine.facing !== undefined ? cine.facing : e.facing;
+    const fy = Math.sin(fa), fx = Math.abs(Math.cos(fa));
     const aim = V.clamp(Math.atan2(fy, fx), -1.0, 1.0);
     ctx.translate(0, -0.12 * r);
-    const arm = (sx, sy, ext, lift) => {
+    const arm = (sx, sy, ext, lift, F) => {
       const L = (1.1 + 0.8 * ext) * r, an = aim + lift;
-      const ex = sx + Math.cos(an) * L * 0.48, ey = sy + Math.sin(an) * L * 0.48 + 0.1 * r;
-      const hx = sx + Math.cos(an) * L, hy = sy + Math.sin(an) * L;
+      let ex = sx + Math.cos(an) * L * 0.48, ey = sy + Math.sin(an) * L * 0.48 + 0.1 * r;
+      let hx = sx + Math.cos(an) * L, hy = sy + Math.sin(an) * L;
+      let ca = Math.atan2(hy - ey, hx - ex), spread = 0.14 + 0.2 * reach, cl = (0.5 + 0.12 * reach) * r, curl = 0.5 - 0.4 * reach;
+      if (cv > 0) {
+        // part way between reaching and the stone pose (her hands over her face)
+        sx += (F[0] * r - sx) * cv; sy += (F[1] * r - sy) * cv;
+        ex += (0.5 * r - ex) * cv; ey += (-0.72 * r - ey) * cv;
+        hx += (F[2] * r - hx) * cv; hy += (F[3] * r - hy) * cv;
+        ca += V.angDiff(ca, -Math.PI / 2 - 0.15) * cv; spread += (0.12 - spread) * cv; cl += (0.42 * r - cl) * cv; curl += (-0.25 - curl) * cv;
+      }
       ctx.beginPath(); ctx.moveTo(sx, sy); ctx.lineTo(ex, ey); ctx.lineTo(hx, hy); limb(ctx, P, 0.15 * r, ink);
-      claws(ctx, P, ink, r, hx, hy, Math.atan2(hy - ey, hx - ex), 0.14 + 0.2 * reach, (0.5 + 0.12 * reach) * r, 0.5 - 0.4 * reach);
+      claws(ctx, P, ink, r, hx, hy, ca, spread, cl, curl);
     };
-    if (!stone) arm(0.08 * r, -0.92 * r, reach * 0.9, -0.14); // the far arm, behind the veil
+    if (!stone && cv < 0.5) arm(0.08 * r, -0.92 * r, reach * 0.9, -0.14, STILL_FACE_FAR); // the far arm, behind the veil
 
     // the veil: a tall hood over a hunched head, falling straight to a heavy hem (stone does not flutter)
     ctx.beginPath();
@@ -565,6 +605,8 @@
     // the face under the veil: dark; while it moves, a pale mask weeping dark from long eyes, mouth open
     ctx.fillStyle = hole; ctx.beginPath(); ellipse(ctx, 0.28 * r, -1.36 * r, 0.23 * r, 0.31 * r, 0.12); ctx.fill();
     if (!stone) {
+      const ga = ctx.globalAlpha;
+      if (cv > 0) ctx.globalAlpha = ga * (1 - cv); // (the mask fading in as her hands come down)
       ctx.fillStyle = bone; ctx.beginPath(); ellipse(ctx, 0.33 * r, -1.33 * r, 0.14 * r, 0.23 * r, 0.06); ctx.fill();
       ctx.fillStyle = hole; ctx.beginPath();
       ellipse(ctx, 0.28 * r, -1.41 * r, 0.03 * r, 0.075 * r, 0); ellipse(ctx, 0.4 * r, -1.4 * r, 0.026 * r, 0.07 * r, 0);
@@ -575,12 +617,15 @@
       ctx.moveTo(0.4 * r, -1.34 * r); ctx.quadraticCurveTo(0.41 * r, -1.26 * r, 0.4 * r, -1.17 * r);
       ctx.stroke();
       ctx.fillStyle = bone; ctx.beginPath(); circle(ctx, 0.28 * r, -1.42 * r, 0.014 * r); circle(ctx, 0.4 * r, -1.41 * r, 0.012 * r); ctx.fill();
-      arm(0.02 * r, -0.78 * r, reach, 0.1); // the near arm
+      if (cv > 0) ctx.globalAlpha = ga;
+      if (cv >= 0.5) arm(0.08 * r, -0.92 * r, reach * 0.9, -0.14, STILL_FACE_FAR); // (the far arm still up at her face: over the veil)
+      arm(0.02 * r, -0.78 * r, reach, 0.1, STILL_FACE_NEAR); // the near arm
     } else {
       // both hands pressed over the face, the long fingers up over the brow
-      for (const [sx, sy, hx, hy] of [[0.12, -0.9, 0.22, -1.24], [-0.02, -0.78, 0.38, -1.2]]) {
-        ctx.beginPath(); ctx.moveTo(sx * r, sy * r); ctx.lineTo(0.5 * r, -0.72 * r); ctx.lineTo(hx * r, hy * r); limb(ctx, P, 0.15 * r, ink);
-        claws(ctx, P, ink, r, hx * r, hy * r, -Math.PI / 2 - 0.15, 0.12, 0.42 * r, -0.25);
+      for (let i = 0; i < 2; i++) {
+        const F = i ? STILL_FACE_NEAR : STILL_FACE_FAR; // (no arrays made per frame: she is stone most of the time)
+        ctx.beginPath(); ctx.moveTo(F[0] * r, F[1] * r); ctx.lineTo(0.5 * r, -0.72 * r); ctx.lineTo(F[2] * r, F[3] * r); limb(ctx, P, 0.15 * r, ink);
+        claws(ctx, P, ink, r, F[2] * r, F[3] * r, -Math.PI / 2 - 0.15, 0.12, 0.42 * r, -0.25);
       }
     }
   };
@@ -770,7 +815,15 @@
   const MO_SACK = new Float64Array(60); // her outline: 30 points
   const MO_KEYS = []; for (let i = 0; i < MO_N; i++) MO_KEYS.push('k' + i); // (spike spring keys, built once)
   const MO_NOBIRTH = { birthT: 0 };
-  const MO_STILL = { size: 1, fan: 0, rib: 0, eye: 0, maw: 0, shake: 0, lunge: 0, str: 0, heave: 0, open: 0, spk: [] };
+  const MO_STILL = { size: 1, fan: 0, rib: 0, eye: 0, maw: 0, shake: 0, lunge: 0, str: 0, heave: 0, open: 0, hL: 0, hR: 0, oL: 0, oR: 0, shut: 0, spk: [] };
+  // Her entrance (src/render/intro-mother.js) poses her through a.cine (null: she is exactly as in the fight):
+  //   e         a fake attack state to pose from in place of her own (her ring wind-up and slam keep the fight's poses)
+  //   size, fan, rib, eye, maw, shake   added to her targets (size may go far below her attack range: -0.75 is a
+  //             body a quarter her size, curled under her heap); sf, sz: the size spring's rate and damping
+  //   hL, hR    each flank's heave, added (her left is her +1.1 side, where a brood's first rat rises); up to ~2
+  //   oL, oR    each flank slit's opening, 0..2 (past 1 the slit is wider and longer than the brood tell's)
+  //   shut      eyes shut, 0..1;  spk: each spike's share of its length (0: under the surface), spkF: the crown's rate
+  //   br        her breath (a fraction of her radius) in place of the 1.5% she breathes in the fight
   function solveMother(a, e) {
     const r = a.r, t = a.t;
     // a dash afterimage (fx.stamp) has no springs of its own: it holds the pose her targets name
@@ -787,9 +840,10 @@
     if ((e.broodN || 0) > mo.brood) mo.birthT = MO_BIRTH; // rats rising (bosses.js counts the ones it raises)
     mo.brood = e.broodN || 0;
     if (mo.birthT > 0) mo.birthT -= dt;
-    const T = motherTargets(e, mo), ch = mo.ch;
-    const snap = e.state === 'strike' && mo.was !== 'strike' && e.atk && (e.atk.kind === 'blast' || e.atk.kind === 'ring');
-    mo.was = e.state;
+    const c = a.cine, ce = c && c.e ? c.e : e; // (her entrance's pose, if one is playing)
+    const T = motherTargets(ce, mo), ch = mo.ch;
+    const snap = ce.state === 'strike' && mo.was !== 'strike' && ce.atk && (ce.atk.kind === 'blast' || ce.atk.kind === 'ring');
+    mo.was = ce.state;
     const S = (key, v, f, z) => { if (snap && ch[key]) { ch[key].x = v; ch[key].v = 0; } return stSpring(ch, key, v, f || T.f, z || T.z, dt); };
     // a hit taken rattles her crown (presentation only, so Math.random)
     if ((a.flash || 0) > mo.flash + 0.01) { for (let i = 0; i < MO_N; i++) { const c = ch[MO_KEYS[i]]; if (c) c.v += (Math.random() - 0.3) * 6; } if (ch.size) ch.size.v -= 1.4; }
@@ -800,15 +854,34 @@
     let dd = (e.dist || 0) - mo.ld; mo.ld = e.dist || 0; if (!(dd >= 0) || dd > 200) dd = 0;
     mo.ph = (mo.ph + dd / (2.2 * r)) % 1;
     const P2 = mo.ph * TAU, M = mo.M;
-    M.size = 1 + S('size', T.size);
-    M.fan = S('fan', T.fan); M.rib = S('rib', T.rib); M.eye = S('eye', T.eye);
-    M.maw = Math.max(0, S('maw', T.maw)); M.shake = S('shake', T.shake, 8, 1);
+    if (!c) {
+      M.size = 1 + S('size', T.size);
+      M.fan = S('fan', T.fan); M.rib = S('rib', T.rib); M.eye = S('eye', T.eye);
+      M.maw = Math.max(0, S('maw', T.maw)); M.shake = S('shake', T.shake, 8, 1);
+    } else {
+      M.size = Math.max(0.05, 1 + S('size', T.size + (c.size || 0), c.sf, c.sz));
+      M.fan = S('fan', T.fan + (c.fan || 0)); M.rib = S('rib', T.rib + (c.rib || 0)); M.eye = S('eye', T.eye + (c.eye || 0));
+      M.maw = Math.max(0, S('maw', T.maw + (c.maw || 0))); M.shake = S('shake', T.shake + (c.shake || 0), 8, 1);
+    }
     M.lunge = S('lunge', T.lunge) + Math.sin(P2) * 0.06 * run;
     M.str = S('str', T.str) + Math.cos(P2) * 0.04 * run;
-    M.heave = Math.max(0, S('heave', T.heave, 4, 0.6));
+    const hv = S('heave', T.heave, 4, 0.6);
+    M.heave = Math.max(0, hv);
     M.open = mo.birthT > 0 ? Math.sin(Math.PI * Math.min(1, (1 - mo.birthT / MO_BIRTH) * 1.6)) : 0;
+    if (!c) { M.hL = M.hR = M.heave; M.oL = M.oR = M.open; M.shut = 0; }
+    else {
+      M.hL = Math.max(0, hv + S('hL', c.hL || 0, 4, 0.6)); M.hR = Math.max(0, hv + S('hR', c.hR || 0, 4, 0.6));
+      M.oL = Math.max(M.open, c.oL || 0); M.oR = Math.max(M.open, c.oR || 0);
+      M.shut = V.clamp(S('shut', c.shut || 0, 7, 1), 0, 1);
+    }
     // each spike on its own spring (a little out of step, so they rattle), a ripple running through them as she crawls
-    for (let i = 0; i < MO_N; i++) M.spk[i] = S(MO_KEYS[i], 1 + T.spk + Math.sin(P2 - i * 0.7) * 0.09 * run, T.f * (0.75 + 0.12 * (i % 3)), T.z * 0.75);
+    const kf = c && c.spkF ? c.spkF : 1;
+    for (let i = 0; i < MO_N; i++) {
+      let tg = 1 + T.spk + Math.sin(P2 - i * 0.7) * 0.09 * run;
+      if (c && c.spk) tg *= c.spk[i];
+      M.spk[i] = S(MO_KEYS[i], tg, T.f * (0.75 + 0.12 * (i % 3)) * kf, T.z * 0.75);
+      if (c) M.spk[i] = Math.max(0, M.spk[i]);
+    }
     return M;
   }
   RIG.mother = (ctx, r, P, a, e) => {
@@ -819,13 +892,14 @@
     ctx.translate(M.lunge * r + jx, jy);
     ctx.scale(M.size * (1 + M.str), M.size * (1 - 0.5 * M.str));
     // her body: a sack that breathes, and swells at the flanks before a brood
-    const N = MO_SACK.length / 2, br = 0.015 * Math.sin(t * 1.6), Q = MO_SACK, ghost = !a.rx;
+    const cine = a.cine, hL = M.hL, hR = M.hR; // (her entrance: see solveMother)
+    const N = MO_SACK.length / 2, br = cine && cine.br !== undefined ? cine.br : 0.015 * Math.sin(t * 1.6), Q = MO_SACK, ghost = !a.rx;
     ctx.beginPath();
-    if (M.heave < 0.002) circle(ctx, 0, 0, r * (1 + br)); // (no swell: just a circle, as every afterimage is)
+    if (hL < 0.002 && hR < 0.002) circle(ctx, 0, 0, r * (1 + br)); // (no swell: just a circle, as every afterimage is)
     else {
       for (let i = 0; i < N; i++) {
         const th = (i / N) * TAU, d1 = V.angDiff(th, 1.1) / 0.36, d2 = V.angDiff(th, -1.1) / 0.36;
-        const R = r * (1 + br + M.heave * 0.18 * (Math.exp(-d1 * d1) + Math.exp(-d2 * d2)));
+        const R = r * (1 + br + (hL === hR ? hL * 0.18 * (Math.exp(-d1 * d1) + Math.exp(-d2 * d2)) : 0.18 * (hL * Math.exp(-d1 * d1) + hR * Math.exp(-d2 * d2))));
         Q[2 * i] = Math.cos(th) * R; Q[2 * i + 1] = Math.sin(th) * R;
       }
       // a smooth loop through the midpoints (each point the control of its curve)
@@ -837,14 +911,17 @@
     // crown of bone spikes: the fan folds in, or sweeps back
     ctx.beginPath();
     const fanH = V.clamp(0.7 + M.fan, 0.3, 0.94) * Math.PI;
+    let spikes = 0;
     for (let i = 0; i < MO_N; i++) {
       const an = Math.PI + (i / (MO_N - 1) - 0.5) * 2 * fanH, b = 0.92 * r;
       const L = (1.38 + 0.06 * Math.sin(t * 3 + i)) * M.spk[i] * r;
+      if (cine && L < b + 0.06 * r) continue; // (in her entrance a spike shorter than its base is under the surface)
       ctx.moveTo(Math.cos(an - 0.09) * b, Math.sin(an - 0.09) * b);
       ctx.lineTo(Math.cos(an) * L, Math.sin(an) * L);
       ctx.lineTo(Math.cos(an + 0.09) * b, Math.sin(an + 0.09) * b);
+      spikes++;
     }
-    paint(ctx, P);
+    if (spikes) paint(ctx, P);
     if (ghost) { ctx.restore(); return; } // a faint afterimage is her silhouette alone
     // ribs: they tighten as she draws in, and spring wide with the blast; her flanks split as the rats come
     ctx.strokeStyle = ink; ctx.lineWidth = 0.07 * r; ctx.lineCap = 'round';
@@ -854,13 +931,14 @@
     ctx.moveTo(-0.62 * r, 0); ctx.lineTo(0.62 * r, 0);
     ctx.stroke();
     ctx.fillStyle = ink; ctx.beginPath();
-    if (M.open > 0.1) { // (each slit at least ~1.5 px wide: no slivers)
-      const w = 0.06 * r * M.open + 0.025 * r, cx = Math.cos(1.1) * 0.84 * r, cy = Math.sin(1.1) * 0.84 * r;
-      ellipse(ctx, cx, cy, w, 0.21 * r, 1.1); ellipse(ctx, cx, -cy, w, 0.21 * r, -1.1);
+    if (M.oL > 0.1 || M.oR > 0.1) { // (each slit at least ~1.5 px wide: no slivers; past 1 (her entrance) longer too)
+      const cx = Math.cos(1.1) * 0.84 * r, cy = Math.sin(1.1) * 0.84 * r;
+      if (M.oL > 0.1) ellipse(ctx, cx, cy, 0.06 * r * M.oL + 0.025 * r, M.oL > 1 ? 0.21 * r * (1 + 0.3 * (M.oL - 1)) : 0.21 * r, 1.1);
+      if (M.oR > 0.1) ellipse(ctx, cx, -cy, 0.06 * r * M.oR + 0.025 * r, M.oR > 1 ? 0.21 * r * (1 + 0.3 * (M.oR - 1)) : 0.21 * r, -1.1);
     }
-    // eyes: they blink, widen as she winds up, squint when she reels
+    // eyes: they blink, widen as she winds up, squint when she reels (and stay shut while her entrance has her asleep)
     const bp = (t + (e.id || 0) * 1.3) % 3.7, blink = M.eye < 0.25 && bp < 0.16 ? Math.sin((Math.PI * bp) / 0.16) : 0;
-    const er = 0.12 * r * (1 + 0.45 * Math.max(0, M.eye)), ery = er * (1 - 0.9 * blink) * (M.eye < 0 ? Math.max(0, 1 + M.eye * 0.85) : 1);
+    const er = 0.12 * r * (1 + 0.45 * Math.max(0, M.eye)), ery = er * (1 - 0.9 * blink) * (M.eye < 0 ? Math.max(0, 1 + M.eye * 0.85) : 1) * (cine ? 1 - M.shut : 1);
     // a shut eye is a flat bar (an ellipse that thin is a slow path in Firefox)
     if (ery < 0.04 * r) { ctx.rect(0.62 * r - er, -0.375 * r, 2 * er, 0.03 * r); ctx.rect(0.62 * r - er, 0.345 * r, 2 * er, 0.03 * r); }
     else { ellipse(ctx, 0.62 * r, -0.36 * r, er, ery, 0); ellipse(ctx, 0.62 * r, 0.36 * r, er, ery, 0); }
@@ -876,23 +954,37 @@
   // Three bodies, one skull. Each is a handful of batched paths (no nested rigs, no gradients): the final
   // fight draws them every frame alongside a full court, so they stay as cheap as a brute.
   // a skull seen from above, crowned: (hx, 0) is its centre, R its radius, facing +x
-  function kingSkull(ctx, hx, R, P, a, crowned) {
+  // c: his entrance's inputs (a.cine, see RIG.king), or none
+  function kingSkull(ctx, hx, R, P, a, crowned, c) {
     ctx.beginPath(); circle(ctx, hx, 0, R); paint(ctx, P);
     ctx.fillStyle = P.detail;
     ctx.beginPath();
     ellipse(ctx, hx + 0.5 * R, -0.36 * R, 0.24 * R, 0.2 * R, 0.3); ellipse(ctx, hx + 0.5 * R, 0.36 * R, 0.24 * R, 0.2 * R, -0.3);
     ctx.moveTo(hx + 0.82 * R, 0); ctx.lineTo(hx + 0.98 * R, -0.08 * R); ctx.lineTo(hx + 0.98 * R, 0.08 * R); ctx.closePath();
     ctx.fill();
+    // a light in each socket (his entrance): a soft glow (c.glow, a sprite) and a bright point
+    if (c && c.eyes > 0.01) {
+      const ev = c.eyes, ex = hx + 0.52 * R, ey = 0.36 * R;
+      const L = 1.3 * R * Math.min(1.6, ev);
+      if (c.glow && L >= 1) {
+        ctx.globalAlpha = Math.min(1, 0.55 * ev);
+        ctx.drawImage(c.glow, ex - L / 2, -ey - L / 2, L, L); ctx.drawImage(c.glow, ex - L / 2, ey - L / 2, L, L);
+        ctx.globalAlpha = 1;
+      }
+      const d = 0.085 * R * Math.min(1.7, ev);
+      if (d > 0.6) { ctx.fillStyle = G(1); ctx.beginPath(); circle(ctx, ex, -ey, d); circle(ctx, ex, ey, d); ctx.fill(); }
+    }
     if (!crowned) return;
-    // the crown: a band of bone and seven tines, seen from above
+    // the crown: a band of bone and seven tines, seen from above (c.tine: their length, 0 short; c.tineDim: dark)
+    const t0 = c ? 1.08 + 0.42 * c.tine : 1.5, tw = c ? Math.max(0, Math.min(1, c.tine)) : 1;
     ctx.beginPath();
     for (let i = 0; i < 7; i++) {
-      const an = (i / 7) * TAU + 0.2, b = 0.95 * R, tip = (1.5 + 0.06 * Math.sin(a.t * 2 + i)) * R;
+      const an = (i / 7) * TAU + 0.2, b = 0.95 * R, tip = (t0 + 0.06 * Math.sin(a.t * 2 + i) * tw) * R;
       ctx.moveTo(hx + Math.cos(an - 0.2) * b, Math.sin(an - 0.2) * b);
       ctx.lineTo(hx + Math.cos(an) * tip, Math.sin(an) * tip);
       ctx.lineTo(hx + Math.cos(an + 0.2) * b, Math.sin(an + 0.2) * b);
     }
-    ctx.fillStyle = P.outline || P.fill; ctx.fill();
+    ctx.fillStyle = c && c.tineDim > 0.001 ? G(1 - 0.7 * Math.min(1, c.tineDim)) : P.outline || P.fill; ctx.fill();
     ctx.strokeStyle = P.detail; ctx.lineWidth = 0.1 * R; ctx.stroke();
     ctx.beginPath(); ctx.arc(hx, 0, 1.02 * R, 0, TAU); ctx.stroke();
   }
@@ -938,8 +1030,9 @@
     ctx.moveTo(-0.15 * r + Math.cos(-1.1) * 0.62 * r, Math.sin(-1.1) * 0.62 * r); ctx.arc(-0.15 * r, 0, 0.62 * r, -1.1, 1.1);
     ctx.moveTo(-0.15 * r + Math.cos(-1.0) * 0.48 * r, Math.sin(-1.0) * 0.48 * r); ctx.arc(-0.15 * r, 0, 0.48 * r, -1.0, 1.0);
     ctx.stroke();
-    // the scepter: raised and burning while he casts
-    const cast = kind === 'cast' ? prog : 0;
+    // the scepter: raised and burning while he casts (his entrance: c.lift, 1 raised, negative brought down past rest)
+    const c = a.cine;
+    const cast = c ? c.lift : kind === 'cast' ? prog : 0;
     const sx = 0.3 * r, sy = 0.78 * r, sa = 0.35 - cast * 0.5, SL = (1.25 + 0.25 * cast) * r;
     const ox = sx + Math.cos(sa) * SL, oy = sy + Math.sin(sa) * SL;
     ctx.strokeStyle = P.outline || P.fill; ctx.lineWidth = 0.1 * r;
@@ -955,7 +1048,11 @@
       ctx.beginPath(); ctx.moveTo(lx + 1.3 * r, ly - 0.14 * r); ctx.lineTo(lx + 1.75 * r, ly); ctx.lineTo(lx + 1.3 * r, ly + 0.14 * r); ctx.closePath();
       ctx.fillStyle = P.outline || P.fill; ctx.fill();
     }
-    kingSkull(ctx, -0.12 * r, 0.36 * r, P, a, true);
+    // his entrance (intro-king.js sets a.cine): bow 0..1 (the skull drawn back and down into the mantle), tine
+    // 0..1 (the crown's tines, short at 0) and tineDim 0..1 (their shade, dark at 1), eyes 0..2 (a light in each
+    // socket, 2 the flare; glow: its sprite), lift (the scepter). With no a.cine he draws as always.
+    if (c) kingSkull(ctx, -0.12 * r - 0.3 * r * c.bow, 0.36 * r * (1 - 0.2 * c.bow), P, a, true, c);
+    else kingSkull(ctx, -0.12 * r, 0.36 * r, P, a, true);
   };
 
   // ---- the King standing: the hollow crown (risen) and his steed (unthroned), drawn side-on like the twins
@@ -1650,18 +1747,26 @@
   // palm), raise (the lantern high, the hand up), kneel; e.dying for his last breath. Drawn with his feet
   // at +r. Every pose eases in on springs; his hood's point and his ragged hem trail behind his motion,
   // and the lantern swings from its hook. The state lives on a.nk and runs on a.t.
+  // His end (scene.js sets a.cine): flame (the lantern's flame, 0 = out), mine (it burns with your soul),
+  // eyes (0..1 open), bow (his head sinks: extra lean), spark (0..1: your fire running down cord and crook
+  // into his hand), still (no breath). His entrance (render/intro-necro.js) adds: pose (overrides e.pose),
+  // kneelF (the kneel spring's Hz: he stands slower), sparkUp (0..1: his own fire climbing hand -> crook -> hook ->
+  // lantern), breathPh (0..1: where his breath's cycle is; the cycle keeps that offset after). The rig leaves a.lant,
+  // a.grip, a.hood and (while sparkUp runs) a.sparkAt: where the lantern hangs, where his hand holds the crook, his
+  // hood's dark and the spark's head (local: feet at +r, before mirroring).
   function solveNecro(a, e) {
     const r = a.r, t = a.t;
     const nk = a.nk || (a.nk = { lt: t, ch: {}, lag: {} });
     const dt = V.clamp(t - nk.lt, 0, 0.05); nk.lt = t;
-    const ch = nk.ch, pose = e.pose || 'idle';
+    const ch = nk.ch, cine = a.cine, pose = (cine && cine.pose) || e.pose || 'idle';
     const raise = stSpring(ch, 'ra', pose === 'raise' ? 1 : 0, 2.6, 0.7, dt), cast = stSpring(ch, 'ca', pose === 'cast' ? 1 : 0, 3.6, 0.62, dt);
-    const kneel = stSpring(ch, 'kn', pose === 'kneel' ? 1 : 0, 2.2, 0.85, dt), walk = stSpring(ch, 'wa', pose === 'walk' ? 1 : 0, 3, 1, dt);
+    const kneel = stSpring(ch, 'kn', pose === 'kneel' ? 1 : 0, (cine && cine.kneelF) || 2.2, 0.85, dt), walk = stSpring(ch, 'wa', pose === 'walk' ? 1 : 0, 3, 1, dt);
     const dy = stSpring(ch, 'dy', e.dying ? 1 : 0, 1.2, 1, dt);
     const ph = (e.dist || 0) / (0.5 * r);
     const bob = Math.abs(Math.sin(ph)) * 0.05 * r * walk;
     const sway = Math.sin(t * 1.3) * 0.05 * r + Math.sin(ph) * 0.04 * r * walk;
-    const lean = 0.16 * walk + 0.12 * cast - 0.1 * raise + 0.25 * dy + 0.08 * kneel;
+    const bow = stSpring(ch, 'bw', cine ? cine.bow || 0 : 0, 2.4, 0.6, dt);
+    const lean = 0.16 * walk + 0.12 * cast - 0.1 * raise + 0.25 * dy + 0.08 * kneel + bow;
     const sy = 1 - 0.3 * kneel - 0.06 * dy;
     // a point of him (×r, feet at 0): squashed as he kneels, sheared by his lean, swaying
     const Bp = (x, y) => { const hy = -y * sy; return [x * r + hy * r * lean * 0.3 + sway * hy / 3.2, y * r * sy - bob]; };
@@ -1673,10 +1778,10 @@
     const k1 = V.clamp(cast, 0, 1.2), k2 = V.clamp(raise, 0, 1.2), idleH = Bp(0.18, -1.25), castH = Bp(1.35, -2.1), raiseH = Bp(-0.35, -3.55);
     let hx = lerp(idleH[0], castH[0], k1), hy = lerp(idleH[1], castH[1], k1);
     hx = lerp(hx, raiseH[0], k2); hy = lerp(hy, raiseH[1], k2);
-    const glow = (1 + 0.6 * V.clamp(raise, 0, 1) + 0.3 * V.clamp(cast, 0, 1)) * (1 - 0.7 * dy);
+    const glow = cine && cine.flame !== undefined ? cine.flame : (1 + 0.6 * V.clamp(raise, 0, 1) + 0.3 * V.clamp(cast, 0, 1)) * (1 - 0.7 * dy);
     const wind = [-(0.3 * walk + 0.06 * cast) * r, (-0.12 * raise + 0.04 * kneel) * r];
-    const blink = (t % 4.3) < 0.12 || dy > 0.6 ? 0.2 : 1;
-    return { r, t, dt, bk: nk, Bp, cb, ctop, grip, hand: [hx, hy], raise, cast, dy, glow, wind, blink, sway, sy };
+    const blink = ((t % 4.3) < 0.12 || (dy > 0.6 && !cine) ? 0.2 : 1) * (cine && cine.eyes !== undefined ? cine.eyes : 1);
+    return { r, t, dt, bk: nk, Bp, cb, ctop, grip, hand: [hx, hy], raise, cast, dy, glow, wind, blink, sway, sy, cine };
   }
   RIG.necro = (ctx, r, P, a, e) => {
     upright(ctx, a);
@@ -1705,10 +1810,13 @@
     q = Bp(0.25, -1.5); ctx.moveTo(q[0], q[1]); q = Bp(0.35, -0.1); ctx.lineTo(q[0], q[1]); ctx.stroke();
     // the hood's dark, and his eyes: living, they glint (and close, now and then)
     const hc = Bp(0.28, -2.45), look = K.sway * 0.3, er = 0.05 * r, b = K.blink;
+    a.hood = hc;
     ctx.fillStyle = hole; ctx.beginPath(); ctx.ellipse(hc[0], hc[1], 0.3 * r, 0.36 * r * K.sy, 0.2, 0, TAU); ctx.fill();
-    ctx.fillStyle = K.dy > 0.5 ? G(0.5) : G(1); ctx.beginPath();
-    ellipse(ctx, hc[0] + 0.12 * r + look, hc[1] - 0.04 * r, er, er * b, 0); ellipse(ctx, hc[0] - 0.06 * r + look, hc[1] - 0.02 * r, er, er * b, 0);
-    ctx.fill();
+    if (b > 0.05) {
+      ctx.fillStyle = K.dy > 0.5 ? G(0.5) : G(1); ctx.beginPath();
+      ellipse(ctx, hc[0] + 0.12 * r + look, hc[1] - 0.04 * r, er, er * b, 0); ellipse(ctx, hc[0] - 0.06 * r + look, hc[1] - 0.02 * r, er, er * b, 0);
+      ctx.fill();
+    }
     // the crook and its hook; the lantern swings from it
     const top = K.ctop, hk = [top[0] + 0.5 * r, top[1] - 0.25 * r];
     ctx.strokeStyle = bone; ctx.lineWidth = 0.12 * r;
@@ -1720,11 +1828,52 @@
     ctx.fillStyle = hole; ctx.lineWidth = 0.06 * r;
     ctx.beginPath(); ctx.rect(lx - 0.2 * r, ly - 0.25 * r, 0.4 * r, 0.5 * r); ctx.fill(); ctx.moveTo(lx, ly - 0.25 * r); ctx.lineTo(lx, ly + 0.25 * r); ctx.stroke();
     const g = K.glow, f = 1 + 0.18 * Math.sin(t * 13) + 0.1 * Math.sin(t * 7.3), sz = 0.14 * r * Math.min(1.5, g), fy = ly + 0.18 * r;
+    const al = a.lant || (a.lant = [0, 0]); al[0] = lx; al[1] = ly; a.grip = K.grip;
+    const mine = K.cine && K.cine.mine;
     ctx.fillStyle = bone; ctx.beginPath();
     ctx.moveTo(lx - 0.26 * r, ly - 0.28 * r); ctx.lineTo(lx, ly - 0.42 * r); ctx.lineTo(lx + 0.26 * r, ly - 0.28 * r); ctx.closePath();
-    ctx.moveTo(lx, fy - sz * 1.9 * f); ctx.quadraticCurveTo(lx + sz * 0.9, fy - sz * 0.4, lx, fy); ctx.quadraticCurveTo(lx - sz * 0.9, fy - sz * 0.4, lx, fy - sz * 1.9 * f);
+    if (g > 0.03 && !mine) { ctx.moveTo(lx, fy - sz * 1.9 * f); ctx.quadraticCurveTo(lx + sz * 0.9, fy - sz * 0.4, lx, fy); ctx.quadraticCurveTo(lx - sz * 0.9, fy - sz * 0.4, lx, fy - sz * 1.9 * f); }
     ctx.fill();
+    if (mine && g > 0.03) {
+      // your soul in his lantern: the spirit's own flame, small (light outer, dark inner, light core)
+      const fs = 0.016 * r * Math.min(2.2, g);
+      ctx.save(); ctx.translate(lx, ly + 0.05 * r); ctx.scale(fs, fs);
+      flamePath(ctx, 10, a, 0, 0, t); ctx.fillStyle = bone; ctx.fill();
+      ctx.scale(0.55, 0.55); flamePath(ctx, 10, a, 0, 0, t + 3.3); ctx.fillStyle = hole; ctx.fill();
+      ctx.fillStyle = bone; ctx.beginPath(); circle(ctx, 0, 0, 4.2 * (1 + 0.15 * Math.sin(t * 9))); ctx.fill();
+      ctx.restore();
+    }
     if (g > 0.5) { ctx.strokeStyle = G(0.5); ctx.lineWidth = 0.04 * r; ctx.beginPath(); circle(ctx, lx, ly, 0.55 * r * g); ctx.stroke(); }
+    // your fire runs down the cord and the crook into his hand
+    const spk = K.cine ? K.cine.spark : -1;
+    if (spk >= 0 && spk <= 1) {
+      const pts = [[lx, ly], hk, top, K.grip], L = [0];
+      for (let i = 1; i < 4; i++) L.push(L[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+      ctx.fillStyle = bone; ctx.beginPath();
+      for (let j = 0; j < 5; j++) {
+        const d = V.clamp(spk * L[3] - j * 3, 0, L[3]);
+        let i = 1; while (i < 3 && L[i] < d) i++;
+        const k = (d - L[i - 1]) / ((L[i] - L[i - 1]) || 1), px = pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * k, py = pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * k;
+        circle(ctx, px, py, r * (0.16 - j * 0.025));
+      }
+      ctx.fill();
+    }
+    // his entrance: his own fire climbs the other way, up from his hand, the crook, round the hook, down the cord
+    const spu = K.cine ? K.cine.sparkUp : -1;
+    if (spu >= 0 && spu <= 1) {
+      const pts = [K.grip, top, hk, [lx, ly]], L = [0];
+      for (let i = 1; i < 4; i++) L.push(L[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+      const sa = a.sparkAt || (a.sparkAt = [0, 0]);
+      ctx.fillStyle = bone; ctx.beginPath();
+      for (let j = 0; j < 5; j++) {
+        const d = V.clamp(spu * L[3] - j * 3, 0, L[3]);
+        let i = 1; while (i < 3 && L[i] < d) i++;
+        const k = (d - L[i - 1]) / ((L[i] - L[i - 1]) || 1), px = pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * k, py = pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * k;
+        if (!j) { sa[0] = px; sa[1] = py; }
+        circle(ctx, px, py, r * (0.16 - j * 0.025));
+      }
+      ctx.fill();
+    }
     // the hand on the crook, and (casting, raising) the other hand out, a ring at its palm
     ctx.strokeStyle = bone; ctx.lineWidth = 0.26 * r; ctx.lineCap = 'round';
     q = Bp(0.4, -1.95); ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(K.grip[0], K.grip[1]); ctx.stroke();
@@ -1736,8 +1885,10 @@
       if (out > 0.4) { ctx.strokeStyle = G(0.85); ctx.lineWidth = 0.05 * r; ctx.beginPath(); circle(ctx, K.hand[0], K.hand[1], Math.round((0.3 + 0.06 * Math.sin(t * 20)) * r * out * 2) / 2); ctx.stroke(); }
     }
     // his breath: a few puffs leaving the hood every couple of seconds, drifting up and away
-    const ph = (t % 2.4) / 2.4;
-    if (ph < 0.55) {
+    // (his entrance sets where the cycle is, cine.breathPh, so his first puff leaves as he stands; it keeps the offset)
+    if (K.cine && K.cine.breathPh !== undefined) K.bk.bo = K.cine.breathPh * 2.4 - t;
+    const bo = K.bk.bo, ph = bo === undefined ? (t % 2.4) / 2.4 : ((((t + bo) % 2.4) + 2.4) % 2.4) / 2.4;
+    if (ph < 0.55 && !(K.cine && K.cine.still)) {
       const u = ph / 0.55, mx = hc[0] + 0.3 * r, my = hc[1] + 0.15 * r;
       for (let i = 0; i < 3; i++) {
         const k = u - i * 0.12; if (k <= 0) continue;

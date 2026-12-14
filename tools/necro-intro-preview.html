@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · The Necromancer's entrance</title>
+<style>
+  body { background: #111; color: #e8e0cc; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 24px; }
+  h1 { letter-spacing: .3em; font-size: 15px; margin: 0 0 4px; }
+  h2 { letter-spacing: .15em; font-size: 13px; margin: 18px 0 4px; }
+  .note { opacity: .7; font-size: 12px; margin: 0 0 10px; max-width: 1000px; }
+  .cell { border: 1px solid #333; display: inline-block; position: relative; isolation: isolate; line-height: 0; }
+  .cell .tint, .cell .hud { position: absolute; left: 0; top: 0; width: 880px; height: 560px; pointer-events: none; }
+  canvas { display: block; background: #000; cursor: pointer; }
+  canvas.hud { background: transparent; }
+  a { color: #e8e0cc; }
+  .pick a { margin-right: 14px; opacity: .55; }
+  .pick a.on { opacity: 1; text-decoration: none; border-bottom: 1px solid; }
+  .bar { margin: 10px 0 8px; }
+  .bar button { background: #1a1a1a; color: #e8e0cc; border: 1px solid #3a3a3a; font: inherit; font-size: 12px; padding: 3px 10px; margin: 0 6px 4px 0; cursor: pointer; opacity: .6; }
+  .bar button.on { border-color: #e8e0cc; opacity: 1; }
+  .bar .gap { display: inline-block; width: 18px; }
+</style>
+</head>
+<body>
+<h1>THE NECROMANCER · HIS ENTRANCE</h1>
+<p class="note">A mockup of the last floor's first seconds, before the fight: three takes, each ending on the exact state the fight starts in (the procession at its start spot, him on the palanquin with his lantern lit, you at the bottom of the hall). It rhymes with his end (take (b), the lantern): there your soul relit his lantern and its spark ran down the crook into his hand; here his own spark climbs the crook and lights it. His figure is the same local copy of his rig as in necro-end-preview.html; his carriers and your body are drawn by the game's own code. The post pass's ink &amp; bone tint is applied. Click the picture to restart.</p>
+<div class="pick" id="pick"></div>
+<div class="bar" id="bar"></div>
+<h2 id="tname"></h2>
+<div class="cell" id="stage"></div>
+<p class="note" id="desc"></p>
+<p class="note">keys: 1 2 3 (or a b c) pick a take · r first sighting / repeat · s skip · space restart</p>
+
+<script src="../src/vec.js"></script>
+<script src="../src/data/bodies.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script>
+// =========================================================================================================
+// What the real build would need (none of this exists yet; the fight-start state itself is unchanged):
+//  RIG (src/anim/rigs.js, RIG.necro / solveNecro, read from a.cine as his end already does):
+//   - a.cine.sparkUp  0..1: his spark runs UP grip -> crook top -> hook -> lantern (the reverse of cine.spark)
+//   - a.cine.flame    (exists) 0 out, then the catch 0 -> 1.6 -> 1
+//   - a.cine.eyes     (exists) 0 shut in the hood, opening to 1
+//   - a.cine.bow      (exists) his head sunk while he kneels asleep (B, A)
+//   - a.cine.still    (exists) no breath until he stands; plus a.cine.breathPh (0..1) so his first puff
+//                     leaves the hood the moment he stands, not wherever t % 2.4 happens to be
+//   - a.cine.kneelF   the kneel spring's frequency (he stands slower than he kneels: 1.4 Hz, not 2.2)
+//   - e.pose          kneel -> idle -> raise -> idle (all exist), set by the cinematic, not the AI
+//  SCENE (src/render/scene.js, drawProcession / drawPalanquinBody, from a new s.necro.intro):
+//   - pal.heave       0 resting on the floor .. 1 carried (overshoots to ~1.15): palanquin and him drawn
+//                     LIFT*(1-heave) px lower (LIFT 16), the shadow staying put
+//   - pal.alpha, pal.rise   (C) the palanquin surfacing out of the floor: alpha 0..1, scale 0.72..1
+//   - pal.candles[4]  per candle 0 unlit (a stub, no flame) .. catch 1.6 .. 1; catch order nearest the
+//                     lantern first; a spark flies lantern -> candle over the 0.14 s before each catch
+//   - per carrier (slot): wake 0..1 (fill G(0.4) -> G(1), eyes kindle as a glow), bow (draw scale 0.86 -> 1,
+//                     via P.scale), shown (C: hidden until it climbs out; a.pop.reset(0.2) as the raise does)
+//   - darkness D (0..0.95) + a light list {x, y, R, k}: the host's spotlight (heartbeat-pulsed), the lantern
+//                     (R grows to ~1800 for the flood), candles, the kindled eyes, raise rings. Drawn as one
+//                     half-res layer: a fillRect, then destination-out drawImage of a pre-rendered radial
+//                     sprite per light (no paths, no clip). Emissive bits (flames, eyes) drawn again above it
+//   - raise rings in the slot pattern (C): the game's raise rings, opening early and closing as each climbs
+//   - the walk-in (A): pal.u from -1.0 to 0 on its loop (constant speed, easing to a stop), carriers' e.dist
+//   - camera: keyframes like necroFrame (zoomBase + target), letterbox bars, shake
+//  RUN / UI:
+//   - the sim held (no input, world clock stopped) until the cinematic ends; a skip that jumps to the end
+//   - the title card from s.bossName / s.bossSub (already set in necromancer.js setup())
+//   - a "seen it" flag in the presentation's settings (not the sim, not the save's run data): repeat
+//     sightings start the clock later (B at 2.3 s, A at 2.4 s, C at 2.0 s)
+//   - sound cues shown here as captions: heartbeats, footfalls, a bell every fourth stride, the stamp,
+//     the flame catching, the heave
+// =========================================================================================================
+(function () {
+  const TAU = Math.PI * 2;
+  const B = PZ.BODIES, G = PZ.Rigs.G;
+  const qs = new URLSearchParams(location.search);
+  const RATE = qs.get('slow') === '1' ? 0.35 : 1;
+  const ONLY = qs.get('only');
+  const STILL = qs.get('still') === '1';
+  let SHORT = qs.get('short') === '1';
+  const link = (o) => { const p = new URLSearchParams(location.search); for (const k in o) { if (o[k] === null) p.delete(k); else p.set(k, o[k]); } return '?' + p.toString(); };
+  document.getElementById('pick').innerHTML =
+    `<a href="${link({ slow: null })}" class="${RATE === 1 ? 'on' : ''}">full speed</a><a href="${link({ slow: 1 })}" class="${RATE !== 1 ? 'on' : ''}">slow motion</a>` +
+    ` &nbsp; · &nbsp; ` + [null, 'b', 'a', 'c'].map((k) => `<a href="${link({ only: k })}" class="${(ONLY || null) === k ? 'on' : ''}">${k ? 'only (' + k + ')' : 'all three'}</a>`).join('');
+
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, k) => a + (b - a) * k;
+  const smooth = (u) => u * u * (3 - 2 * u), easeIn = (u) => u * u, easeOut = (u) => 1 - (1 - u) * (1 - u);
+  const easeOutBack = (u, c = 1.4) => 1 + (c + 1) * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2);
+  const seg = (T, a, b) => clamp((T - a) / (b - a), 0, 1);
+  const pulse = (T, t0, w) => Math.exp(-Math.pow((T - t0) / (w || 0.07), 2));
+  const circle = (ctx, x, y, rr) => { ctx.moveTo(x + rr, y); ctx.arc(x, y, rr, 0, TAU); };
+  const ellipse = (ctx, x, y, rx, ry, rot) => { ctx.moveTo(x + rx * Math.cos(rot), y + rx * Math.sin(rot)); ctx.ellipse(x, y, rx, ry, rot, 0, TAU); };
+  function spring(ch, key, target, f, z, dt) {
+    let s = ch[key]; if (!s) s = ch[key] = { x: target, v: 0 };
+    const w = TAU * f, n = Math.ceil(dt * 240), h = n ? dt / n : 0;
+    for (let i = 0; i < n; i++) { s.v += (w * w * (target - s.x) - 2 * z * w * s.v) * h; s.x += s.v * h; }
+    return s.x;
+  }
+  function mkCv() { const c = document.createElement('canvas'); c.width = c.height = 2; return c; }
+  const spaced = (s) => s.split('').join(' ');
+
+  // The post pass's ink & bone tint (v -> BG + (FG - BG) v) is done by the page compositor, not the canvas: two
+  // overlay divs (multiply rgb(229,220,198), then screen rgb(26,26,26)). The letterbox, title card, sound cue and
+  // caption go on a HUD canvas above them, in their final colours.
+  const PW = 880, PH = 560, BASE = Math.min(PW / 1330, PH / 834);
+  const ENEMY = { fill: G(1), detail: G(0), outline: null, lw: 2 };
+  const PLAYER = { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 };
+
+  // =====================================================================================================
+  // HIM: the same local copy of his rig as in necro-end-preview.html, plus what his entrance needs:
+  // o.sparkUp (his fire climbing the crook into the lantern), o.breathPh (when the puffs leave the hood).
+  // Local space: feet at (0, 0), facing +x, up is -y.
+  // =====================================================================================================
+  function lag(K, key, A, f, z, wk) {
+    const r = K.r, dt = K.dt;
+    let st = K.nk.lag[key];
+    if (!st || st.length !== A.length) st = K.nk.lag[key] = A.map((p) => ({ x: 0, y: 0, vx: 0, vy: 0, ax: p[0], ay: p[1] }));
+    const out = [], nn = Math.ceil(dt * 240), h = nn ? dt / nn : 0, lim = 0.6 * r;
+    for (let i = 0; i < A.length; i++) {
+      const s = st[i], p = A[i], k = wk ? wk(i) : 1;
+      s.x -= p[0] - s.ax; s.y -= p[1] - s.ay; s.ax = p[0]; s.ay = p[1];
+      const w = TAU * (f + (i % 3) * 0.35), tx = K.wind[0] * k, ty = K.wind[1] * k;
+      for (let j = 0; j < nn; j++) { s.vx += (w * w * (tx - s.x) - 2 * z * w * s.vx) * h; s.vy += (w * w * (ty - s.y) - 2 * z * w * s.vy) * h; s.x += s.vx * h; s.y += s.vy * h; }
+      s.x = clamp(s.x, -lim, lim); s.y = clamp(s.y, -lim, lim);
+      out.push([p[0] + s.x, p[1] + s.y]);
+    }
+    return out;
+  }
+  function solveFig(a, o) {
+    const r = a.r, t = a.t;
+    const nk = a.nk || (a.nk = { lt: t, ch: {}, lag: {} });
+    const dt = clamp(t - nk.lt, 0, 0.05); nk.lt = t;
+    const ch = nk.ch, S = (k, v, f, z) => spring(ch, k, v, f, z, dt), pose = o.pose || 'idle';
+    const raise = S('ra', pose === 'raise' ? 1 : 0, 2.6, 0.7), cast = S('ca', pose === 'cast' ? 1 : 0, 3.6, 0.62);
+    const kneel = S('kn', pose === 'kneel' ? 1 : 0, o.kneelF || 2.2, 0.85);
+    const xl = S('xl', o.lean || 0, 3.2, 0.45);
+    const sway = Math.sin(t * 1.3) * 0.05 * r;
+    const lean = -0.1 * raise + 0.08 * kneel + xl;
+    const sy = 1 - 0.3 * kneel;
+    const Bp = (x, y) => { const hy = -y * sy; return [x * r + hy * r * lean * 0.3 + sway * hy / 3.2, y * r * sy]; };
+    const cb = Bp(0.95 + 0.1 * raise + 0.08 * cast, 0.02 - 0.95 * raise - 0.2 * cast);
+    const ctop = [cb[0] + 0.05 * r * raise, cb[1] - (3.7 - 0.9 * kneel) * r];
+    const grip = [lerp(cb[0], ctop[0], 0.48), lerp(cb[1], ctop[1], 0.48)];
+    const k1 = clamp(cast, 0, 1.2), k2 = clamp(raise, 0, 1.2), idleH = Bp(0.18, -1.25), castH = Bp(1.35, -2.1), raiseH = Bp(-0.35, -3.55);
+    let hx = lerp(idleH[0], castH[0], k1), hy = lerp(idleH[1], castH[1], k1);
+    hx = lerp(hx, raiseH[0], k2); hy = lerp(hy, raiseH[1], k2);
+    const wind = [-(0.06 * cast + 0.5 * xl) * r, (-0.12 * raise + 0.04 * kneel) * r];
+    const K = { r, t, dt, nk, Bp, cb, ctop, grip, hand: [hx, hy], raise, cast, kneel, wind, sway, sy };
+    K.peak = lag(K, 'peak', [Bp(-0.15, -3.15)], 2.4, 0.45, () => 0.35)[0];
+    const hemA = [];
+    for (let i = 0; i <= 7; i++) { const b = Bp(0.95 - 1.9 * i / 7, 0); hemA.push([b[0], b[1] + (i % 2 ? 0.14 : 0) * r]); }
+    K.hem = lag(K, 'hem', hemA, 2.3, 0.35, () => 0.55);
+    K.hk = [ctop[0] + 0.5 * r, ctop[1] - 0.25 * r];
+    const L = lag(K, 'lant', [[K.hk[0], K.hk[1] + 0.5 * r]], 1.3, 0.12, () => 1.4)[0];
+    const ldx = L[0] - K.hk[0], ldy = Math.max(0.1 * r, L[1] - K.hk[1]), ld = Math.hypot(ldx, ldy);
+    K.lx = K.hk[0] + ldx / ld * 0.5 * r; K.ly = K.hk[1] + ldy / ld * 0.5 * r;
+    K.hc = Bp(0.28, -2.45);
+    return K;
+  }
+  // the lantern's flame (also drawn again above the dark, so it glows)
+  function lanternFlame(ctx, lx, ly, r, flame, t, col) {
+    const f = 1 + 0.18 * Math.sin(t * 13) + 0.1 * Math.sin(t * 7.3), sz = 0.14 * r * Math.min(1.5, flame), fy = ly + 0.18 * r;
+    ctx.fillStyle = col; ctx.beginPath();
+    ctx.moveTo(lx, fy - sz * 1.9 * f); ctx.quadraticCurveTo(lx + sz * 0.9, fy - sz * 0.4, lx, fy); ctx.quadraticCurveTo(lx - sz * 0.9, fy - sz * 0.4, lx, fy - sz * 1.9 * f);
+    ctx.fill();
+  }
+  function drawLantern(ctx, lx, ly, r, flame, t, bone, hole) {
+    ctx.fillStyle = hole; ctx.strokeStyle = bone; ctx.lineWidth = 0.06 * r;
+    ctx.beginPath(); ctx.rect(lx - 0.2 * r, ly - 0.25 * r, 0.4 * r, 0.5 * r); ctx.fill(); ctx.moveTo(lx, ly - 0.25 * r); ctx.lineTo(lx, ly + 0.25 * r); ctx.stroke();
+    ctx.fillStyle = bone; ctx.beginPath();
+    ctx.moveTo(lx - 0.26 * r, ly - 0.28 * r); ctx.lineTo(lx, ly - 0.42 * r); ctx.lineTo(lx + 0.26 * r, ly - 0.28 * r); ctx.closePath(); ctx.fill();
+    if (flame > 0.02) {
+      lanternFlame(ctx, lx, ly, r, flame, t, bone);
+      if (flame > 0.5) { ctx.strokeStyle = G(0.5); ctx.lineWidth = 0.04 * r; ctx.beginPath(); circle(ctx, lx, ly, 0.55 * r * flame); ctx.stroke(); }
+    }
+  }
+  // a point along grip -> crook top -> hook -> lantern (the way his spark climbs), d in px from the grip
+  function crookPath(K) {
+    const P = [K.grip, K.ctop, K.hk, [K.lx, K.ly]], L = [0];
+    for (let i = 1; i < P.length; i++) L.push(L[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+    const at = (d) => { d = clamp(d, 0, L[3]); let i = 1; while (i < 3 && L[i] < d) i++; const k = (d - L[i - 1]) / ((L[i] - L[i - 1]) || 1); return [lerp(P[i - 1][0], P[i][0], k), lerp(P[i - 1][1], P[i][1], k)]; };
+    return { at, len: L[3] };
+  }
+  function drawFig(ctx, K, P, o) {
+    const r = K.r, Bp = K.Bp, t = K.t, ink = P.detail, bone = P.outline || P.fill;
+    const hole = ink === G(1) ? G(0) : ink;
+    let c, q;
+    const peak = K.peak, hem = K.hem;
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(peak[0], peak[1]);
+    c = Bp(0.75, -2.8); q = Bp(0.55, -2.0); ctx.quadraticCurveTo(c[0], c[1], q[0], q[1]);
+    c = Bp(0.7, -0.9); ctx.quadraticCurveTo(c[0], c[1], hem[0][0], hem[0][1]);
+    for (let i = 1; i <= 7; i++) ctx.lineTo(hem[i][0], hem[i][1]);
+    c = Bp(-0.75, -1.0); q = Bp(-0.6, -2.1); ctx.quadraticCurveTo(c[0], c[1], q[0], q[1]);
+    c = Bp(-0.55, -2.95); ctx.quadraticCurveTo(c[0], c[1], peak[0], peak[1]);
+    ctx.closePath();
+    ctx.fillStyle = P.fill; ctx.fill();
+    if (P.outline) { ctx.strokeStyle = P.outline; ctx.lineWidth = P.lw; ctx.stroke(); }
+    ctx.strokeStyle = G(0.6); ctx.lineWidth = 0.07 * r; ctx.beginPath();
+    q = Bp(-0.2, -1.6); ctx.moveTo(q[0], q[1]); c = Bp(-0.3, -0.7); ctx.quadraticCurveTo(c[0], c[1], (hem[6][0] + hem[5][0]) / 2, hem[6][1] - 0.12 * r);
+    q = Bp(0.25, -1.5); ctx.moveTo(q[0], q[1]); q = Bp(0.35, -0.1); ctx.lineTo(q[0], q[1]); ctx.stroke();
+    // the hood's dark, and the eyes in it
+    const hc = K.hc, look = K.sway * 0.3, er = 0.05 * r, b = eyeOpen(K, o);
+    ctx.fillStyle = hole; ctx.beginPath(); ctx.ellipse(hc[0], hc[1], 0.3 * r, 0.36 * r * K.sy, 0.2, 0, TAU); ctx.fill();
+    if (b > 0.05) {
+      ctx.fillStyle = G(1); ctx.beginPath();
+      const ey = Math.max(0.6, er * b); // (never a near-flat ellipse)
+      ellipse(ctx, hc[0] + 0.12 * r + look, hc[1] - 0.04 * r, er, ey, 0); ellipse(ctx, hc[0] - 0.06 * r + look, hc[1] - 0.02 * r, er, ey, 0);
+      ctx.fill();
+    }
+    // the crook and its hook; the lantern swings from it
+    const top = K.ctop, hk = K.hk;
+    ctx.strokeStyle = bone; ctx.lineWidth = 0.12 * r;
+    ctx.beginPath(); ctx.moveTo(K.cb[0], K.cb[1]); ctx.lineTo(top[0], top[1]); ctx.quadraticCurveTo(top[0] + 0.1 * r, top[1] - 0.5 * r, hk[0], hk[1]); ctx.stroke();
+    ctx.lineWidth = 0.05 * r; ctx.beginPath(); ctx.moveTo(hk[0], hk[1]); ctx.lineTo(K.lx, K.ly - 0.25 * r); ctx.stroke();
+    drawLantern(ctx, K.lx, K.ly, r, o.flame === undefined ? 1 : o.flame, t, bone, hole);
+    // the hand on the crook, and the other hand out to raise
+    ctx.strokeStyle = bone; ctx.lineWidth = 0.26 * r;
+    q = Bp(0.4, -1.95);
+    ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(K.grip[0], K.grip[1]); ctx.stroke();
+    const out = Math.min(1, Math.max(clamp(K.cast, 0, 1), clamp(K.raise, 0, 1)));
+    if (out > 0.15) {
+      q = Bp(-0.1, -2.0);
+      const ex = lerp(q[0], K.hand[0], out), ey = lerp(q[1], K.hand[1], out);
+      if (Math.hypot(ex - q[0], ey - q[1]) > 1.5) { ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(ex, ey); ctx.stroke(); }
+      if (out > 0.4) { ctx.strokeStyle = G(0.85); ctx.lineWidth = 0.05 * r; ctx.beginPath(); circle(ctx, K.hand[0], K.hand[1], Math.round((0.3 + 0.06 * Math.sin(t * 20)) * r * out * 2) / 2); ctx.stroke(); }
+    }
+    // his spark: up from his hand, along the crook, round the hook, down the cord into the lantern
+    if (o.sparkUp !== undefined) {
+      const cp = crookPath(K);
+      for (let j = 0; j < 6; j++) { const p = cp.at(o.sparkUp * cp.len - j * 3); ctx.fillStyle = G(1 - j * 0.15); ctx.beginPath(); circle(ctx, p[0], p[1], r * (0.16 - j * 0.02)); ctx.fill(); }
+    }
+    // breath: a few puffs (o.breathPh: where in its 2.4 s cycle; the first leaves as he stands)
+    if (o.breath === 'alive') {
+      const ph = o.breathPh !== undefined ? o.breathPh : (t % 2.4) / 2.4, mx = hc[0] + 0.3 * r, my = hc[1] + 0.15 * r;
+      if (ph < 0.55) {
+        const u = ph / 0.55;
+        for (let i = 0; i < 3; i++) {
+          const k = u - i * 0.12; if (k <= 0) continue;
+          ctx.fillStyle = G(0.75 * (1 - k));
+          ctx.beginPath(); circle(ctx, mx + (0.3 + k * 1.1) * r, my - k * 0.8 * r, (0.1 + k * 0.25) * r); ctx.fill();
+        }
+      }
+    }
+  }
+  function eyeOpen(K, o) { return ((K.t % 4.3) < 0.12 ? 0.2 : 1) * (o.eyes === undefined ? 1 : o.eyes); }
+
+  // =====================================================================================================
+  // EFFECTS (stand-ins for render/fx.js). Two sets: R.F under the dark, R.FL above it (they glow).
+  // =====================================================================================================
+  const fxNew = () => ({ p: [], rings: [], inv: [] });
+  function burst(F, x, y, n, sp, life, size, opt) {
+    opt = opt || {};
+    for (let i = 0; i < n; i++) {
+      const an = opt.ang !== undefined ? opt.ang + (Math.random() - 0.5) * (opt.spread || 1) : Math.random() * TAU, v = sp * (0.3 + 0.7 * Math.random());
+      const l = life * (0.6 + 0.4 * Math.random());
+      F.p.push({ x, y, vx: Math.cos(an) * v, vy: Math.sin(an) * v - (opt.up || 0), life: l, max: l, size: size * (0.6 + 0.6 * Math.random()), grav: opt.grav || 0, drag: opt.drag === undefined ? 2 : opt.drag, col: opt.col === undefined ? 1 : opt.col, shard: !!opt.shard, rot: Math.random() * TAU, grow: opt.grow || 0 });
+    }
+  }
+  // (rings never wider than 280 world px; past ~100 screen px they are stroked in pieces, see drawFx)
+  let VIEWK = 1; // screen px per world px this frame
+  const ring = (F, x, y, r0, r1, life, lw, col) => F.rings.push({ x, y, r0: Math.max(1, r0), r1: Math.min(280, r1), life, max: life, lw, col: col === undefined ? 1 : col });
+  const inv = (F, x, y, R, life) => F.inv.push({ x, y, R: Math.min(120, R), life, max: life });
+  function stepFx(F, dt) {
+    for (const p of F.p) { p.life -= dt; p.vy += p.grav * dt; const d = Math.exp(-p.drag * dt); p.vx *= d; p.vy *= d; p.x += p.vx * dt; p.y += p.vy * dt; p.size += p.grow * dt; p.rot += dt * 6; }
+    F.p = F.p.filter((p) => p.life > 0);
+    for (const g of F.rings) g.life -= dt; F.rings = F.rings.filter((g) => g.life > 0);
+    for (const g of F.inv) g.life -= dt; F.inv = F.inv.filter((g) => g.life > 0);
+  }
+  function drawFx(ctx, F) {
+    for (const p of F.p) {
+      const k = p.life / p.max;
+      if (p.shard) { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = G(p.col * Math.min(1, k * 1.5)); ctx.fillRect(-p.size, -p.size * 0.35, p.size * 2, p.size * 0.7); ctx.restore(); }
+      else { ctx.fillStyle = G(p.col * k); ctx.beginPath(); circle(ctx, p.x, p.y, Math.max(0.5, p.size * (p.grow ? 1 : 0.4 + 0.6 * k))); ctx.fill(); }
+    }
+    for (const g of F.rings) {
+      const u = 1 - g.life / g.max, rr = lerp(g.r0, g.r1, easeOut(u));
+      ctx.strokeStyle = G(g.col * (1 - u)); ctx.lineWidth = g.lw * (1 - u * 0.6);
+      if (rr * VIEWK < 100) { ctx.beginPath(); circle(ctx, g.x, g.y, rr); ctx.stroke(); continue; }
+      // wider than a quarter of the view: twelve 30-degree arcs, each its own small path
+      ctx.lineCap = 'butt';
+      for (let i = 0; i < 12; i++) { const a0 = i * TAU / 12; ctx.beginPath(); ctx.moveTo(g.x + Math.cos(a0) * rr, g.y + Math.sin(a0) * rr); ctx.arc(g.x, g.y, rr, a0, a0 + TAU / 12); ctx.stroke(); }
+    }
+    for (const g of F.inv) {
+      const u = 1 - g.life / g.max;
+      ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = G(0.6 * (1 - u)); // (the game inverts in its WebGL post pass)
+      ctx.beginPath(); circle(ctx, g.x, g.y, g.R * (0.6 + 0.4 * easeOut(u))); ctx.fill(); ctx.restore();
+    }
+  }
+
+  // =====================================================================================================
+  // PRE-RENDERED: the hall's floor, light sprites, the palanquin's shadow, the title card, caption cues
+  // =====================================================================================================
+  const HALL = (() => {
+    const c = mkCv(); c.width = 1280; c.height = 800; const x = c.getContext('2d');
+    x.fillStyle = G(0.03); x.fillRect(0, 0, 1280, 800);
+    x.strokeStyle = G(0.08); x.lineWidth = 1; x.beginPath();
+    for (let gx = 48; gx < 1280; gx += 48) { x.moveTo(gx + 0.5, 0); x.lineTo(gx + 0.5, 800); }
+    for (let gy = 48; gy < 800; gy += 48) { x.moveTo(0, gy + 0.5); x.lineTo(1280, gy + 0.5); }
+    x.stroke();
+    let s = 11; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    x.fillStyle = G(0.14);
+    for (let i = 0; i < 150; i++) { const px = rnd() * 1280, py = rnd() * 800, z = 1 + rnd() * 2.5; x.save(); x.translate(px, py); x.rotate(rnd() * TAU); x.fillRect(-z, -z * 0.4, z * 2, z * 0.8); x.restore(); }
+    x.strokeStyle = G(0.32); x.lineWidth = 6; x.strokeRect(3, 3, 1274, 794);
+    return c;
+  })();
+  const radial = (stops) => { const c = mkCv(); c.width = c.height = 128; const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64); for (const [k, a] of stops) g.addColorStop(k, `rgba(255,255,255,${a})`); x.fillStyle = g; x.fillRect(0, 0, 128, 128); return c; };
+  const lightSprite = radial([[0, 1], [1, 0]]); // the lantern's glow on the floor
+  const SPOT = radial([[0, 1], [0.5, 0.9], [1, 0]]); // a light's hole in the dark (destination-out)
+  const SHADOW = (() => { const c = mkCv(); c.width = 128; c.height = 88; const x = c.getContext('2d'); x.fillStyle = '#000'; x.beginPath(); x.ellipse(64, 44, 63, 43, 0, 0, TAU); x.fill(); return c; })();
+  const FGC = 'rgb(232,224,204)';
+  const TITLE = (() => {
+    const c = mkCv(); c.width = 760; c.height = 104; const x = c.getContext('2d');
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = FGC;
+    x.font = 'bold 34px Consolas, monospace'; x.fillText(spaced('THE NECROMANCER'), 380, 36);
+    x.globalAlpha = 0.5; x.fillRect(300, 62, 160, 1);
+    x.globalAlpha = 0.78; x.font = '14px Consolas, monospace'; x.fillText('the only living thing down here', 380, 82);
+    return c;
+  })();
+  const CUES = new Map();
+  function cueSprite(s) {
+    let c = CUES.get(s); if (c) return c;
+    c = mkCv(); c.width = 460; c.height = 28; const x = c.getContext('2d');
+    x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = FGC; x.font = 'italic 13px Consolas, monospace'; x.fillText(s, 230, 14);
+    CUES.set(s, c); return c;
+  }
+  // the dark: one half-res layer, a fill and a hole per light, laid over the picture
+  const LS = 2, LW = PW / LS, LH = PH / LS, LAY = mkCv(); LAY.width = LW; LAY.height = LH; const LX = LAY.getContext('2d');
+  function darkness(ctx, D, lights, ox, oy, k) {
+    LX.setTransform(1, 0, 0, 1, 0, 0); LX.globalCompositeOperation = 'source-over';
+    LX.clearRect(0, 0, LW, LH); LX.globalAlpha = D; LX.fillStyle = '#000'; LX.fillRect(0, 0, LW, LH);
+    LX.globalCompositeOperation = 'destination-out';
+    for (const l of lights) {
+      if (!(l.R > 1) || !(l.k > 0.01)) continue;
+      const sx = (ox + l.x * k) / LS, sy = (oy + l.y * k) / LS, rr = l.R * k / LS;
+      if (sx + rr < 0 || sy + rr < 0 || sx - rr > LW || sy - rr > LH) continue;
+      LX.globalAlpha = Math.min(1, l.k); LX.drawImage(SPOT, sx - rr, sy - rr, 2 * rr, 2 * rr);
+    }
+    LX.globalCompositeOperation = 'source-over'; LX.globalAlpha = 1;
+    ctx.drawImage(LAY, 0, 0, PW, PH);
+  }
+
+  // =====================================================================================================
+  // THE HALL AT FIGHT START (necromancer.js setup()): the palanquin at u = 0 on its loop, (940, 420),
+  // heading down the hall; six carriers in their slots; him on it (feet at +r); you at (640, 690).
+  // =====================================================================================================
+  const HX = 640, HY = 690, PX = 940, PY = 420, HD = Math.PI / 2, NR = B.necro.r, LIFT = 16, HOLD = 1.0;
+  const SLOTS = [[-80, -78], [0, -78], [80, -78], [-80, 78], [0, 78], [80, 78]]; // [ahead, beside]
+  const BODIES = ['brute', 'warden', 'brute', 'warden', 'brute', 'warden'];
+  const ORDER = [2, 5, 1, 4, 0, 3]; // front to back
+  const CANDLES = [[-66, -38], [66, -38], [-66, 38], [66, 38]];
+  const CATCH = [0, 2, 1, 3]; // nearest his lantern first
+  const FIGHT = [640, 400 + (HY - 400) * 0.1, 1]; // the game's camera with you at (640, 690)
+  function slotPos(pal, i) { const sl = SLOTS[i], c = Math.cos(pal.h), sn = Math.sin(pal.h); return [pal.x + c * sl[0] - sn * sl[1], pal.y + sn * sl[0] + c * sl[1]]; }
+  function candlePos(R, i) { const S = R.S, pal = S.pal, c = Math.cos(pal.h), sn = Math.sin(pal.h), [a, b] = CANDLES[i], s = S.palS; return [pal.x + (c * a - sn * b) * s, pal.y - 10 + R.lift + (sn * a + c * b) * s]; }
+  function ent(body, x, y, facing) {
+    const e = { id: Math.random(), body, r: B[body].r, speed: B[body].speed, def: B[body], x, y, vx: 0, vy: 0, facing, adir: facing, state: 'move', st: 0, atk: null, dist: 0 };
+    return { e, a: PZ.Rigs.createAnim(e) };
+  }
+  const W = (R, p) => [R.fx + R.m * p[0], R.fy + p[1]]; // a point of him, in the hall
+  const lanW = (R) => W(R, [R.K.lx, R.K.ly]), gripW = (R) => W(R, R.K.grip), hoodW = (R) => W(R, R.K.hc);
+  const carEyes = (body) => (body === 'brute' ? [[0.4, -0.2], [0.4, 0.2]] : [[0.3, -0.22], [0.3, 0.22]]);
+
+  // the palanquin from above (a copy of scene.js drawPalanquinBody), with candles lit one by one
+  function candleFlame(ctx, x, y, s, t, seed, col) {
+    const f = 1 + 0.18 * Math.sin(t * 13 + seed) + 0.1 * Math.sin(t * 7.3 + seed * 0.37);
+    ctx.fillStyle = col; ctx.beginPath();
+    ctx.moveTo(x, y - 2 - 7.6 * f * s); ctx.quadraticCurveTo(x + 3.6 * s, y - 3.6 * s, x, y - 2); ctx.quadraticCurveTo(x - 3.6 * s, y - 3.6 * s, x, y - 2 - 7.6 * f * s);
+    ctx.fill();
+  }
+  function drawPal(ctx, pal, y, sc, alpha, cand, t) {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(pal.x, y); ctx.rotate(pal.h); ctx.scale(sc, sc);
+    ctx.lineCap = 'round';
+    for (const py of [-78, 78]) {
+      // (each in two halves: one 240 px stroke is over a quarter of this page's view up close)
+      ctx.strokeStyle = G(1); ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(-120, py); ctx.lineTo(0, py); ctx.stroke(); ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(120, py); ctx.stroke();
+      ctx.strokeStyle = G(0); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-116, py); ctx.lineTo(0, py); ctx.stroke(); ctx.beginPath(); ctx.moveTo(0, py); ctx.lineTo(116, py); ctx.stroke();
+    }
+    ctx.fillStyle = G(1); ctx.beginPath();
+    for (const py of [-78, 78]) for (const px of [-120, 120]) { ctx.moveTo(px + 6, py); ctx.arc(px, py, 6, 0, TAU); }
+    ctx.fill();
+    ctx.fillStyle = G(0.85); ctx.beginPath();
+    for (let i = 0; i < 9; i++) { const px = -70 + i * 17.5; ctx.moveTo(px + 7, -48); ctx.arc(px, -48, 7, 0, Math.PI, true); ctx.moveTo(px + 7, 48); ctx.arc(px, 48, 7, 0, Math.PI); }
+    ctx.fill();
+    ctx.fillStyle = G(0.22); ctx.strokeStyle = G(1); ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.roundRect(-80, -50, 160, 100, 8); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = G(0.4); ctx.lineWidth = 1.5; ctx.beginPath();
+    for (let i = 1; i < 6; i++) { const px = -80 + i * 26.7; ctx.moveTo(px, -46); ctx.lineTo(px, 46); }
+    ctx.stroke();
+    ctx.strokeStyle = G(1); ctx.beginPath(); ctx.roundRect(-70, -40, 140, 80, 5); ctx.stroke();
+    for (let i = 0; i < 4; i++) {
+      const [cx, cy] = CANDLES[i], lit = cand[i];
+      ctx.fillStyle = G(lit > 0.02 ? 1 : 0.7); ctx.beginPath(); ctx.arc(cx, cy, 5, 0, TAU); ctx.fill();
+      if (lit > 0.05) { ctx.save(); ctx.translate(cx, cy); ctx.rotate(-pal.h); candleFlame(ctx, 0, 0, Math.min(1.5, lit), t, cx * cy, G(1)); ctx.restore(); }
+    }
+    ctx.restore();
+  }
+  // raise rings (C): a dark opening on the floor, and (above the dark) its glowing rim and ticks
+  function drawRings(ctx, rings, t, glow) {
+    for (const g of rings) {
+      const rad = 30 * g.open;
+      if (rad < 2) continue;
+      if (!glow) { ctx.globalAlpha = 0.85 * g.k; ctx.fillStyle = G(0); ctx.beginPath(); circle(ctx, g.x, g.y, rad * 0.85); ctx.fill(); ctx.globalAlpha = 1; continue; }
+      ctx.strokeStyle = G(0.9 * g.k); ctx.lineWidth = 2; ctx.lineCap = 'butt'; ctx.beginPath(); circle(ctx, g.x, g.y, rad);
+      for (let i = 0; i < 8; i++) { const an = i * TAU / 8 + t * 0.9; ctx.moveTo(g.x + Math.cos(an) * (rad + 3), g.y + Math.sin(an) * (rad + 3)); ctx.lineTo(g.x + Math.cos(an) * (rad + 8), g.y + Math.sin(an) * (rad + 8)); }
+      ctx.stroke();
+    }
+  }
+
+  // the scene every take starts from, as the fight starts (the takes change what they need)
+  function scene() {
+    return {
+      o: { pose: 'idle', eyes: 1, flame: 1, breath: 'alive', lean: 0 },
+      pal: { x: PX, y: PY, h: HD }, heave: 1, bob: 0, palA: 1, palS: 1,
+      cand: [1, 1, 1, 1], candSparks: null,
+      car: SLOTS.map(() => ({ on: true, dim: 1, kin: 0, bow: 1 })),
+      D: 0, spot: 0, lanR: 0, rings: null,
+    };
+  }
+  const catchCurve = (u) => (u <= 0 ? 0 : u < 0.12 ? 1.6 * smooth(u / 0.12) : 1 + 0.6 * Math.exp(-(u - 0.12) * 5)); // 0 -> 1.6 -> 1
+  const heaveCurve = (u) => easeOutBack(seg(u, 0, 0.35), 2.2); // 0 -> ~1.15 -> 1
+  // the walk-in's distance (0..1 of the stretch): steady, then easing to a stop over its last 16%
+  const walkFrac = (x) => { const x1 = 0.84, D = x1 + (1 - x1) / 2; return x < x1 ? x / D : (x1 + (x - x1) - (x - x1) * (x - x1) / (2 * (1 - x1))) / D; };
+
+  // shared moments
+  function catchFlame(R) {
+    const p = lanW(R);
+    inv(R.F, p[0], p[1], 46, 0.3); ring(R.FL, p[0], p[1], 6, 90, 0.5, 2.5, 1); burst(R.FL, p[0], p[1], 16, 200, 0.5, 2, {});
+    R.shake = Math.max(R.shake, 0.15);
+  }
+  function candleCatch(R, i) { const p = candlePos(R, i); burst(R.FL, p[0], p[1] - 6, 6, 90, 0.35, 1.5, { up: 30 }); ring(R.FL, p[0], p[1] - 6, 3, 22, 0.3, 1.5, 0.9); }
+  function wake(R, i) {
+    const c = R.car[i], e = c.e; c.a.pop.reset(1.22);
+    ring(R.FL, e.x, e.y, 8, 36, 0.35, 2, 0.8); burst(R.FL, e.x, e.y, 5, 60, 0.3, 1.2, { col: 0.9 });
+  }
+  function shockwave(R, x, y, big) {
+    ring(R.F, x, y, 20, 280, 0.9, 8, 0.6); ring(R.FL, x, y, 6, big ? 150 : 110, 0.6, 3, 1);
+    burst(R.FL, x, y, 24, 300, 0.8, 2.5, { drag: 2.5 });
+    R.shake = Math.max(R.shake, 0.5); R.punch = 0.05;
+  }
+  function heave(R) {
+    const L = lanW(R); shockwave(R, L[0], L[1], true);
+    ring(R.F, PX, PY, 30, 240, 0.8, 5, 0.45);
+    for (const c of R.car) burst(R.F, c.e.x, c.e.y + 8, 8, 140, 0.6, 3, { drag: 3, col: 0.55 });
+  }
+
+  // =====================================================================================================
+  // THE TAKES
+  // =====================================================================================================
+  const TAKES = [];
+
+  // (b) THE ONLY LIVING THING: the fight's first picture, held in the dark; his heart, his eyes, his fire
+  TAKES.push({
+    key: 'b', btn: '(b) the only living thing', name: 'B · THE ONLY LIVING THING (recommended)',
+    desc: 'The fight\'s own first picture, held still in the dark: his six dead bowed and dim, the palanquin resting on the floor, its candles out, him kneeling on it asleep. A spotlight holds you; two heartbeats are the only sound. The camera glides to him. His eyes open in the hood; he stands and breathes out. His spark climbs from his hand up the crook into the lantern (his death runs it the other way), the flame catches, and the light jumps from you to him. The candles catch from it one by one, then his dead wake front to back, eyes kindling. HEAVE: the poles jump up, he lifts the lantern high, the light floods the hall, the title. The camera pulls back to you and the fight begins.',
+    len: 5.6, shortAt: 2.3, titleT: 4.45, barsOut: 5.2,
+    beats: [[0, 'you are held'], [0.3, 'a heartbeat'], [0.6, 'the camera finds him'], [1.6, 'his eyes open'], [1.9, 'he stands, and breathes'], [2.3, 'his fire climbs the crook'], [2.75, 'the lantern catches'], [3.0, 'the candles catch'], [3.6, 'his dead wake'], [4.4, 'HEAVE'], [5.6, 'fight']],
+    cues: [[0.3, '( thump )', 0.32], [0.65, '( thump )', 0.6], [1.9, '( a breath )', 0.8], [2.75, '( the flame catches )', 0.75], [3.6, '( their eyes kindle )', 0.75], [4.4, '( HEAVE )', 0.9]],
+    cam: [[0, HX, HY, 1.0], [0.6, HX, HY, 1.0], [1.6, PX, 398, 1.7], [2.3, PX + 4, 392, 1.72], [4.4, PX, 402, 1.62], [5.6, ...FIGHT]],
+    events: [
+      [0.3, (R) => ring(R.FL, HX, HY - 4, 30, 80, 0.45, 2, 0.3)],
+      [0.65, (R) => ring(R.FL, HX, HY - 4, 30, 80, 0.45, 2, 0.3)],
+      [1.6, (R) => { const p = hoodW(R); burst(R.FL, p[0], p[1], 4, 40, 0.35, 1.2, { col: 0.8 }); }],
+      [2.3, (R) => { const p = gripW(R); burst(R.FL, p[0], p[1], 6, 70, 0.3, 1.5, {}); }],
+      [2.75, catchFlame],
+      ...CATCH.map((ci, j) => [3.0 + 0.15 * j, (R) => candleCatch(R, ci)]),
+      ...ORDER.map((si, j) => [3.6 + 0.12 * j, (R) => wake(R, si)]),
+      [4.4, heave],
+    ],
+    state(T) {
+      const S = scene(), o = S.o;
+      o.pose = T < 1.9 ? 'kneel' : T >= 4.4 && T < 5.05 ? 'raise' : 'idle';
+      o.kneelF = 1.4; o.lean = T < 1.9 ? 0.14 : 0; // asleep, his head bowed
+      o.eyes = seg(T, 1.6, 1.72);
+      o.breath = T < 1.9 ? null : 'alive'; o.breathPh = ((T - 1.9) % 2.4) / 2.4;
+      o.flame = catchCurve(T - 2.75);
+      if (T >= 2.3 && T < 2.8) o.sparkUp = seg(T, 2.3, 2.75);
+      S.heave = T < 4.4 ? 0 : heaveCurve(T - 4.4);
+      S.candSparks = [];
+      CATCH.forEach((ci, j) => { const tc = 3.0 + 0.15 * j; S.cand[ci] = catchCurve(T - tc); if (T > tc - 0.14 && T < tc) S.candSparks.push([ci, seg(T, tc - 0.14, tc)]); });
+      ORDER.forEach((si, j) => { const tw = 3.6 + 0.12 * j, c = S.car[si]; c.dim = smooth(seg(T, tw, tw + 0.2)); c.kin = c.dim; c.bow = T < 4.4 ? 0.86 : lerp(0.86, 1, easeOutBack(seg(T, 4.4, 4.75), 2)); });
+      const beat = 0.14 * (pulse(T, 0.3, 0.06) + pulse(T, 0.65, 0.06));
+      S.spot = 125 * (1 + beat) * (1 - smooth(seg(T, 2.75, 2.92)));
+      S.lanR = T < 2.75 ? 0 : 175 * (0.75 + 0.25 * Math.min(1.6, o.flame)) * smooth(seg(T, 2.75, 2.86));
+      S.lanR = lerp(S.lanR, 1800, easeIn(seg(T, 4.4, 5.1)));
+      S.D = 0.8 * (1 - smooth(seg(T, 4.5, 5.25))); // (dark enough that the still picture only just reads)
+      return S;
+    },
+  });
+
+  // (a) CARRIED IN: four candles in the dark, coming; the stamp; his lantern catches and the light floods
+  const STRIDES = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [0.4 * k, k % 4 === 0 ? '( step · a low bell )' : '( step )', 0.36]);
+  TAKES.push({
+    key: 'a', btn: '(a) carried in', name: 'A · CARRIED IN',
+    desc: 'The hall is dark. Only the palanquin\'s four corner candles show, bobbing, coming: the procession walks the last stretch of its loop into its start spot, the carriers in step under the poles, a low bell every fourth stride, the camera riding along. It slows; all six stamp as one (dust, a thud, the palanquin dips). He rises from his kneel lifting the lantern, it catches, and its light floods the hall. The title; the camera goes back to you; the fight begins.',
+    len: 5.8, shortAt: 2.4, titleT: 3.75, barsOut: 5.4,
+    beats: [[0, 'carried in, in the dark'], [3.2, 'they stamp as one'], [3.5, 'he rises; the lantern catches'], [3.75, 'the light floods the hall'], [4.6, 'back to you'], [5.8, 'fight']],
+    cues: [...STRIDES, [3.2, '( THUD )', 0.5], [3.6, '( the flame catches )', 0.8]],
+    camFn(T, R) {
+      const pal = R.S ? R.S.pal : { x: PX, y: PY }, k = smooth(seg(T, 4.6, 5.6));
+      return [lerp(pal.x + 10, FIGHT[0], k), lerp(pal.y - 22, FIGHT[1], k), lerp(1.35, FIGHT[2], k)];
+    },
+    events: [
+      [0, (R) => ring(R.FL, R.S.pal.x, R.S.pal.y, 20, 130, 0.9, 1.5, 0.3)],
+      [1.6, (R) => ring(R.FL, R.S.pal.x, R.S.pal.y, 20, 130, 0.9, 1.5, 0.3)],
+      [3.2, (R) => {
+        for (const c of R.car) { burst(R.F, c.e.x, c.e.y + 6, 8, 150, 0.55, 3, { drag: 3, col: 0.6 }); ring(R.F, c.e.x, c.e.y, 6, 42, 0.4, 2, 0.6); c.a.pop.reset(0.9); }
+        R.shake = Math.max(R.shake, 0.35); R.punch = 0.03;
+      }],
+      [3.6, catchFlame],
+      [3.7, (R) => { const L = lanW(R); shockwave(R, L[0], L[1], false); R.shake = Math.max(R.shake, 0.3); }],
+    ],
+    state(T) {
+      const S = scene(), o = S.o;
+      const u = -1.0 * (1 - walkFrac(clamp(T / 3.2, 0, 1)));
+      S.pal.x = 640 + Math.cos(u) * 300; S.pal.y = 420 + Math.sin(u) * 140; S.pal.h = Math.atan2(Math.cos(u) * 140, -Math.sin(u) * 300);
+      const moving = T < 3.2 ? 1 - seg(T, 2.7, 3.2) : 0;
+      S.bob = -1.6 * Math.abs(Math.sin(Math.PI * T / 0.4)) * moving; // it rises with each stride
+      S.heave = 1 - 0.3 * pulse(T, 3.26, 0.07); // the stamp: it dips
+      o.pose = T < 3.5 ? 'kneel' : T < 4.35 ? 'raise' : 'idle';
+      o.kneelF = 1.8; o.lean = T < 3.5 ? 0.1 : 0;
+      o.eyes = seg(T, 3.45, 3.6);
+      o.breath = T < 3.5 ? null : 'alive'; o.breathPh = ((T - 3.5) % 2.4) / 2.4;
+      o.flame = catchCurve(T - 3.6);
+      const flare = 0.45 * (pulse(T, 0, 0.08) + pulse(T, 1.6, 0.08)) + 0.5 * pulse(T, 3.22, 0.08);
+      S.cand = [1 + flare, 1 + flare, 1 + flare, 1 + flare];
+      S.lanR = T < 3.6 ? 0 : lerp(60, 1800, easeIn(seg(T, 3.6, 4.4)));
+      S.D = 0.95 * (1 - smooth(seg(T, 3.75, 4.45)));
+      return S;
+    },
+  });
+
+  // (c) THE RAISING: he stands alone; he kneels and the floor opens; his dead climb out; the palanquin surfaces
+  TAKES.push({
+    key: 'c', btn: '(c) the raising', name: 'C · THE RAISING',
+    desc: 'He stands alone at the start spot, his lantern lit, the hall dim. The camera goes to him. He kneels, and six rings open in the floor in his carriers\' pattern; they climb out one by one, front to back. The palanquin surfaces between them, they take the poles and lift him (HEAVE), its candles catch from his lantern, and he lifts it high: the light floods the hall, the title. The camera goes back to you.',
+    len: 5.4, shortAt: 2.0, titleT: 4.05, barsOut: 5.0,
+    beats: [[0, 'he stands alone'], [0.5, 'the camera finds him'], [1.0, 'he kneels; the floor opens'], [1.6, 'his dead climb out'], [3.0, 'the palanquin surfaces'], [3.3, 'HEAVE'], [4.0, 'he lifts the lantern'], [5.4, 'fight']],
+    cues: [[1.0, '( the floor opens )', 0.6], [1.6, '( earth, breaking )', 1.2], [3.0, '( wood groans )', 0.3], [3.3, '( HEAVE )', 0.6], [4.0, '( a breath )', 0.8]],
+    cam: [[0, HX, 600, 1.0], [0.5, HX, 600, 1.0], [1.0, PX, 400, 1.6], [4.0, PX, 398, 1.6], [5.4, ...FIGHT]],
+    events: [
+      [1.0, (R) => ring(R.FL, PX, PY + 20, 10, 140, 0.6, 2, 0.4)],
+      ...ORDER.map((si, j) => [1.6 + 0.2 * j, (R) => {
+        const c = R.car[si], e = c.e; c.a.pop.reset(0.2); c.a.stretch.kick(3);
+        burst(R.F, e.x, e.y, 12, 180, 0.6, 3.5, { shard: true, drag: 3, col: 0.75 }); burst(R.F, e.x, e.y, 8, 100, 0.5, 2, { drag: 3, col: 0.5 });
+        ring(R.FL, e.x, e.y, 10, 50, 0.4, 2, 0.8); R.shake = Math.max(R.shake, 0.08);
+      }]),
+      [3.0, (R) => { burst(R.F, PX, PY, 26, 220, 0.8, 3, { drag: 3, col: 0.55 }); ring(R.F, PX, PY - 10, 30, 200, 0.7, 4, 0.5); R.shake = Math.max(R.shake, 0.3); }],
+      [3.3, (R) => { ring(R.F, PX, PY, 20, 170, 0.6, 3, 0.4); for (const c of R.car) burst(R.F, c.e.x, c.e.y + 8, 6, 120, 0.5, 2.5, { drag: 3, col: 0.55 }); R.shake = Math.max(R.shake, 0.22); }],
+      ...CATCH.map((ci, j) => [3.65 + 0.1 * j, (R) => candleCatch(R, ci)]),
+      [4.0, (R) => { const L = lanW(R); shockwave(R, L[0], L[1], true); R.shake = Math.max(R.shake, 0.35); }],
+    ],
+    state(T) {
+      const S = scene(), o = S.o;
+      o.pose = T < 1.0 ? 'idle' : T < 3.3 ? 'kneel' : T >= 4.0 && T < 4.7 ? 'raise' : 'idle';
+      o.kneelF = T > 3.3 ? 1.6 : 2.2;
+      o.flame = 1 + 0.5 * pulse(T, 1.05, 0.12) + 0.6 * pulse(T, 4.05, 0.15);
+      S.palA = smooth(seg(T, 3.0, 3.2));
+      S.palS = lerp(0.72, 1, easeOutBack(seg(T, 3.0, 3.3), 1.8));
+      S.heave = T < 3.3 ? 0 : heaveCurve(T - 3.3);
+      S.cand = [0, 0, 0, 0]; CATCH.forEach((ci, j) => { S.cand[ci] = catchCurve(T - (3.65 + 0.1 * j)); });
+      S.rings = [];
+      ORDER.forEach((si, j) => {
+        const ct = 1.6 + 0.2 * j, c = S.car[si];
+        c.on = T >= ct;
+        const open = easeOutBack(seg(T, 1.0 + 0.05 * j, 1.35 + 0.05 * j), 1.6), shut = seg(T, ct + 0.1, ct + 0.45);
+        if (open > 0 && shut < 1) { const p = slotPos(S.pal, si); S.rings.push({ x: p[0], y: p[1], open, k: 1 - shut }); }
+      });
+      S.lanR = lerp(190, 1800, easeIn(seg(T, 4.0, 4.7)));
+      S.D = 0.62 * (1 - smooth(seg(T, 4.1, 4.8)));
+      return S;
+    },
+  });
+
+  // =====================================================================================================
+  // THE PAGE: one picture, the take and the version picked with buttons or keys
+  // =====================================================================================================
+  const LIST = TAKES.filter((t) => !ONLY || t.key === ONLY);
+  if (!LIST.length) LIST.push(TAKES[0]);
+  const stage = document.getElementById('stage');
+  const cv = document.createElement('canvas'); cv.width = PW; cv.height = PH; stage.appendChild(cv);
+  for (const [mode, col] of [['multiply', 'rgb(229,220,198)'], ['screen', 'rgb(26,26,26)']]) {
+    const d = document.createElement('div'); d.className = 'tint'; d.style.mixBlendMode = mode; d.style.background = col; stage.appendChild(d);
+  }
+  const hud = document.createElement('canvas'); hud.width = PW; hud.height = PH; hud.className = 'hud'; stage.appendChild(hud);
+  const R = { cv, ctx: cv.getContext('2d'), hud: hud.getContext('2d'), take: LIST[0] };
+  const bar = document.getElementById('bar'), btns = {};
+  const mkBtn = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.addEventListener('click', fn); bar.appendChild(b); return b; };
+  const gap = () => { const s = document.createElement('span'); s.className = 'gap'; bar.appendChild(s); };
+  for (const t of LIST) btns[t.key] = mkBtn(t.btn, () => setTake(t.key));
+  gap();
+  btns.full = mkBtn('first sighting', () => setMode(false));
+  btns.short = mkBtn('repeat (short)', () => setMode(true));
+  gap();
+  mkBtn('skip', () => skip());
+  mkBtn('restart', () => restart(R, SHORT ? 'short' : 'full'));
+  stage.addEventListener('click', () => restart(R, SHORT ? 'short' : 'full'));
+  if (typeof document.addEventListener === 'function') document.addEventListener('keydown', (ev) => {
+    const k = ev.key;
+    if (k >= '1' && k <= '9' && LIST[+k - 1]) setTake(LIST[+k - 1].key);
+    else if (k === 'a' || k === 'b' || k === 'c') setTake(k);
+    else if (k === 'r') setMode(!SHORT);
+    else if (k === 's') skip();
+    else if (k === ' ') { restart(R, SHORT ? 'short' : 'full'); ev.preventDefault(); }
+  });
+  function refreshUi() {
+    for (const t of LIST) btns[t.key].className = t === R.take ? 'on' : '';
+    btns.full.className = SHORT ? '' : 'on'; btns.short.className = SHORT ? 'on' : '';
+    document.getElementById('tname').textContent = R.take.name + ' · ' + (SHORT ? 'repeat: from ' + R.take.shortAt.toFixed(1) + ' s, ' + (R.take.len - R.take.shortAt).toFixed(1) + ' s' : 'first sighting: ' + R.take.len.toFixed(1) + ' s');
+    document.getElementById('desc').textContent = R.take.desc;
+  }
+  function setTake(key) { const t = LIST.find((x) => x.key === key); if (!t) return; R.take = t; last = 0; restart(R, SHORT ? 'short' : 'full'); refreshUi(); }
+  function setMode(sh) { SHORT = sh; last = 0; restart(R, SHORT ? 'short' : 'full'); refreshUi(); }
+  function skip() { restart(R, 'skip'); }
+
+  function restart(R, mode) {
+    R.T = 0; R.T0 = 0; R.ei = 0; R.tt = 0; R.a = { r: NR, t: 0 }; R.F = fxNew(); R.FL = fxNew();
+    R.shake = 0; R.punch = 0; R.m = 1; R.S = null; R.K = null; R.lift = 0;
+    R.car = BODIES.map((b) => Object.assign(ent(b, PX, PY, HD), { has: false }));
+    R.host = ent('brute', HX, HY, Math.atan2(PY - HY, PX - HX));
+    R.events = R.take.events.slice().sort((a, b) => a[0] - b[0]);
+    step(R, 0);
+    const to = mode === 'short' ? R.take.shortAt : mode === 'skip' ? R.take.len : 0;
+    if (to > 0) {
+      while (R.T < to - 1e-6) step(R, Math.min(1 / 60, to - R.T));
+      R.F = fxNew(); R.FL = fxNew(); R.shake = 0; R.punch = 0; R.T0 = to;
+    }
+  }
+  function camAt(C, T) {
+    let i = 0;
+    while (i < C.length - 2 && C[i + 1][0] <= T) i++;
+    const a = C[i], b = C[i + 1], u = smooth(seg(T, a[0], b[0]));
+    return [lerp(a[1], b[1], u), lerp(a[2], b[2], u), lerp(a[3], b[3], u)];
+  }
+  function step(R, dt) {
+    const take = R.take;
+    R.T += dt; R.tt += dt;
+    if (R.T > take.len + HOLD) { restart(R, SHORT ? 'short' : 'full'); return; }
+    const T = R.T;
+    R.a.t += dt;
+    const S = take.state(T, R); R.S = S;
+    R.lift = LIFT * (1 - S.heave) + S.bob;
+    R.fx = S.pal.x; R.fy = S.pal.y + NR + R.lift;
+    // his carriers: in their slots, facing the way they carry him (walking in step when it moves)
+    for (let i = 0; i < 6; i++) {
+      const c = R.car[i], e = c.e, p = slotPos(S.pal, i);
+      const px = c.has ? e.x : p[0], py = c.has ? e.y : p[1], d = Math.hypot(p[0] - px, p[1] - py);
+      e.vx = dt > 0 ? (p[0] - px) / dt : 0; e.vy = dt > 0 ? (p[1] - py) / dt : 0;
+      e.dist += d; e.x = p[0]; e.y = p[1]; e.facing = S.pal.h; c.has = true;
+      PZ.Rigs.updateAnim(c.a, e, e.x, e.y, dt);
+    }
+    R.K = solveFig(R.a, S.o);
+    while (R.ei < R.events.length && R.events[R.ei][0] <= T) { R.events[R.ei][1](R); R.ei++; }
+    PZ.Rigs.updateAnim(R.host.a, R.host.e, HX, HY, dt);
+    stepFx(R.F, dt); stepFx(R.FL, dt);
+    R.shake = Math.max(0, R.shake - dt * 1.7); R.punch *= Math.exp(-dt * 7);
+  }
+
+  function drawProcession(ctx, R, S) {
+    const pal = S.pal, palY = pal.y - 10 + R.lift;
+    if (S.palA > 0.01) {
+      ctx.save(); ctx.translate(pal.x + 6, pal.y + 14); ctx.rotate(pal.h); ctx.globalAlpha = 0.55 * S.palA;
+      const s = S.palS * (0.94 + 0.06 * clamp(S.heave, 0, 1.2));
+      ctx.drawImage(SHADOW, -120 * s, -82 * s, 240 * s, 164 * s); ctx.restore();
+    }
+    const idx = [0, 1, 2, 3, 4, 5].filter((i) => S.car[i].on).sort((a, b) => R.car[a].e.y - R.car[b].e.y);
+    for (const i of idx) {
+      const cs = S.car[i], c = R.car[i];
+      PZ.Rigs.draw(ctx, c.a, c.e, { fill: G(0.4 + 0.6 * cs.dim), detail: G(0), outline: null, lw: 2, scale: cs.bow }, 1);
+    }
+    if (S.palA > 0.01) drawPal(ctx, pal, palY, S.palS, S.palA, S.cand, R.tt);
+    // his shadow, and him (feet at +r, as the game draws him; mirrored to face right, as at fight start)
+    ctx.fillStyle = G(0); ctx.globalAlpha = 0.6;
+    ctx.beginPath(); ctx.ellipse(R.fx, R.fy - 12, 26, 9, 0, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.save(); ctx.translate(R.fx, R.fy); ctx.scale(R.m, 1); drawFig(ctx, R.K, ENEMY, S.o); ctx.restore();
+  }
+  // the lights for the dark layer (world space)
+  function lightsOf(R, S, lan) {
+    const L = [];
+    if (S.spot > 1) L.push({ x: HX, y: HY - 6, R: S.spot, k: 1 });
+    if (S.lanR > 1 && S.o.flame > 0.02) L.push({ x: lan[0], y: lan[1], R: S.lanR, k: 1 });
+    if (S.palA > 0.3) for (let i = 0; i < 4; i++) if (S.cand[i] > 0.02) { const p = candlePos(R, i); L.push({ x: p[0], y: p[1] - 4, R: 34 * Math.min(1.5, S.cand[i]), k: 0.8 }); }
+    const b = eyeOpen(R.K, S.o);
+    if (b > 0.05) { const h = hoodW(R); L.push({ x: h[0], y: h[1], R: 20, k: 0.45 * b }); }
+    for (let i = 0; i < 6; i++) if (S.car[i].on && S.car[i].kin > 0.02) L.push({ x: R.car[i].e.x, y: R.car[i].e.y, R: 32 * S.car[i].kin, k: 0.45 });
+    if (S.rings) for (const g of S.rings) L.push({ x: g.x, y: g.y, R: 50 * g.open, k: 0.4 * g.k });
+    return L;
+  }
+  // what glows: drawn again above the dark (flames, his eyes, his dead's kindled eyes, the spark to each candle)
+  function emissive(ctx, R, S, lan, eA) {
+    const K = R.K, t = R.tt, o = S.o;
+    ctx.globalAlpha = eA;
+    if (S.palA > 0.3) for (let i = 0; i < 4; i++) if (S.cand[i] > 0.05) { const p = candlePos(R, i); candleFlame(ctx, p[0], p[1], Math.min(1.5, S.cand[i]) * S.palS, t, CANDLES[i][0] * CANDLES[i][1], G(1)); }
+    if (o.flame > 0.02) lanternFlame(ctx, lan[0], lan[1], K.r, o.flame, K.t, G(1));
+    const b = eyeOpen(K, o);
+    if (b > 0.05) {
+      const hc = K.hc, look = K.sway * 0.3, r = K.r, er = 0.05 * r;
+      const e1 = W(R, [hc[0] + 0.12 * r + look, hc[1] - 0.04 * r]), e2 = W(R, [hc[0] - 0.06 * r + look, hc[1] - 0.02 * r]);
+      const ey = Math.max(0.6, er * b);
+      ctx.fillStyle = G(1); ctx.beginPath(); ellipse(ctx, e1[0], e1[1], er, ey, 0); ellipse(ctx, e2[0], e2[1], er, ey, 0); ctx.fill();
+    }
+    for (let i = 0; i < 6; i++) {
+      const cs = S.car[i]; if (!cs.on || cs.kin <= 0.02) continue;
+      const c = R.car[i], a = c.a, r = a.r, f = a.facing.y, ca = Math.cos(f), sa = Math.sin(f), sc = a.pop.y * cs.bow;
+      ctx.fillStyle = G(lerp(0.3, 1, cs.kin)); ctx.beginPath();
+      for (const [lx, ly] of carEyes(c.e.body)) circle(ctx, a.x + (ca * lx - sa * ly) * r * sc, a.y + (a.bob || 0) + (sa * lx + ca * ly) * r * sc, Math.max(0.6, (0.06 + 0.05 * cs.kin) * r * sc));
+      ctx.fill();
+    }
+    if (S.candSparks) for (const [ci, u] of S.candSparks) {
+      const p = candlePos(R, ci);
+      for (let j = 0; j < 4; j++) {
+        const v = clamp(u - j * 0.06, 0, 1), x = lerp(lan[0], p[0], v), y = lerp(lan[1], p[1] - 6, v) - 18 * Math.sin(Math.PI * v);
+        ctx.fillStyle = G(1 - j * 0.2); ctx.beginPath(); circle(ctx, x, y, 2.6 - j * 0.5); ctx.fill();
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+  function render(R) {
+    const { ctx, take, T, S } = R;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, PW, PH);
+    const [cx, cy, cz] = take.camFn ? take.camFn(T, R) : camAt(take.cam, T);
+    const sh = R.shake * R.shake * 14, shx = sh * PZ.noise1(R.tt * 26), shy = sh * PZ.noise1(R.tt * 26 + 91.7);
+    const k = BASE * cz * (1 + R.punch), ox = PW / 2 - (cx + shx) * k, oy = PH / 2 - (cy + shy) * k;
+    VIEWK = k;
+    ctx.setTransform(k, 0, 0, k, ox, oy);
+    ctx.drawImage(HALL, 0, 0);
+    if (S.rings) drawRings(ctx, S.rings, R.tt, false);
+    const lan = lanW(R);
+    if (S.o.flame > 0.02) { ctx.globalAlpha = clamp(0.1 * S.o.flame, 0, 0.2); ctx.drawImage(lightSprite, lan[0] - 150, lan[1] - 150, 300, 300); ctx.globalAlpha = 1; }
+    drawProcession(ctx, R, S);
+    PZ.Rigs.draw(ctx, R.host.a, R.host.e, PLAYER, 1);
+    drawFx(ctx, R.F);
+    if (S.D > 0.004) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      darkness(ctx, S.D, lightsOf(R, S, lan), ox, oy, k);
+      ctx.setTransform(k, 0, 0, k, ox, oy);
+      emissive(ctx, R, S, lan, clamp(S.D / 0.3, 0, 1));
+    }
+    if (S.rings) drawRings(ctx, S.rings, R.tt, true);
+    drawFx(ctx, R.FL);
+    // the HUD (above the tint): letterbox, the title card, the sound cue, the beat
+    const ctx2 = ctx; { const ctx = R.hud;
+    ctx.clearRect(0, 0, PW, PH);
+    const bars = seg(T, R.T0, R.T0 + 0.35) * (1 - seg(T, take.barsOut, take.barsOut + 0.4)), bh = Math.round(56 * smooth(bars));
+    ctx.fillStyle = '#0a0a0a'; if (bh > 0) { ctx.fillRect(0, 0, PW, bh); ctx.fillRect(0, PH - bh, PW, bh); }
+    const ta = seg(T, take.titleT, take.titleT + 0.35) * (1 - seg(T, take.len + 0.1, take.len + 0.8));
+    if (ta > 0) { ctx.globalAlpha = ta; ctx.drawImage(TITLE, Math.round(PW / 2 - 380), Math.round(PH * 0.2 - 52)); ctx.globalAlpha = 1; }
+    let cue = null;
+    for (const c of take.cues) if (T >= c[0] && T < c[0] + c[2]) cue = c;
+    if (cue) { ctx.globalAlpha = 0.85 * seg(T, cue[0], cue[0] + 0.05) * (1 - seg(T, cue[0] + cue[2] - 0.15, cue[0] + cue[2])); ctx.drawImage(cueSprite(cue[1]), Math.round(PW / 2 - 230), PH - 40); ctx.globalAlpha = 1; }
+    let beat = ''; for (const [t, s] of take.beats) if (T >= t) beat = s;
+    ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = '12px Consolas, monospace'; ctx.fillStyle = 'rgba(232,224,204,0.6)';
+    ctx.fillText(T.toFixed(1) + ' s · ' + beat, 14, 20);
+    }
+    ctx2.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  let last = 0;
+  function frame(now) {
+    const dt = (last ? clamp((now - last) / 1000, 0, 0.05) : 1 / 60) * RATE; last = now;
+    step(R, dt); render(R);
+    requestAnimationFrame(frame);
+  }
+  restart(R, SHORT ? 'short' : 'full'); refreshUi();
+  if (STILL) {
+    // headless sweep: every take, both versions, t seconds each, and a skip; then it plays on
+    const t0 = Number(qs.get('t') || 3), rafWas = globalThis.requestAnimationFrame;
+    globalThis.requestAnimationFrame = () => {};
+    for (const tk of LIST) for (const sh of [false, true]) { SHORT = sh; setTake(tk.key); for (let i = 0; i < t0 * 60; i++) frame(i * (1000 / 60)); }
+    SHORT = qs.get('short') === '1'; setTake(LIST[0].key); skip(); render(R);
+    globalThis.requestAnimationFrame = rafWas; last = 0;
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -202,6 +202,120 @@ function toPhase(s, ph) {
   check('  never more than ' + NC.crowd.cap + ' of them at once', most <= NC.crowd.cap, 'most=' + most);
 }
 
+// ---------------------------------------------------------------- his arts: one more with each phase
+const clearHall = (s) => { const N = s.necro; for (const e of s.entities) if (e.alive && e.team === 'enemy' && e !== N.unit && e !== N.champ) G.kill(s, e, null, 'unmade'); };
+const hush = (N, but) => { for (const k of ['bolt', 'crowd', 'hands', 'sweep', 'snatch']) if (k !== but) N[k + 'T'] = 1e9; }; // only one art at a time
+{
+  // I · soul-fire on his palanquin: his old three, aimed where you are
+  const s = necroFloor(), N = s.necro, p = s.player, evs = [];
+  hush(N, 'bolt'); N.boltT = 0.5;
+  run(s, () => { p.invuln = 1; return { mx: 1, wait: true }; }, () => has(evs, 'soulfire'), 2000, evs);
+  const bolts = s.projs.filter((pr) => pr.soul && pr.alive), sp = bolts.length ? Math.hypot(bolts[0].vx, bolts[0].vy) : 0;
+  check('soul-fire: from the palanquin, three bolts', bolts.length === NC.bolt.n[1] && Math.abs(sp - NC.bolt.speed[1]) < 1, bolts.length + ' at ' + sp.toFixed(0) + ' px/s');
+}
+{
+  // IV · alone, five and faster: three where you are and two where you're going
+  const s = necroFloor(), N = s.necro, p = s.player, evs = [];
+  toPhase(s, 4); clearHall(s); hush(N, 'bolt'); N.boltT = 0.5; N.flareCd = 1e9;
+  let pre = null;
+  run(s, () => { p.invuln = 1; if (N.cast && N.cast.kind === 'bolt') pre = { x: p.x, y: p.y, vx: p.vx, vy: p.vy }; return { mx: 1, wait: true }; }, () => has(evs, 'soulfire'), 2000, evs);
+  const fire = ids(evs, 'soulfire')[0], bolts = s.projs.filter((pr) => pr.soul && pr.alive);
+  const sp = bolts.length ? Math.hypot(bolts[0].vx, bolts[0].vy) : 0;
+  check('  alone, five bolts, faster', bolts.length === NC.bolt.n[4] && Math.abs(sp - NC.bolt.speed[4]) < 1, bolts.length + ' at ' + sp.toFixed(0) + ' px/s');
+  const at = Math.atan2(pre.y - fire.y, pre.x - fire.x), lead = Math.atan2(pre.y + pre.vy * NC.bolt.lead - fire.y, pre.x + pre.vx * NC.bolt.lead - fire.x);
+  const angs = bolts.map((pr) => Math.atan2(pr.vy, pr.vx));
+  check('  three go where you are', angs.slice(0, 3).some((a) => Math.abs(V.angDiff(a, at)) < 0.01));
+  check('  two go where you are going (so a plain sidestep runs into them)', Math.abs(V.angDiff(lead, at)) > 0.05 && angs.slice(3).every((a) => Math.abs(V.angDiff(a, lead)) < NC.bolt.spread[4]), 'lead off by ' + V.angDiff(at, lead).toFixed(2));
+}
+{
+  // II · grave hands: rings under you and beside you; they wait on world time, then hands burst out
+  const s = necroFloor(), N = s.necro, p = s.player, evs = [];
+  toPhase(s, 2);
+  const h = N.champ; h.stunT = 1e9; // (the steed holds still: this is about his hands)
+  for (const e of s.entities) if (e.alive && e.team === 'enemy' && e !== N.unit && e !== h) G.kill(s, e, null, 'unmade'); // (and the procession's last two go)
+  check('the steed brings his grave hands (the first new art)', N.handsT > 0 && N.handsT <= NC.hands.first + 0.01, 'handsT=' + N.handsT.toFixed(2));
+  hush(N, 'hands'); N.handsT = 0.3;
+  p.x = p.px = 640; p.y = p.py = 700;
+  run(s, still(s), () => ids(evs, 'handsmark').length >= NC.hands.n, 600, evs);
+  const marks = ids(evs, 'handsmark');
+  check('  standing still, he still casts: ' + NC.hands.n + ' rings', marks.length === NC.hands.n && V.dist(marks[0].x, marks[0].y, p.x, p.y) < 1, marks.length + '');
+  const r0 = s.realT;
+  run(s, still(s), () => s.realT - r0 > 2, 400, evs);
+  check('  and they wait for you: still, they do not close', N.hands.length === NC.hands.n && N.hands.every((r) => r.t === NC.hands.close));
+  const hp0 = p.hp;
+  run(s, () => { p.invuln = 0; return { wait: true }; }, () => has(evs, 'hands'), 600, evs);
+  check('  let time run on the ring and the hands strike you', p.hp === hp0 - NC.hands.dmg && ids(evs, 'hands').some((e) => e.hit), 'hp ' + hp0 + ' -> ' + p.hp);
+  run(s, safe(s), () => N.hands.length === 0, 600, evs);
+  N.handsT = 0; p.invuln = 1;
+  run(s, still(s), () => N.hands.length >= NC.hands.n, 600, evs);
+  p.x = p.px = 640 + 200; const hp1 = p.hp, e0 = ids(evs, 'hands').length;
+  run(s, () => { p.invuln = 0; return { wait: true }; }, () => N.hands.length === 0, 600, evs);
+  check('  step out of them and they miss', p.hp === hp1 && ids(evs, 'hands').slice(e0).every((e) => !e.hit), 'hp ' + hp1 + ' -> ' + p.hp);
+}
+{
+  // III · the lantern's sweep: a beam through a fan on living time; out of reach, or behind a pillar, it misses
+  const s = necroFloor(), N = s.necro, n = N.unit, p = s.player, evs = [];
+  toPhase(s, 3);
+  const k = N.champ; k.stunT = 1e9; clearHall(s);
+  check('the King brings the lantern\'s sweep', N.sweepT > 0 && N.sweepT <= NC.sweep.first + 0.01 && NC.hands.every[3] === 0, 'sweepT=' + N.sweepT.toFixed(2));
+  hush(N, 'sweep');
+  const sweepAt = (place) => {
+    N.sweepT = 0.2; const e0 = evs.length;
+    run(s, () => { p.invuln = 1; place(); return { wait: false }; }, () => N.cast && N.cast.kind === 'sweep', 600, evs);
+    const hp0 = p.hp;
+    run(s, () => { place(); p.invuln = N.beam ? 0 : 1; return { wait: false }; }, () => evs.slice(e0).some((e) => e.type === 'sweepend'), 900, evs);
+    return hp0 - p.hp;
+  };
+  // in its fan and in reach, along a clear line
+  let ang = 0; for (let a = 0; a < 6.28; a += 0.2) if (PZ.Necro.beamReach(s, a) >= NC.sweep.reach && n.y + Math.sin(a) * 260 > 80 && n.y + Math.sin(a) * 260 < 740 && n.x + Math.cos(a) * 260 > 80 && n.x + Math.cos(a) * 260 < 1200) { ang = a; break; }
+  const lost = sweepAt(() => { p.x = p.px = n.x + Math.cos(ang) * 260; p.y = p.py = n.y + Math.sin(ang) * 260; });
+  check('  it sweeps over you even standing still (living time): ' + NC.sweep.dmg + ' damage', lost === NC.sweep.dmg, 'lost ' + lost);
+  const far = sweepAt(() => { p.x = p.px = n.x + Math.cos(ang) * (NC.sweep.reach + 60); p.y = p.py = n.y + Math.sin(ang) * (NC.sweep.reach + 60); });
+  check('  out of its reach, it misses', far === 0, 'lost ' + far);
+  const ob = s.arena.obstacles.filter((o) => V.dist(o.x, o.y, n.x, n.y) < NC.sweep.reach - 80).sort((a, b) => V.dist(a.x, a.y, n.x, n.y) - V.dist(b.x, b.y, n.x, n.y))[0];
+  if (ob) {
+    const a = Math.atan2(ob.y - n.y, ob.x - n.x), d = V.dist(ob.x, ob.y, n.x, n.y) + ob.r + p.r + 10;
+    const hid = sweepAt(() => { p.x = p.px = n.x + Math.cos(a) * d; p.y = p.py = n.y + Math.sin(a) * d; });
+    check('  behind a pillar, it misses', hid === 0, 'lost ' + hid);
+  } else check('  behind a pillar, it misses (no pillar in reach to test)', true);
+}
+{
+  // IV · soul-snatch: his soul hunts your host and tears you out of it; a spirit it passes; parried, it hits him hard
+  const s = necroFloor(), N = s.necro, n = N.unit, p = s.player, evs = [];
+  toPhase(s, 4); clearHall(s);
+  check('alone, he has every art: the snatch comes first', N.snatchT <= NC.snatch.first + 0.01 && N.handsT > N.snatchT && N.sweepT > N.handsT);
+  check('  and more life to lose: ' + NC.hp, n.maxHp === Math.round(NC.hp * (s.bal.finalHpMul || 1)), 'maxHp=' + n.maxHp);
+  hush(N, 'snatch'); N.snatchT = 0.2; N.flareCd = 1e9;
+  p.x = p.px = n.x - 260; p.y = p.py = n.y;
+  run(s, () => { p.invuln = 1; return { wait: false }; }, () => s.projs.some((pr) => pr.snatch), 600, evs);
+  const sn = s.projs.find((pr) => pr.snatch);
+  check('  his soul leaves the lantern, on living time', !!sn && sn.live && sn.home > 0);
+  // it turns after you
+  const host = s.player;
+  run(s, () => { p.invuln = 1; p.y = p.py = n.y + 120; return { wait: false }; }, () => s.realT > 0 && V.dist(sn.x, sn.y, p.x, p.y) < 90 || !sn.alive, 600, evs);
+  check('  it turns after you', sn.alive && Math.abs(V.angDiff(Math.atan2(sn.vy, sn.vx), Math.atan2(p.y - sn.y, p.x - sn.x))) < 0.6);
+  run(s, () => { if (s.player === host) host.invuln = 0; return { wait: false }; }, () => s.player.body === 'spirit' || !sn.alive, 600, evs);
+  check('  it takes your host: you are torn out of it', s.player.body === 'spirit' && has(evs, 'snatched') && has(evs, 'eject'));
+  // a bare spirit it lets be
+  const sp = s.player; N.snatchT = 0.2; sp.invuln = 1;
+  run(s, () => ({ wait: false }), () => s.projs.some((pr) => pr.snatch && pr.alive), 600, evs);
+  const sn2 = s.projs.find((pr) => pr.snatch && pr.alive);
+  sn2.x = sp.x - 30; sn2.y = sp.y; sp.invuln = 0;
+  run(s, () => ({ wait: false }), () => !sn2.alive, 900, evs);
+  check('  a bare spirit, it passes through', sp.alive && s.player === sp);
+}
+{
+  const s = necroFloor(), N = s.necro, n = N.unit, p = s.player, evs = [];
+  toPhase(s, 4); clearHall(s);
+  hush(N, 'snatch'); N.snatchT = 0.2; N.flareCd = 1e9;
+  p.x = p.px = n.x - 260; p.y = p.py = n.y;
+  run(s, () => { p.invuln = 1; return { wait: true }; }, () => s.projs.some((pr) => pr.snatch), 600, evs);
+  const sn = s.projs.find((pr) => pr.snatch), hp0 = n.hp;
+  // parry it as it arrives (time running: a frozen parry is refused)
+  run(s, () => { p.invuln = 0; const d = V.dist(sn.x, sn.y, p.x, p.y) - p.r - sn.r; return { wait: true, parry: d < 12 && d > 0 }; }, () => !sn.alive || n.hp < hp0, 900, evs);
+  check('parried, his soul flies home and hits him hard (' + NC.snatch.parryDmg + ')', s.player === p && has(evs, 'reflect') && hp0 - n.hp === NC.snatch.parryDmg, 'body=' + s.player.body + ' hp ' + hp0 + ' -> ' + n.hp);
+}
+
 // ---------------------------------------------------------------- his last breath
 {
   const s = necroFloor(), N = s.necro, n = N.unit, p = s.player, evs = [];
@@ -210,8 +324,19 @@ function toPhase(s, ph) {
   const rat = G.makeEntity(s, 'rat', 300, 300, 'enemy'); G.computeAtk(s, rat);
   strike(s, n, 999);
   check('his last wound is not a death: his last breath', n.alive && N.phase === 5 && !rat.alive);
-  run(s, () => ({ wait: false }), () => !!s.outcome || s.realT > 400, 3000, evs);
-  check('  the world stills, you take his living body, and the floor ends', s.outcome === 'exit' && s.player.body === 'necro' && ids(evs, 'possess').some((e) => e.last) && ids(evs, 'exit').some((e) => e.ascend));
+  // his end plays out on real time, your hands held: try to walk away, and you can't
+  const E = NC.end, t0 = s.realT, x0 = p.x, at = {};
+  let seen = evs.length;
+  run(s, () => ({ mx: 1, wait: false }), () => {
+    const t = N.endT; // (his clock: it starts after the last blow's hit-stop)
+    for (; seen < evs.length; seen++) if (!(evs[seen].type in at)) at[evs[seen].type] = t;
+    return !!s.outcome || s.realT - t0 > 20;
+  }, 3000, evs);
+  check('  a cinematic: your hands are held', Math.abs(p.x - x0) < 1, 'moved ' + (p.x - x0).toFixed(1));
+  check('  your body falls away at ' + E.leave + ' s, your soul in flight to his lantern', Math.abs(at.soulleave - E.leave) < 0.05 && at.crumble !== undefined, 'at ' + (at.soulleave || 0).toFixed(2));
+  check('  it lights the lantern and takes him at ' + E.wear + ' s', Math.abs(at.possess - E.wear) < 0.05, 'at ' + (at.possess || 0).toFixed(2));
+  check('  and the floor ends at ' + E.exit + ' s', Math.abs(at.exit - E.exit) < 0.05 && !s.cine, 'at ' + (at.exit || 0).toFixed(2));
+  check('  the world stills, you take his living body, and the floor ends', s.outcome === 'exit' && s.player.body === 'necro' && s.player.pose === 'raise' && ids(evs, 'possess').some((e) => e.last) && ids(evs, 'exit').some((e) => e.ascend));
   check('  the run ends: victory', PZ.Run.endFloor(s.run, s) === 'victory');
 }
 

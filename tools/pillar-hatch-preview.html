@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · pillar crosshatch preview</title>
+<style>
+  body { background: #101010; color: #cfc8b6; font: 14px/1.45 system-ui, sans-serif; margin: 24px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p.lede { max-width: 980px; color: #9a9486; margin: 0 0 14px; }
+  .bar { display: flex; gap: 22px; align-items: center; margin: 0 0 16px; flex-wrap: wrap; }
+  .bar span { color: #9a9486; margin-right: 6px; }
+  .bar button { background: #222; color: #cfc8b6; border: 1px solid #444; padding: 4px 10px; cursor: pointer; font: inherit; }
+  .bar button.on { background: #e8e0cc; color: #1a1a1a; border-color: #e8e0cc; }
+  .row { display: flex; gap: 18px; flex-wrap: wrap; }
+  .panel { width: 460px; }
+  .panel canvas { display: block; width: 460px; height: 320px; border: 1px solid #333; }
+  .panel h2 { font-size: 15px; margin: 8px 0 2px; }
+  .panel p { margin: 0; color: #9a9486; font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>Pillars under attack telegraphs</h1>
+<p class="lede">The game's own hatch tiles, pillar drawing and telegraph fills, run through the same 1-bit dither in the
+Ink &amp; Bone palette. Pillars and floor are cached at 1&times; and magnified when the camera zooms, as in the game
+(1.6&times; is about the boss entrances' close shots). The outline overlay you have now is in all three.</p>
+<div class="bar">
+  <div><span>Zoom</span><button data-zoom="1" class="on">1&times;</button> <button data-zoom="1.6">1.6&times;</button> <button data-zoom="2">2&times;</button></div>
+  <div><span>Telegraphs</span><button data-hold="0" class="on">Animate</button> <button data-hold="1">Hold at full</button></div>
+</div>
+<div class="row" id="row"></div>
+
+<script>
+(function () {
+  const VW = 460, VH = 320, TAU = Math.PI * 2;
+  const DPR = window.devicePixelRatio || 1;
+  const W = Math.round(VW * DPR), H = Math.round(VH * DPR);
+  const FG = [0xe8, 0xe0, 0xcc], BG = [0x1a, 0x1a, 0x1a];
+  const CELL = Math.max(1, Math.round(Math.max(1, DPR * 0.75)));
+  const G = (v) => { const c = Math.round(Math.max(0, Math.min(1, v)) * 255); return 'rgb(' + c + ',' + c + ',' + c + ')'; };
+  let zoom = 1, hold = false;
+
+  // the dither threshold (post.js's bayer8), 8x8-periodic
+  const fract = (x) => x - Math.floor(x);
+  const b2 = (x, y) => { x = Math.floor(x); y = Math.floor(y); return fract(x * 0.5 + y * y * 0.75); };
+  const b4 = (x, y) => b2(x * 0.5, y * 0.5) * 0.25 + b2(x, y);
+  const b8 = (x, y) => b4(x * 0.5, y * 0.5) * 0.25 + b2(x, y);
+  const TH = new Float32Array(64);
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) TH[y * 8 + x] = b8(x, y) + 0.5 / 64;
+
+  // hatch tiles (scene.js hatch / hatchTile): dir 1 is the game's "/", -1 the mirror "\"
+  function tile(n, lw, dir, opaque) {
+    const c = document.createElement('canvas'); c.width = c.height = n;
+    const g = c.getContext('2d');
+    if (opaque) { g.fillStyle = '#000'; g.fillRect(0, 0, n, n); }
+    g.strokeStyle = '#fff'; g.lineWidth = lw; g.beginPath();
+    if (dir > 0) { g.moveTo(-1, n + 1); g.lineTo(n + 1, -1); g.moveTo(-1, 1); g.lineTo(1, -1); g.moveTo(n - 1, n + 1); g.lineTo(n + 1, n - 1); }
+    else { g.moveTo(-1, -1); g.lineTo(n + 1, n + 1); g.moveTo(n - 1, -1); g.lineTo(n + 1, 1); g.moveTo(-1, n - 1); g.lineTo(1, n + 1); }
+    g.stroke();
+    return c;
+  }
+
+  const PILLARS = [
+    { kind: 'circle', x: 150, y: 115, r: 36 },
+    { kind: 'rect', x: 250, y: 170, w: 92, h: 62 },
+    { kind: 'circle', x: 385, y: 80, r: 30 },
+    { kind: 'circle', x: 95, y: 250, r: 26 },
+  ];
+  const INS = 7;
+  function shape(g, ob, inset) {
+    if (ob.kind === 'circle') g.arc(ob.x, ob.y, Math.max(2, ob.r - inset), 0, TAU);
+    else if (inset) g.roundRect(ob.x + inset, ob.y + inset, Math.max(2, ob.w - inset * 2), Math.max(2, ob.h - inset * 2), 3);
+    else g.roundRect(ob.x, ob.y, ob.w, ob.h, 6);
+  }
+
+  const VARIANTS = [
+    { name: 'A · Now', dir: 1, capHatch: false, overlay: null,
+      note: 'As in the game: pillar hatching runs the same way as attack hatching (/). Under an attack only the outline overlay shows.' },
+    { name: 'B · Crosshatch the ring', dir: -1, capHatch: false, overlay: 'ring',
+      note: 'The pillar ring\'s hatch is flipped (\\) and copied into the overlay over attacks, so under an attack the ring crosshatches. Away from attacks a pillar looks like A, mirrored.' },
+    { name: 'C · Hatch the whole pillar', dir: -1, capHatch: true, overlay: 'all',
+      note: 'Your idea taken all the way: the whole pillar is hatched (\\), cap included, and all of it crosshatches under an attack. Pillars get busier everywhere.' },
+  ];
+
+  function layer() { const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.setTransform(DPR, 0, 0, DPR, 0, 0); return [c, g]; }
+
+  // the floor (act 1 flagstones), cached at 1x like cacheFloor
+  const [floorC, fg] = layer();
+  fg.fillStyle = '#000'; fg.fillRect(0, 0, VW, VH);
+  fg.strokeStyle = G(0.16); fg.lineWidth = 1.5; fg.lineCap = 'round';
+  for (let y = 0; y < VH; y += 80) {
+    const off = ((y / 80) % 2) * 40;
+    fg.beginPath(); fg.moveTo(0, y); fg.lineTo(VW, y); fg.stroke();
+    for (let x = -off; x < VW; x += 120) { fg.beginPath(); fg.moveTo(x, y); fg.lineTo(x, y + 80); fg.stroke(); }
+  }
+  fg.strokeStyle = G(0.2);
+  for (const r of [46, 28]) { fg.beginPath(); fg.arc(330, 270, r, 0, TAU); fg.stroke(); }
+
+  function buildPillars(v) {
+    const [c, g] = layer();
+    const pat = g.createPattern(tile(7, 1.6, v.dir, true), 'repeat');
+    pat.setTransform(new DOMMatrix().scale(1 / DPR, 1 / DPR));
+    for (const ob of PILLARS) {
+      g.beginPath(); shape(g, ob, 0);
+      g.fillStyle = '#000'; g.fill(); g.fillStyle = pat; g.fill();
+      g.strokeStyle = G(1); g.lineWidth = 2.5; g.stroke();
+      g.beginPath(); shape(g, ob, INS);
+      if (!v.capHatch) { g.fillStyle = '#000'; g.fill(); }
+      g.strokeStyle = G(1); g.lineWidth = 1.2; g.stroke();
+    }
+    return c;
+  }
+  function buildEdges() {
+    const [c, g] = layer();
+    for (const ob of PILLARS) {
+      g.beginPath(); shape(g, ob, 0);
+      g.strokeStyle = G(1); g.lineWidth = 2.5; g.stroke();
+      g.strokeStyle = G(0); g.lineWidth = 0.9; g.stroke();
+    }
+    return c;
+  }
+  function buildHatch(v) {
+    if (!v.overlay) return null;
+    const [c, g] = layer();
+    const pat = g.createPattern(tile(7, 1.6, v.dir, false), 'repeat');
+    pat.setTransform(new DOMMatrix().scale(1 / DPR, 1 / DPR));
+    for (const ob of PILLARS) {
+      g.beginPath(); shape(g, ob, 0);
+      if (v.overlay === 'ring') { shape(g, ob, INS); g.fillStyle = pat; g.fill('evenodd'); }
+      else {
+        g.fillStyle = pat; g.fill();
+        g.beginPath(); shape(g, ob, INS); g.strokeStyle = G(1); g.lineWidth = 1.2; g.stroke();
+      }
+    }
+    return c;
+  }
+  const EDGES = buildEdges();
+
+  // the telegraph patterns (device px tiles, drifting 6/s as in hatchPattern)
+  const TN = tile(9, 2, 1, true), TD = tile(6, 2.2, 1, true);
+
+  const ease = (p) => 1 - Math.pow(1 - p, 3);
+  function cycle(t, period, off) { const u = ((t + off) % (period + 0.5)) / period; return hold ? 1 : Math.min(1, u); }
+
+  const panels = VARIANTS.map((v) => {
+    const wrap = document.createElement('div'); wrap.className = 'panel';
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const h2 = document.createElement('h2'); h2.textContent = v.name;
+    const p = document.createElement('p'); p.textContent = v.note;
+    wrap.append(cv, h2, p); document.getElementById('row').append(wrap);
+    const gray = document.createElement('canvas'); gray.width = W; gray.height = H;
+    return { v, out: cv.getContext('2d'), gray, g: gray.getContext('2d', { willReadFrequently: true }), pillars: buildPillars(v), hatch: buildHatch(v), img: cv.getContext('2d').createImageData(W, H) };
+  });
+
+  function body(g, x, y, r, U, white) {
+    g.beginPath(); g.arc(x, y, r, 0, TAU);
+    g.fillStyle = G(white ? 1 : 0); g.fill();
+    if (!white) { g.strokeStyle = G(1); g.lineWidth = 2.4 * U; g.stroke(); }
+  }
+
+  function drawPanel(P, t) {
+    const g = P.g, k = DPR * zoom, ox = (1 - zoom) * W / 2, oy = (1 - zoom) * H / 2, U = 1 / zoom;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.imageSmoothingEnabled = true;
+    g.fillStyle = '#000'; g.fillRect(0, 0, W, H);
+    g.setTransform(zoom, 0, 0, zoom, ox, oy);
+    g.drawImage(floorC, 0, 0); g.drawImage(P.pillars, 0, 0);
+    g.setTransform(k, 0, 0, k, ox, oy);
+    const m = new DOMMatrix([1 / k, 0, 0, 1 / k, (t * 6) % 9, 0]);
+    const pn = g.createPattern(TN, 'repeat'), pd = g.createPattern(TD, 'repeat');
+    pn.setTransform(m); pd.setTransform(m);
+    const flash = (p) => G(p > 0.82 && Math.floor(t * 24) % 2 ? 1 : 0.85);
+    const lw = (p) => (p > 0.82 ? 2.8 : 1.5) * U;
+
+    // a swing (arc) from the left, over the round pillar
+    let p = cycle(t, 1.9, 0), e = ease(p);
+    { const x = 48, y = 120, a = 0.05, R = 175, hf = 0.42;
+      g.fillStyle = pn; g.beginPath(); g.moveTo(x, y); g.arc(x, y, R * e, a - hf, a + hf); g.closePath(); g.fill();
+      g.strokeStyle = flash(p); g.lineWidth = lw(p); g.beginPath(); g.moveTo(x, y); g.arc(x, y, R, a - hf, a + hf); g.closePath(); g.stroke(); }
+    // a dash lane across the long pillar
+    p = cycle(t, 1.6, 0.5); e = ease(p);
+    { const x = 175, y = 300, a = -0.686, L = 230, w = 20;
+      g.save(); g.translate(x, y); g.rotate(a);
+      g.fillStyle = pn; g.fillRect(0, -w, L * e, w * 2);
+      g.strokeStyle = flash(p); g.lineWidth = lw(p); g.beginPath(); g.rect(0, -w, L, w * 2); g.stroke();
+      g.beginPath(); g.moveTo(L - 14, -w - 6); g.lineTo(L + 4, 0); g.lineTo(L - 14, w + 6); g.stroke();
+      g.restore(); }
+    // a blast around the small pillar
+    p = cycle(t, 1.4, 0.9); e = ease(p);
+    { const x = 95, y = 250, R = 64;
+      g.fillStyle = pn; g.beginPath(); g.arc(x, y, Math.max(1, R * e), 0, TAU); g.fill();
+      g.strokeStyle = flash(p); g.lineWidth = lw(p); g.beginPath(); g.arc(x, y, R, 0, TAU); g.stroke(); }
+    // a KNEEL-like wave (dense hatch) rolling over the long pillar and the far one
+    { const x = 440, y = 300, band = 48;
+      const u = ((t + 0.3) % 1.9) / 1.3, r1 = hold ? 215 : 30 + 300 * Math.min(1, u), r0 = Math.max(1, r1 - band);
+      if (hold || u <= 1) {
+        g.fillStyle = pd; g.beginPath(); g.arc(x, y, r1, 0, TAU); g.arc(x, y, r0, TAU, 0, true); g.fill();
+        g.strokeStyle = G(1); g.lineWidth = 3.5 * U; g.beginPath(); g.arc(x, y, r1, 0, TAU); g.stroke();
+        g.strokeStyle = G(0.55); g.lineWidth = 1.5 * U; g.beginPath(); g.arc(x, y, r0, 0, TAU); g.stroke();
+      } }
+
+    // the overlays drawn over the telegraphs (cached at 1x, so magnified with the zoom like cacheEdges)
+    g.setTransform(zoom, 0, 0, zoom, ox, oy);
+    g.globalAlpha = 0.6; g.drawImage(EDGES, 0, 0); g.globalAlpha = 1;
+    if (P.hatch) g.drawImage(P.hatch, 0, 0);
+    g.setTransform(k, 0, 0, k, ox, oy);
+    body(g, 48, 120, 14, U); body(g, 175, 300, 14, U); body(g, 440, 300, 18, U);
+    body(g, 330, 270, 11, U, true);
+
+    // the 1-bit pass
+    const src = g.getImageData(0, 0, W, H).data, dst = P.img.data;
+    for (let y = 0, i = 0; y < H; y++) {
+      const ty = (Math.floor(y / CELL) & 7) * 8;
+      for (let x = 0; x < W; x++, i += 4) {
+        const on = src[i] / 255 >= TH[ty + (Math.floor(x / CELL) & 7)];
+        const c = on ? FG : BG;
+        dst[i] = c[0]; dst[i + 1] = c[1]; dst[i + 2] = c[2]; dst[i + 3] = 255;
+      }
+    }
+    P.out.putImageData(P.img, 0, 0);
+  }
+
+  let t0 = performance.now();
+  function frame(now) {
+    const t = (now - t0) / 1000;
+    for (const P of panels) drawPanel(P, t);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+
+  for (const b of document.querySelectorAll('button[data-zoom]')) b.onclick = () => {
+    zoom = +b.dataset.zoom;
+    for (const o of document.querySelectorAll('button[data-zoom]')) o.classList.toggle('on', o === b);
+  };
+  for (const b of document.querySelectorAll('button[data-hold]')) b.onclick = () => {
+    hold = b.dataset.hold === '1';
+    for (const o of document.querySelectorAll('button[data-hold]')) o.classList.toggle('on', o === b);
+  };
+})();
+</script>
+</body>
+</html>

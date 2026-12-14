@@ -977,7 +977,7 @@
       entities: [], husks: [], projs: [], events: [],
       player: null, nextId: 1, hitStop: 0, slowmoT: 0, possessT: 0,
       portalOpen: false, dreadTolled: false, nextShadeT: 0,
-      outcome: null, deathCause: null, startPhase: false,
+      outcome: null, deathCause: null, startPhase: false, intro: null,
       stats: { kills: 0, essence: 0, possessions: 0, ejections: 0, damageTaken: 0 },
       hostFloors: carry && carry.hostFloors ? carry.hostFloors : 0,
       prevBody: carry ? carry.prevBody : null,
@@ -1001,6 +1001,7 @@
     // Enemies
     if (boss) {
       PZ.Bosses.setup(s, rng.fork('boss'));
+      s.intro = PZ.Bosses.introFor(s, run.intro, run.introSeen); // its entrance (a pre-roll: see step)
     } else {
       populate(s, rng.fork('pop'), type);
       if (act === 3 && type !== 'ossuary') PZ.Bosses.hallSetup(s); // the King's decrees reach act III's halls
@@ -1132,17 +1133,29 @@
   // ------------------------------------------------------------------ step
   const dirTmp = { x: 0, y: 0 };
 
+  function introStep(s, input, dt) {
+    const I = s.intro;
+    I.t += dt;
+    if (input.skip && I.t >= I.skipFrom && I.t < I.len) { I.skipped = true; I.t = I.len; }
+    if (I.t >= I.len - 1e-9) { s.intro = null; ev(s, 'introend', { id: I.id, kind: I.kind, skipped: I.skipped }); }
+  }
+
   function step(s, input, dt) {
     s.consumed.attack = s.consumed.alt = s.consumed.parry = s.consumed.possess = false;
     // remember previous positions for interpolation
     for (let i = 0; i < s.entities.length; i++) { const e = s.entities[i]; e.px = e.x; e.py = e.y; }
     for (let i = 0; i < s.projs.length; i++) { const p = s.projs[i]; p.px = p.x; p.py = p.y; }
+    // a boss's entrance: only its clock runs (no time passes, nothing moves, your hands are held), so the fight
+    // starts from the same state however the entrance ends: played out, skipped (input.skip) or never shown
+    if (s.intro) { introStep(s, input, dt); return; }
     s.realT += dt;
     if (s.outcome) { s.timeScale += (0.0 - s.timeScale) * 0.1; return; }
 
     if (s.hitStop > 0) { s.hitStop -= dt; return; }
 
     const p = s.player;
+    // a cinematic (the Necromancer's end) holds your hands: no moving, no blows, no swaps
+    if (s.cine) input = { mx: 0, my: 0, ax: p.x + Math.cos(p.facing) * 50, ay: p.y + Math.sin(p.facing) * 50, attack: false, alt: false, parry: false, possess: false, wait: false };
     // -------- time scale
     let target;
     const pspeed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
@@ -1408,6 +1421,15 @@
           pr.life = d <= o.r ? 0 : Math.max(pr.life, 0.2);
         } else if (pr.returned) pr.life = 0;
       }
+      // a homing bolt (the Necromancer's snatching soul) turns toward your host, pr.home rad/s (a bare spirit it lets be)
+      if (pr.home && pr.team === 'enemy') {
+        const t = s.player;
+        if (t && t.alive && t.body !== 'spirit') {
+          const sp = Math.sqrt(pr.vx * pr.vx + pr.vy * pr.vy), cur = Math.atan2(pr.vy, pr.vx);
+          const a = cur + V.clamp(V.angDiff(cur, Math.atan2(t.y - pr.y, t.x - pr.x)), -pr.home * wdt, pr.home * wdt);
+          pr.vx = Math.cos(a) * sp; pr.vy = Math.sin(a) * sp;
+        }
+      }
       pr.x += pr.vx * wdt; pr.y += pr.vy * wdt;
       pr.life -= wdt;
       let dead = pr.life <= 0;
@@ -1435,6 +1457,7 @@
               const v = Math.max(520, sp * 1.4);
               pr.vx = Math.cos(ang) * v; pr.vy = Math.sin(ang) * v;
               pr.life = 2; pr.dmg = Math.max(pr.dmg, 1) + 1;
+              if (pr.snatch) { pr.snatch = false; pr.home = 0; pr.dmg = Math.max(pr.dmg, pr.parryDmg || 0); } // his soul, sent home
               if (s.mods.blackTongue) { pr.dmg += 1; pr.pierce = true; } // Black Tongue
               claimBolt(s, pr, t.id);
               ev(s, 'reflect', { x: pr.x, y: pr.y, ang });
@@ -1464,6 +1487,14 @@
               }
             }
 
+            // the Necromancer's snatching soul: it takes your host (you're torn out of it); a spirit or an ally it passes
+            if (pr.snatch) {
+              if (!t.isPlayer || t.body === 'spirit' || t.invuln > 0 || dashGuard(s, t)) continue;
+              ev(s, 'snatched', { x: t.x, y: t.y, id: t.id, body: t.body });
+              kill(s, t, entityById(s, pr.ownerId), 'his hand on your soul');
+              dead = true;
+              break;
+            }
             if (pr.pierce) { if ((pr.hits || (pr.hits = [])).indexOf(t.id) >= 0) continue; pr.hits.push(t.id); }
             const src = entityById(s, pr.ownerId) || projSrc(pr);
             const hitOk = !(t.invuln > 0) && !dashGuard(s, t);

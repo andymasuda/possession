@@ -149,5 +149,9 @@
 
   PZ.DEEDS = DEEDS;
   PZ.DEED_BY_ID = DEED_BY_ID;
-  PZ.Meta = { init, observe, settle, isOpen, metaOpen, knownDone, rewardText, nearest, LOCKED, makeRevenant, revenantFloor, revenantName, recordBodies };
+  // boss entrances: how often each has played (the second sighting on gets the short cut)
+  function introSeen(meta) { return Object.assign({}, meta.intros || {}); }
+  function markIntro(meta, id) { const m = meta.intros || (meta.intros = {}); m[id] = (m[id] || 0) + 1; }
+
+  PZ.Meta = { introSeen, markIntro, init, observe, settle, isOpen, metaOpen, knownDone, rewardText, nearest, LOCKED, makeRevenant, revenantFloor, revenantName, recordBodies };
 })();

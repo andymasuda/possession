@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · The Necromancer's arts</title>
+<style>
+  body { background: #111; color: #e8e0cc; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 24px; }
+  h1 { letter-spacing: .3em; font-size: 15px; margin: 0 0 4px; }
+  h2 { letter-spacing: .15em; font-size: 13px; margin: 24px 0 4px; }
+  .note { opacity: .7; font-size: 12px; margin: 0 0 10px; max-width: 1000px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; }
+  .cell { border: 1px solid #333; }
+  .cell .lbl { font-size: 11px; opacity: .6; padding: 2px 6px; }
+  canvas { display: block; background: #1a1a1a; }
+</style>
+</head>
+<body>
+<h1>THE NECROMANCER · HIS ARTS</h1>
+<p class="note">A mockup of the new look for his abilities, one more with each phase. The mechanics are already in the sim; this is only how they read. He and your brute are drawn by the game's own rigs; the post pass's ink &amp; bone tint is applied. Where there are two looks, pick one.</p>
+
+<h2>I · SOUL-FIRE · five bolts, two of them where you're going</h2>
+<p class="note">The bolts keep today's look. New: three fly at you and two at where you'll be in half a second, so a plain sidestep runs into them. Here you walk up the screen.</p>
+<div class="row" id="fire"></div>
+
+<h2>II · GRAVE HANDS · rings that close on world time</h2>
+<p class="note">He points; three rings open, one under you and two where you're heading. They close on world time like every raise (stand still and they wait; walk out and their clock runs), then the hands burst up. Here you step out of yours.</p>
+<div class="row" id="hands"></div>
+
+<h2>III · THE LANTERN'S SWEEP · a beam through a fan, on living time</h2>
+<p class="note">He lifts the lantern and its fan shows on the floor for 0.9 s, then a beam sweeps through it in 1.5 s whether you move or not. It reaches 400 px; pillars stop it (the shadow behind the pillar is safe).</p>
+<div class="row" id="sweep"></div>
+
+<h2>IV · SOUL-SNATCH · his own soul hunts your host</h2>
+<p class="note">His soul, a pale flame with his two eyes, leaves the lantern and turns after you. If it touches your host you're torn out of it (the first loop); parried, it flies home and hits him for 3 (the second loop).</p>
+<div class="row" id="snatch"></div>
+
+<script src="../src/vec.js"></script>
+<script src="../src/data/bodies.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script>
+(function () {
+  const TAU = Math.PI * 2, B = PZ.BODIES, G = PZ.Rigs.G;
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, k) => a + (b - a) * k;
+  const seg = (T, a, b) => clamp((T - a) / (b - a), 0, 1), easeOut = (u) => 1 - (1 - u) * (1 - u);
+  const BG = [0x1a, 0x1a, 0x1a], FG = [0xe8, 0xe0, 0xcc];
+  function tint(ctx, w, h) {
+    const img = ctx.getImageData(0, 0, w, h), d = img.data;
+    for (let i = 0; i < d.length; i += 4) { const v = d[i] / 255; d[i] = BG[0] + (FG[0] - BG[0]) * v; d[i + 1] = BG[1] + (FG[1] - BG[1]) * v; d[i + 2] = BG[2] + (FG[2] - BG[2]) * v; }
+    ctx.putImageData(img, 0, 0);
+  }
+  const ENEMY = { fill: G(1), detail: G(0), outline: null, lw: 2 };
+  const PLAYER = { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 };
+  const SPIRIT = { fill: G(1), detail: G(0), outline: null, lw: 2, trail: G(0.6) };
+  const W = 470, H = 300, Z = 1.25;
+  function ent(body, x, y, facing) { const e = { id: Math.random(), body, r: B[body].r, speed: B[body].speed, def: B[body], x, y, vx: 0, vy: 0, facing, adir: facing, state: 'move', st: 0, atk: null, dist: 0, pose: 'idle' }; return { e, a: PZ.Rigs.createAnim(e) }; }
+  const NXY = [-120, 30];
+  function floor(ctx) {
+    ctx.strokeStyle = G(0.07); ctx.lineWidth = 1; ctx.beginPath();
+    for (let x = -240; x <= 240; x += 40) { ctx.moveTo(x, -160); ctx.lineTo(x, 160); }
+    for (let y = -160; y <= 160; y += 40) { ctx.moveTo(-240, y); ctx.lineTo(240, y); }
+    ctx.stroke();
+  }
+  const sparks = [];
+  function burst(x, y, n, sp, life, col, up) { for (let i = 0; i < n; i++) { const a = Math.random() * TAU, v = sp * (0.3 + 0.7 * Math.random()); sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - (up || 0), t: 0, life: life * (0.6 + 0.4 * Math.random()), col }); } }
+  function drawSparks(ctx, sp, dt) {
+    for (const s of sp) { s.t += dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vx *= Math.exp(-3 * dt); s.vy *= Math.exp(-3 * dt); const k = 1 - s.t / s.life; if (k > 0) { ctx.fillStyle = G(s.col * k); ctx.fillRect(s.x - 1.5, s.y - 1.5, 3, 3); } }
+    for (let i = sp.length - 1; i >= 0; i--) if (sp[i].t > sp[i].life) sp.splice(i, 1);
+  }
+  // the game's soul-fire bolt
+  function bolt(ctx, x, y, vx, vy, r, t, id) {
+    const sp = Math.hypot(vx, vy) || 1, ux = vx / sp, uy = vy / sp, L = r * 3.2, f = 1 + 0.15 * Math.sin(t * 30 + id);
+    ctx.beginPath(); ctx.moveTo(x - ux * L * f, y - uy * L * f);
+    ctx.quadraticCurveTo(x - ux * r * 0.4 - uy * r * 1.5, y - uy * r * 0.4 + ux * r * 1.5, x + ux * r, y + uy * r);
+    ctx.quadraticCurveTo(x - ux * r * 0.4 + uy * r * 1.5, y - uy * r * 0.4 - ux * r * 1.5, x - ux * L * f, y - uy * L * f);
+    ctx.fillStyle = G(1); ctx.fill();
+    ctx.fillStyle = G(0); ctx.beginPath(); ctx.arc(x, y, r * 0.35, 0, TAU); ctx.fill();
+  }
+  // his soul: a pale flame with his two little eyes (the snatch)
+  function hisSoul(ctx, x, y, vx, vy, t, k) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(1.25 * k, 1.25 * k);
+    PZ.Rigs.flamePath(ctx, 10, {}, vx, vy, t); ctx.fillStyle = G(0.85); ctx.fill();
+    ctx.strokeStyle = G(1); ctx.lineWidth = 1.2; ctx.stroke();
+    ctx.fillStyle = G(0); ctx.beginPath(); ctx.arc(3.2, -1, 1.7, 0, TAU); ctx.arc(-1.8, -0.6, 1.7, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+  // a panel: its own loop, its own actors
+  const panels = [];
+  function panel(parent, label, len, step) {
+    const d = document.createElement('div'); d.className = 'cell';
+    const c = document.createElement('canvas'); c.width = W; c.height = H; d.appendChild(c);
+    const l = document.createElement('div'); l.className = 'lbl'; l.textContent = label; d.appendChild(l);
+    document.getElementById(parent).appendChild(d);
+    const P = { ctx: c.getContext('2d'), len, step, T: 0, sp: [], st: {}, nec: ent('necro', NXY[0], NXY[1], 0), you: ent('brute', 120, 20, Math.PI), spirit: ent('spirit', 0, 0, 0) };
+    panels.push(P);
+    return P;
+  }
+  function drawNec(ctx, P, pose, dt) { const n = P.nec; n.e.pose = pose; PZ.Rigs.updateAnim(n.a, n.e, n.e.x, n.e.y, dt); PZ.Rigs.draw(ctx, n.a, n.e, ENEMY, 1); }
+  function drawYou(ctx, P, x, y, vx, vy, dt, spirit) {
+    const o = spirit ? P.spirit : P.you; o.e.x = x; o.e.y = y; o.e.vx = vx; o.e.vy = vy; if (Math.hypot(vx, vy) > 5) o.e.facing = Math.atan2(vy, vx); o.e.dist += Math.hypot(vx, vy) * dt;
+    PZ.Rigs.updateAnim(o.a, o.e, x, y, dt); PZ.Rigs.draw(ctx, o.a, o.e, spirit ? SPIRIT : PLAYER, 1);
+  }
+  const lanternPos = (P) => [P.nec.e.x + 28, P.nec.e.y - 66]; // (about where his lantern hangs, raised)
+
+  // ---------------------------------------------------------------- I · soul-fire
+  {
+    const P = panel('fire', 'soul-fire: three at you, two ahead of you', 2.6, (ctx, P, T, dt) => {
+      const [nx, ny] = P.nec.e ? [P.nec.e.x, P.nec.e.y - 30] : [0, 0];
+      const yy = 70 - T * 60, you = [120, yy];
+      if (T < 0.05) P.st.bolts = null;
+      drawNec(ctx, P, T < 0.75 ? 'cast' : 'idle', dt);
+      if (T >= 0.75 && !P.st.bolts) {
+        const a = Math.atan2(you[1] - ny, you[0] - nx), al = Math.atan2(you[1] - 60 * 0.45 - ny, you[0] - nx);
+        P.st.bolts = [a - 0.22, a, a + 0.22, al - 0.11, al + 0.11].map((an, i) => ({ x: nx, y: ny, vx: Math.cos(an) * 300, vy: Math.sin(an) * 300, i, lead: i >= 3 }));
+      }
+      drawYou(ctx, P, you[0], you[1], 0, -60, dt);
+      if (P.st.bolts) for (const b of P.st.bolts) { b.x += b.vx * dt; b.y += b.vy * dt; bolt(ctx, b.x, b.y, b.vx, b.vy, 8, T, b.i); }
+      if (T < 0.75) { ctx.fillStyle = G(0.5); ctx.font = '10px Consolas, monospace'; ctx.fillText('(you walk up)', 90, 110); }
+    });
+  }
+
+  // ---------------------------------------------------------------- II · grave hands
+  // (a) the closing ring: a ring with a dark pool filling from its middle as its time runs out; bone fingers burst up
+  function handsA(ctx, x, y, r, p, burstK, t) {
+    ctx.strokeStyle = G(0.95); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.stroke();
+    if (p > 0.02) { ctx.fillStyle = G(0.32); ctx.beginPath(); ctx.arc(x, y, r * p, 0, TAU); ctx.fill(); }
+    ctx.lineWidth = 1.2; ctx.beginPath();
+    for (let k = 0; k < 8; k++) { const a = k / 8 * TAU, c = Math.cos(a), s = Math.sin(a); ctx.moveTo(x + c * r, y + s * r); ctx.lineTo(x + c * (r - 6), y + s * (r - 6)); }
+    ctx.stroke();
+    if (burstK > 0) fingers(ctx, x, y, r, burstK);
+  }
+  // (b) the grasping cracks: the raise ring's own look (sweep, ticks, cracks reaching in), then one great hand claws up
+  function handsB(ctx, x, y, r, p, burstK, t) {
+    const sweep = TAU * Math.min(1, p * 1.6);
+    ctx.strokeStyle = G(0.9); ctx.lineWidth = 1.6;
+    if (sweep * r > 2) { ctx.beginPath(); ctx.arc(x, y, r, -1.2, -1.2 + sweep); ctx.stroke(); }
+    ctx.lineWidth = 1.1; ctx.beginPath();
+    const ticks = Math.floor(12 * Math.min(1, p * 1.3));
+    for (let k = 0; k < ticks; k++) { const a = -1.2 + k / 12 * TAU, c = Math.cos(a), s = Math.sin(a); ctx.moveTo(x + c * r * 0.72, y + s * r * 0.72); ctx.lineTo(x + c * r * (k % 2 ? 0.86 : 0.8), y + s * r * (k % 2 ? 0.86 : 0.8)); }
+    const q = (p - 0.35) / 0.65;
+    if (q > 0) for (let k = 0; k < 5; k++) { const a = k * 1.3 + 0.4, c = Math.cos(a), s = Math.sin(a); ctx.moveTo(x + c * r * 0.72, y + s * r * 0.72); ctx.lineTo(x + c * r * 0.72 * (1 - 0.8 * q) + Math.sin(k * 7) * 4 * q, y + s * r * 0.72 * (1 - 0.8 * q)); }
+    ctx.stroke();
+    if (burstK > 0) claw(ctx, x, y, r, burstK);
+  }
+  function fingers(ctx, x, y, r, k) {
+    const up = Math.sin(Math.PI * Math.min(1, k * 1.4)) * 0.9 + 0.1, a = Math.max(0, 1 - Math.max(0, k - 0.6) / 0.4);
+    ctx.globalAlpha = a; ctx.strokeStyle = G(1); ctx.lineCap = 'round';
+    const pos = [[-0.55, 0.1], [-0.22, -0.25], [0.12, -0.3], [0.45, -0.1], [0.62, 0.3], [-0.3, 0.45]];
+    for (const [fx, fy] of pos) {
+      const bx = x + fx * r, by = y + fy * r + 6, L = (20 + 8 * Math.abs(Math.sin(fx * 9))) * up;
+      ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + fx * 4, by - L * 0.6); ctx.lineTo(bx + fx * 8 - 2, by - L); ctx.stroke();
+    }
+    ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+  }
+  function claw(ctx, x, y, r, k) {
+    const up = Math.sin(Math.PI * Math.min(1, k * 1.3)), a = Math.max(0, 1 - Math.max(0, k - 0.6) / 0.4), L = r * 1.3 * up;
+    ctx.globalAlpha = a; ctx.strokeStyle = G(1); ctx.fillStyle = G(1); ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.ellipse(x, y - L * 0.35, r * 0.32, r * 0.26 + L * 0.12, 0, 0, TAU); ctx.fill();
+    ctx.lineWidth = 5;
+    for (let i = 0; i < 4; i++) { const fx = (i - 1.5) * r * 0.2; ctx.beginPath(); ctx.moveTo(x + fx, y - L * 0.5); ctx.quadraticCurveTo(x + fx * 1.5, y - L * 0.95, x + fx * 1.2 + 4, y - L * 1.05); ctx.stroke(); }
+    ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x - r * 0.3, y - L * 0.35); ctx.lineTo(x - r * 0.55, y - L * 0.6); ctx.stroke();
+    ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+  }
+  for (const [lbl, fn] of [['(a) the closing ring: a pool fills it, fingers burst up', handsA], ['(b) the grasping cracks: the raise ring\'s look, one great hand claws up', handsB]]) {
+    panel('hands', lbl, 3.4, (ctx, P, T, dt) => {
+      // you stand, then step out of yours as the world runs; rings close over 1.1 world s (here: real)
+      const yx = T < 1.2 ? 100 : Math.min(190, 100 + (T - 1.2) * 150), vx = T >= 1.2 && yx < 190 ? 150 : 0;
+      drawNec(ctx, P, T < 0.6 ? 'cast' : 'idle', dt);
+      const rings = [[100, 20], [100, -60], [100, 100]], p = seg(T, 0.6, 1.9), bk = seg(T, 1.9, 2.6);
+      if (T >= 0.6) for (const [x, y] of rings) fn(ctx, x, y, 46, p, bk, T);
+      if (T >= 1.9 && !P.st.boomed) { P.st.boomed = true; for (const [x, y] of rings) burst(x, y, 14, 160, 0.6, 0.7, 60); }
+      if (T < 0.05) P.st.boomed = false;
+      drawYou(ctx, P, yx, 20, vx, 0, dt);
+    });
+  }
+
+  // ---------------------------------------------------------------- III · the lantern's sweep
+  const PIL = { x: 40, y: -70, r: 22 };
+  function pillar(ctx) { ctx.fillStyle = G(0.55); ctx.beginPath(); ctx.arc(PIL.x, PIL.y, PIL.r, 0, TAU); ctx.fill(); ctx.strokeStyle = G(0.85); ctx.lineWidth = 1.5; ctx.stroke(); }
+  function reachAt(ox, oy, a, R) { for (let d = 8; d < R; d += 6) { const x = ox + Math.cos(a) * d, y = oy + Math.sin(a) * d; if (Math.hypot(x - PIL.x, y - PIL.y) < PIL.r) return d; } return R; }
+  // the fan's tell: its two edges and dots along its far arc (no big path: short pieces)
+  function fanTell(ctx, ox, oy, a0, a1, R, k) {
+    ctx.strokeStyle = G(0.5 * k); ctx.lineWidth = 1.5; ctx.beginPath();
+    for (const a of [a0, a1]) { const L = reachAt(ox, oy, a, R); ctx.moveTo(ox + Math.cos(a) * 30, oy + Math.sin(a) * 30); ctx.lineTo(ox + Math.cos(a) * L, oy + Math.sin(a) * L); }
+    ctx.stroke();
+    ctx.fillStyle = G(0.55 * k);
+    const n = 22; for (let i = 0; i <= n; i++) { const a = lerp(a0, a1, i / n), L = reachAt(ox, oy, a, R); ctx.fillRect(ox + Math.cos(a) * L - 1.5, oy + Math.sin(a) * L - 1.5, 3, 3); }
+  }
+  // (a) the beam: a hard bright blade of light, an afterglow fading behind it
+  function beamA(ctx, ox, oy, a, a0, dir, R, t) {
+    for (let i = 6; i >= 1; i--) { const b = a - dir * i * 0.045, L = reachAt(ox, oy, b, R); ctx.strokeStyle = G(0.12 * (7 - i) / 6 + 0.04); ctx.lineWidth = 6; ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + Math.cos(b) * L, oy + Math.sin(b) * L); ctx.stroke(); }
+    const L = reachAt(ox, oy, a, R);
+    ctx.strokeStyle = G(1); ctx.lineWidth = 7; ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + Math.cos(a) * L, oy + Math.sin(a) * L); ctx.stroke();
+    ctx.strokeStyle = G(0); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + Math.cos(a) * L, oy + Math.sin(a) * L); ctx.stroke();
+    if (L < R) { ctx.fillStyle = G(1); ctx.fillRect(ox + Math.cos(a) * L - 3, oy + Math.sin(a) * L - 3, 6, 6); }
+  }
+  // (b) the lighthouse: a soft wedge of light, its floor lit, with soul-motes streaming out along it
+  function beamB(ctx, ox, oy, a, a0, dir, R, t) {
+    const w = 0.09;
+    for (let k = 0; k < 3; k++) {
+      const aa = a - w + k * w, L = reachAt(ox, oy, aa, R);
+      ctx.fillStyle = G(0.2 + 0.25 * (k === 1)); ctx.beginPath(); ctx.moveTo(ox, oy);
+      ctx.lineTo(ox + Math.cos(aa - w / 2) * L, oy + Math.sin(aa - w / 2) * L); ctx.lineTo(ox + Math.cos(aa + w / 2) * L, oy + Math.sin(aa + w / 2) * L); ctx.closePath(); ctx.fill();
+    }
+    const L = reachAt(ox, oy, a, R);
+    for (let i = 0; i < 12; i++) { const d = ((t * 420 + i * 37) % L); ctx.fillStyle = G(0.9); ctx.beginPath(); ctx.arc(ox + Math.cos(a) * d, oy + Math.sin(a) * d, 2.2 + (i % 3), 0, TAU); ctx.fill(); }
+  }
+  for (const [lbl, fn] of [['(a) the beam: a hard blade of light, an afterglow behind it', beamA], ['(b) the lighthouse: a soft wedge, its floor lit, motes streaming out', beamB]]) {
+    panel('sweep', lbl, 3.6, (ctx, P, T, dt) => {
+      const [ox, oy] = lanternPos(P), you = [110, -110], hide = [80, -110];
+      const a = Math.atan2(20 - oy, 110 - ox), arc = 1.9, dir = 1, a0 = a - dir * arc / 2 - 0.35;
+      pillar(ctx);
+      drawNec(ctx, P, T < 3.2 ? 'raise' : 'idle', dt);
+      if (T < 0.9) fanTell(ctx, ox, oy, a0, a0 + dir * arc, 400, Math.min(1, T * 3));
+      else if (T < 2.4) fn(ctx, ox, oy, a0 + dir * arc * seg(T, 0.9, 2.4), a0, dir, 400, T);
+      drawYou(ctx, P, 150, 60, 0, 0, dt); // (in the fan: it sweeps over you)
+      ctx.fillStyle = G(0.45); ctx.font = '10px Consolas, monospace'; ctx.fillText('the pillar\'s shadow is safe', 50, -110);
+    });
+  }
+
+  // ---------------------------------------------------------------- IV · soul-snatch
+  panel('snatch', 'his soul leaves the lantern, turns after you: it takes your host (loop 1) · parried, it hits him (loop 2)', 4.2, (ctx, P, T, dt) => {
+    const loop = (P.n || 0) % 2, [lx, ly] = lanternPos(P);
+    if (T < 0.05) { P.st = { s: null, gone: false, back: false }; }
+    const youX = 130, youY = lerp(-40, 60, seg(T, 0.6, 3.0)), vy = T > 0.6 && T < 3 ? 42 : 0;
+    drawNec(ctx, P, T < 0.8 ? 'cast' : P.st.hurtT && T - P.st.hurtT < 0.4 ? 'kneel' : 'idle', dt);
+    if (T >= 0.8 && !P.st.s && !P.st.gone) P.st.s = { x: lx, y: ly, vx: 165, vy: -60, t: 0 };
+    const s = P.st.s;
+    if (s) {
+      s.t += dt;
+      const tx = P.st.back ? P.nec.e.x : youX, ty = P.st.back ? P.nec.e.y - 30 : youY;
+      const cur = Math.atan2(s.vy, s.vx), want = Math.atan2(ty - s.y, tx - s.x), sp = P.st.back ? 560 : 165, turn = P.st.back ? 20 : 2.2;
+      const na = cur + clamp(((want - cur + Math.PI * 3) % TAU) - Math.PI, -turn * dt, turn * dt);
+      s.vx = Math.cos(na) * sp; s.vy = Math.sin(na) * sp; s.x += s.vx * dt; s.y += s.vy * dt;
+      if (s.t < 0.5) { ctx.strokeStyle = G(0.6 * (1 - s.t / 0.5)); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(lx, ly); ctx.lineTo(s.x, s.y); ctx.stroke(); }
+      const d = Math.hypot(s.x - tx, s.y - ty);
+      if (!P.st.back && d < 34) {
+        if (loop === 0) { P.st.gone = true; P.st.s = null; burst(youX, youY, 18, 220, 0.7, 0.9); P.st.ejT = T; }
+        else { P.st.back = true; burst(s.x, s.y, 12, 200, 0.4, 1); P.st.flash = T; }
+      } else if (P.st.back && d < 20) { P.st.s = null; P.st.gone = true; burst(tx, ty, 20, 260, 0.6, 1); P.st.hurtT = T; }
+      if (P.st.s) { if (P.st.back) bolt(ctx, s.x, s.y, s.vx, s.vy, 10, T, 3); else hisSoul(ctx, s.x, s.y, s.vx, s.vy, T, 1); }
+    }
+    if (P.st.ejT !== undefined) drawYou(ctx, P, youX, youY - Math.min(20, (T - P.st.ejT) * 60), 0, 0, dt, true);
+    else drawYou(ctx, P, youX, youY, 0, vy, dt);
+    if (P.st.flash !== undefined && T - P.st.flash < 0.15) { ctx.fillStyle = G(1); ctx.font = 'bold 12px Consolas, monospace'; ctx.fillText('PARRIED', youX - 30, youY - 40); }
+    if (P.st.hurtT !== undefined && T - P.st.hurtT < 0.8) { ctx.fillStyle = G(1); ctx.font = 'bold 13px Consolas, monospace'; ctx.fillText('-3', P.nec.e.x - 6, P.nec.e.y - 100 - (T - P.st.hurtT) * 20); }
+    if (P.st.ejT !== undefined && T - P.st.ejT < 0.9) { ctx.fillStyle = G(1); ctx.font = 'bold 12px Consolas, monospace'; ctx.fillText('S N A T C H E D', youX - 52, youY - 46); }
+  });
+
+  let last = 0;
+  function frame(now) {
+    const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60; last = now;
+    for (const P of panels) {
+      P.T += dt; if (P.T > P.len) { P.T = 0; P.n = (P.n || 0) + 1; P.sp.length = 0; }
+      const ctx = P.ctx;
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+      ctx.setTransform(Z, 0, 0, Z, W / 2, H / 2 + 10); ctx.lineJoin = 'round';
+      floor(ctx);
+      const keep = sparks.length; sparks.length = 0; sparks.push(...P.sp);
+      P.step(ctx, P, P.T, dt);
+      drawSparks(ctx, sparks, dt);
+      P.sp = sparks.slice(); sparks.length = 0;
+      ctx.setTransform(1, 0, 0, 1, 0, 0); tint(ctx, W, H);
+      ctx.fillStyle = 'rgba(232,224,204,0.5)'; ctx.font = '11px Consolas, monospace'; ctx.textAlign = 'right'; ctx.fillText(P.T.toFixed(1) + ' s', W - 8, H - 8); ctx.textAlign = 'left';
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

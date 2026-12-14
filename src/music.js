@@ -151,7 +151,7 @@
       t.make(); t.target = t.v = 1; t.els[0].currentTime = 0; t.playing = true; play(t.els[0]);
     },
 
-    // Called every frame. st: { state, act, bossFloor, boss (alive), ts, spirit, attackers, tolled, outcome }
+    // Called every frame. st: { state, act, bossFloor, boss (alive), intro (its entrance is playing), ts, spirit, attackers, tolled, outcome }
     update(dt, st) {
       if (!this.ok) { this.init(); if (!this.ok) return; }
       dt = Math.min(dt, 0.1);
@@ -161,12 +161,13 @@
       let bed = 'rest', bedLevel = 1;
       if (st.state === 'title') bed = 'title';
       else if (live) {
-        bed = (st.boss ? 'boss' : 'act') + act;
+        bed = (st.boss && !st.intro ? 'boss' : 'act') + act; // (through a boss's entrance the act's own bed, low: the boss's bell strikes as the fight begins)
         // the King falls: the victory sting, and the throne room goes quiet
         const kingDown = act === 3 && st.bossFloor && !st.boss;
         if (kingDown && this.bossUp) this.sting(T.victory);
         this.bossUp = !!st.boss;
         if (st.outcome || kingDown) bedLevel = 0;
+        else if (st.intro) bedLevel = 0.3;
         else {
           if (st.spirit) { want.spirit = st.boss ? 0.7 : 0.9; bedLevel = st.boss ? 0.6 : 0.45; }
           if (!st.boss) {

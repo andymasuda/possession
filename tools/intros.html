@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>POSSESSION · boss entrances</title>
+<meta name="claude:search" content="A gallery of mockups for the boss entrance cinematics of POSSESSION, a monochrome ink roguelike. Pick a boss to watch its entrance takes play in a looping viewer, then choose the take you like. Dark ink-and-bone look, like the game's own screens.">
+<style>
+:root { color-scheme: dark; --bg: #0e0e0e; --ink: #e8e0cc; --dim: #8f897b; --line: #2b2a27; }
+* { box-sizing: border-box; min-width: 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace; display: flex; flex-direction: column; height: 100vh; }
+header { padding: 18px 20px 0; border-bottom: 1px solid var(--line); }
+h1 { margin: 0; font-size: 22px; letter-spacing: .32em; font-weight: 700; }
+.lede { margin: 4px 0 14px; color: var(--dim); max-width: 70ch; font-size: 14px; }
+nav { display: flex; gap: 4px; overflow-x: auto; }
+nav button { flex: none; background: none; border: 0; border-bottom: 2px solid transparent; color: var(--dim); font: inherit; text-align: left; padding: 8px 14px 10px; cursor: pointer; min-height: 44px; }
+nav button b { display: block; color: var(--ink); letter-spacing: .14em; font-size: 14px; }
+nav button span { font-size: 12px; }
+nav button[aria-selected=true] { border-color: var(--ink); color: var(--ink); }
+nav button:focus-visible { outline: 1px solid var(--ink); outline-offset: -3px; }
+nav button.wait b::after { content: " · building"; color: var(--dim); font-weight: 400; letter-spacing: 0; }
+.bar { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; padding: 10px 20px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--dim); }
+.bar strong { color: var(--ink); font-weight: 400; }
+.bar a { color: var(--ink); margin-left: auto; }
+main { flex: 1; position: relative; }
+iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #111; }
+.empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--dim); text-align: center; padding: 20px; }
+</style>
+</head>
+<body data-base="">
+<header>
+  <h1>BOSS ENTRANCES</h1>
+  <p class="lede">Each boss gets a short, skippable entrance before its fight. Every page shows two to four takes, looping. Click a panel to restart it, and use the short toggle to see the cut you'd get on later meetings. Pick one take per boss.</p>
+  <nav id="tabs" role="tablist"></nav>
+</header>
+<div class="bar" id="bar"></div>
+<main id="view"></main>
+<script>
+{
+  const BOSSES = [
+    { id: 'mother', name: 'THE OSSUARY MOTHER', sub: 'floor 4 · she births the dead', page: 'mother-intro-preview.html', rec: 'A · Out of the Ossuary', why: 'she heaves out of a bone heap and slams her ring: shows her brood tell and the ring\'s safe middle' },
+    { id: 'twins', name: 'THE REAPER & THE WIDOW', sub: 'floor 8 · she moves when you look away', page: 'twins-intro-preview.html', rec: 'A · The Held Breath', why: 'time flows and the Reaper rears; time stops and the Widow glides; you look, and she is stone' },
+    { id: 'necro', name: 'THE NECROMANCER', sub: 'floor 12 · the only living thing down here', page: 'necro-intro-preview.html', rec: 'B · The Only Living Thing', why: 'in a frozen hall only he moves: his spark lights the lantern, his dead wake, the palanquin heaves up' },
+    { id: 'king', name: 'THE BONE KING', sub: 'the old final boss · all the dead kneel', page: 'king-intro-preview.html', rec: 'A · Audience', why: 'the court kneels, he brings his scepter down, you kneel too, and the two royals you must wear rise' },
+  ];
+  const base = document.body.dataset.base || '';
+  const tabs = document.getElementById('tabs'), bar = document.getElementById('bar'), view = document.getElementById('view');
+  const ready = {};
+  tabs.innerHTML = BOSSES.map((b) => `<button role="tab" id="t-${b.id}" data-id="${b.id}" aria-selected="false"><b>${b.name}</b><span>${b.sub}</span></button>`).join('');
+  function show(id) {
+    const b = BOSSES.find((x) => x.id === id) || BOSSES[0];
+    for (const el of tabs.children) el.setAttribute('aria-selected', el.dataset.id === b.id ? 'true' : 'false');
+    bar.innerHTML = `<span>Recommended: <strong>${b.rec}</strong> (${b.why})</span><a href="${base + b.page}" target="_blank" rel="noopener">open on its own</a>`;
+    view.innerHTML = ready[b.id] === false
+      ? `<div class="empty">This boss's mockup is still being built.<br>Reload in a few minutes.</div>`
+      : `<iframe title="${b.name} entrance takes" src="${base + b.page}"></iframe>`;
+    if (location.hash !== '#' + b.id) history.replaceState(null, '', '#' + b.id);
+  }
+  tabs.addEventListener('click', (e) => { const t = e.target.closest('button'); if (t) show(t.dataset.id); });
+  tabs.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    const i = BOSSES.findIndex((b) => tabs.children[BOSSES.indexOf(b)].getAttribute('aria-selected') === 'true');
+    const j = (i + (e.key === 'ArrowRight' ? 1 : BOSSES.length - 1)) % BOSSES.length;
+    show(BOSSES[j].id); tabs.children[j].focus();
+  });
+  window.addEventListener('hashchange', () => show(location.hash.slice(1)));
+  // a page not built yet: say so instead of a blank frame
+  Promise.all(BOSSES.map((b) => fetch(base + b.page, { method: 'HEAD' }).then((r) => { ready[b.id] = r.ok; }, () => {}))).then(() => {
+    for (const b of BOSSES) tabs.querySelector(`[data-id=${b.id}]`).classList.toggle('wait', ready[b.id] === false);
+    show(location.hash.slice(1));
+  });
+  show(location.hash.slice(1));
+}
+</script>
+</body>
+</html>

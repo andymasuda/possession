@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<!--
+  THE REAPER & THE WIDOW · entrance cinematic mockup (floor 8). Three takes, drawn with the game's own rigs
+  (src/anim/rigs.js: RIG.waking for the Reaper, RIG.still for the Widow, RIG.brute for your host).
+
+  Rig inputs the real build would need to add (this page fakes each one without touching rigs.js):
+   - Reaper, e.fade (0..1): rising out of the dark. Faked here by lerping its fill grey from the floor's to white.
+   - Reaper, e.hood (0..1): its hood pulled low over the skull. Faked by drawing the hood's dark over the skull
+     with a copy of the rig's transform (reaperXf below).
+   - Reaper, e.rear (0..1): a rear of the scythe that is not an attack. Faked by a cinematic attack's wind-up
+     (e.state 'windup', a long atk.windup) held part way, and lowered by running e.st backwards.
+   - Reaper, e.whirl (a phase): the reap's whirl is cos(a.t * 30), so a freeze lands wherever it lands. Faked by
+     snapping a.t on the frame the world stops, so it hangs mid-turn.
+   - Reaper, anchors out (a.skull, a.tip): where its skull and blade tip are, for glints. Re-derived here.
+   - Widow, e.stone apart from e.frozen: today the stone look is keyed to frozen, and her hands jump from her face
+     to reaching in one frame. A short blend (hands lowering, mask fading in) would help the glide read.
+   - Widow, her mirror at setup: bosses.js sets facing pi/2, which mirrors her to face right (away from you);
+     her first creep flips her. The takes start her facing you and set facing pi/2 once she's stone.
+   - Host, e.look: a head/gaze turn apart from the body. Faked by turning the whole host (e.facing).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · The Reaper &amp; the Widow · entrance</title>
+<style>
+  body { background: #111; color: #e8e0cc; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 24px; }
+  h1 { letter-spacing: .3em; font-size: 15px; margin: 0 0 4px; }
+  h2 { letter-spacing: .15em; font-size: 13px; margin: 14px 0 4px; }
+  .note { opacity: .7; font-size: 12px; margin: 0 0 10px; max-width: 960px; }
+  .cell { border: 1px solid #333; display: inline-block; max-width: 100%; }
+  canvas { display: block; background: #1a1a1a; max-width: 100%; height: auto; }
+  #cv { cursor: pointer; }
+  a { color: #e8e0cc; }
+  .pick { margin: 0 0 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .pick button { background: none; color: #e8e0cc; border: 1px solid #3a3833; font: inherit; font-size: 12px; padding: 4px 10px; cursor: pointer; opacity: .6; }
+  .pick button.on { opacity: 1; border-color: #e8e0cc; }
+  .pick button:hover { opacity: 1; }
+  .pick .sep { width: 14px; }
+  .pick a { font-size: 12px; opacity: .55; margin-right: 8px; }
+  .pick a.on { opacity: 1; text-decoration: none; border-bottom: 1px solid; }
+</style>
+</head>
+<body>
+<h1>THE REAPER &amp; THE WIDOW · ENTRANCE</h1>
+<p class="note">The fight's rule, shown before the fight: the world's time follows yours, and the Widow keeps the opposite time. She moves only while the world is frozen or while she is out of your sight; in your sight with time flowing, she is stone. Each take loops and ends in the real fight-start poses, at the real spots (the Reaper at 410,210, the Widow at 870,210, you at 640,690). The strip under the picture is the fake time rate: the top lane is the world (1 = time flows, 0 = frozen), the bottom lane is the Widow's own clock (1 = she moves). Click the picture to restart.</p>
+<div class="pick" id="pick"></div>
+<div class="cell"><canvas id="cv" width="960" height="602"></canvas><canvas id="strip" width="960" height="44"></canvas></div>
+<h2 id="tname"></h2>
+<p class="note" id="tdesc"></p>
+<p class="note">Keys: 1 / 2 / 3 pick a take · R toggles first sighting / repeat (short) · S skips to the fight · Space restarts. The faint wedge in front of you is your sight (60° either side of your aim, as in the game); the notch on your ring points at her while she moves unseen.</p>
+
+<script src="../src/vec.js"></script>
+<script src="../src/data/bodies.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script>
+(function () {
+  const TAU = Math.PI * 2;
+  const B = PZ.BODIES, G = PZ.Rigs.G, EASE = PZ.V.ease;
+  const qs = new URLSearchParams(location.search);
+  const RATE = qs.get('slow') === '1' ? 0.35 : 1;
+  const ONLY = qs.get('only');
+  const STILL = qs.get('still') === '1';
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, k) => a + (b - a) * k;
+  const smooth = (u) => u * u * (3 - 2 * u), easeIn = (u) => u * u, easeOut = (u) => 1 - (1 - u) * (1 - u);
+  const seg = (T, a, b) => clamp((T - a) / (b - a), 0, 1);
+  const vlerp = (a, b, u) => [lerp(a[0], b[0], u), lerp(a[1], b[1], u)];
+  const circle = (ctx, x, y, rr) => { ctx.moveTo(x + rr, y); ctx.arc(x, y, rr, 0, TAU); };
+  const spaced = (s) => s.split('').join(' ');
+  const FGc = 'rgb(232,224,204)', BGc = 'rgb(26,26,26)';
+  function mkCv(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+
+  // =====================================================================================================
+  // THE HALL (1280 × 800, act 2's boss room: open, two pillars), and where everyone stands at the fight's start
+  // =====================================================================================================
+  const HW = 1280, HH = 800;
+  const RP = [410, 210], WP = [870, 210], HP = [640, 690];
+  const PILLARS = [[340, 380, 38], [940, 380, 38]];
+  const ang = (a, b) => Math.atan2(b[1] - a[1], b[0] - a[0]);
+  const A_WH = ang(WP, HP), A_HR = ang(HP, RP), A_HW = ang(HP, WP);
+  const UP = -Math.PI / 2, DOWN = Math.PI / 2;
+  const WATCH_HALF = Math.PI / 3; // bosses.js WATCH.half
+
+  const ENEMY = { fill: G(1), detail: G(0), outline: null, lw: 2 };
+  const PLAYER = { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 };
+  const FLASH = { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 }; // her inversion flash as she turns to stone
+  const FADE = []; for (let i = 0; i <= 20; i++) FADE.push({ fill: G(0.1 + 0.9 * i / 20), detail: G(0), outline: null, lw: 2 });
+
+  const PW = 960, PH = 602, BASE = Math.min(PW / (HW + 50), PH / (HH + 34)); // zoom 1 = the game's fight framing
+  const cv = document.getElementById('cv'), ctx = cv.getContext('2d', { alpha: false });
+  const stripCv = document.getElementById('strip'), sctx = stripCv.getContext('2d');
+
+  // ---- drawn once: the floor, the darkness and the vignette, a glow, the stone hatch, the words
+  const FM = 60, FS = 1.25;
+  const floorCv = (() => {
+    const c = mkCv(Math.ceil((HW + 2 * FM) * FS), Math.ceil((HH + 2 * FM) * FS)), x = c.getContext('2d');
+    x.setTransform(FS, 0, 0, FS, FM * FS, FM * FS);
+    x.fillStyle = '#000'; x.fillRect(-FM, -FM, HW + 2 * FM, HH + 2 * FM);
+    x.fillStyle = G(0.1); x.fillRect(0, 0, HW, HH);
+    x.strokeStyle = G(0.145); x.lineWidth = 1.2; x.beginPath();
+    for (let gx = 80; gx < HW; gx += 80) { x.moveTo(gx, 0); x.lineTo(gx, HH); }
+    for (let gy = 80; gy < HH; gy += 80) { x.moveTo(0, gy); x.lineTo(HW, gy); }
+    x.stroke();
+    let s = 11; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    x.fillStyle = G(0.17);
+    for (let i = 0; i < 170; i++) { const px = rnd() * HW, py = rnd() * HH, sz = 1 + rnd() * 2.6, a = rnd() * TAU; x.save(); x.translate(px, py); x.rotate(a); x.fillRect(-sz, -sz * 0.4, sz * 2, sz * 0.8); x.restore(); }
+    x.strokeStyle = G(0.06); x.lineWidth = 1.5; x.beginPath();
+    for (let i = 0; i < 16; i++) { let px = rnd() * HW, py = rnd() * HH; x.moveTo(px, py); for (let j = 0; j < 4; j++) { px += (rnd() - 0.5) * 60; py += (rnd() - 0.5) * 60; x.lineTo(px, py); } }
+    x.stroke();
+    x.strokeStyle = G(0.32); x.lineWidth = 6; x.strokeRect(-3, -3, HW + 6, HH + 6);
+    for (const [px, py, pr] of PILLARS) {
+      x.fillStyle = G(0.04); x.beginPath(); circle(x, px + 6, py + 8, pr); x.fill();
+      x.fillStyle = G(0.22); x.beginPath(); circle(x, px, py, pr); x.fill(); x.strokeStyle = G(0.4); x.lineWidth = 2; x.stroke();
+      x.fillStyle = G(0.3); x.beginPath(); circle(x, px - pr * 0.25, py - pr * 0.25, pr * 0.55); x.fill();
+    }
+    return c;
+  })();
+  // the darkness: clear in the middle quarter, black at the rim (and in the corners); drawn scaled, cropped
+  // with drawImage, the rest of the screen filled with rects around it
+  const DK = 256;
+  const darkCv = (() => {
+    const c = mkCv(DK, DK), x = c.getContext('2d'), g = x.createRadialGradient(DK / 2, DK / 2, 0, DK / 2, DK / 2, DK / 2);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.25, 'rgba(0,0,0,0)'); g.addColorStop(0.6, 'rgba(0,0,0,0.55)'); g.addColorStop(0.96, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,1)');
+    x.fillStyle = g; x.fillRect(0, 0, DK, DK); return c;
+  })();
+  // the frozen world's vignette (screen space)
+  const vigCv = (() => {
+    const c = mkCv(PW, PH), x = c.getContext('2d'), R0 = Math.hypot(PW, PH) / 2, g = x.createRadialGradient(PW / 2, PH / 2, 0, PW / 2, PH / 2, R0);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.42, 'rgba(0,0,0,0)'); g.addColorStop(0.78, 'rgba(0,0,0,0.62)'); g.addColorStop(1, 'rgba(0,0,0,0.96)');
+    x.fillStyle = g; x.fillRect(0, 0, PW, PH); return c;
+  })();
+  const lightSprite = (() => { const c = mkCv(128, 128), x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); return c; })();
+  // the stone hatch, as scene.js draws it (white lines on black, kept crisp in device px, drifting)
+  const HATCH = (() => {
+    const n = 9, c = mkCv(n, n), g = c.getContext('2d');
+    g.fillStyle = '#000'; g.fillRect(0, 0, n, n);
+    g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath();
+    g.moveTo(-1, n + 1); g.lineTo(n + 1, -1); g.moveTo(-1, 1); g.lineTo(1, -1); g.moveTo(n - 1, n + 1); g.lineTo(n + 1, n - 1);
+    g.stroke();
+    return ctx.createPattern(c, 'repeat');
+  })();
+  const HM = typeof DOMMatrix !== 'undefined' ? new DOMMatrix() : null;
+  const STONE = { fill: HATCH, detail: G(0), outline: G(1), lw: 2.4 };
+  function stoneP(k, t) {
+    if (HATCH && HM && HATCH.setTransform) { HM.a = 1 / k; HM.d = 1 / k; HM.e = (t * 6) % 9; HATCH.setTransform(HM); }
+    return STONE;
+  }
+  // the title card (drawn after the ink & bone tint, so in bone)
+  const titleCv = (() => {
+    const w = 760, h = 112, c = mkCv(w, h), x = c.getContext('2d');
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.font = 'bold 28px Consolas, monospace';
+    x.fillStyle = 'rgba(0,0,0,0.75)'; x.fillText(spaced('THE REAPER & THE WIDOW'), w / 2 + 2, 38);
+    x.fillStyle = FGc; x.fillText(spaced('THE REAPER & THE WIDOW'), w / 2, 36);
+    x.fillRect(w / 2 - 150, 63, 300, 1);
+    x.font = '15px Consolas, monospace';
+    x.fillStyle = 'rgba(0,0,0,0.75)'; x.fillText('she moves when you look away', w / 2 + 1, 87);
+    x.fillStyle = 'rgba(232,224,204,0.82)'; x.fillText('she moves when you look away', w / 2, 86);
+    return c;
+  })();
+  // the Space keycap (grey: drawn before the tint)
+  const keyCv = (() => {
+    const w = 108, h = 50, c = mkCv(w, h), x = c.getContext('2d');
+    const rr = (x0, y0, w0, h0, r0) => { x.beginPath(); x.moveTo(x0 + r0, y0); x.arcTo(x0 + w0, y0, x0 + w0, y0 + h0, r0); x.arcTo(x0 + w0, y0 + h0, x0, y0 + h0, r0); x.arcTo(x0, y0 + h0, x0, y0, r0); x.arcTo(x0, y0, x0 + w0, y0, r0); x.closePath(); };
+    rr(6, 7, w - 12, 28, 6); x.fillStyle = G(0.35); x.fill();
+    rr(6, 5, w - 12, 28, 6); x.fillStyle = G(0.95); x.fill();
+    x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.font = 'bold 13px Consolas, monospace'; x.fillStyle = G(0.08); x.fillText(spaced('SPACE'), w / 2, 20);
+    x.font = '11px Consolas, monospace'; x.fillStyle = G(0.85); x.fillText('held: time flows', w / 2, 43);
+    return c;
+  })();
+  // sound captions (grey: drawn before the tint)
+  const cueCache = {};
+  function cueSpr(word, big) {
+    const key = word + (big ? '!' : '');
+    if (cueCache[key]) return cueCache[key];
+    const c = mkCv(big ? 180 : 120, big ? 34 : 24), x = c.getContext('2d');
+    x.font = big ? 'bold 20px Consolas, monospace' : 'italic 13px Consolas, monospace'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    const s = big ? spaced(word) : word;
+    x.fillStyle = G(0); x.fillText(s, c.width / 2 + 1, c.height / 2 + 1);
+    x.fillStyle = G(0.92); x.fillText(s, c.width / 2, c.height / 2);
+    return (cueCache[key] = c);
+  }
+  cueSpr('creep'); cueSpr('stone'); cueSpr('TOLL', true);
+
+  // =====================================================================================================
+  // FIGURES: entity-like objects for the game's rigs
+  // =====================================================================================================
+  function ent(body, x, y, facing, o) {
+    const d = B[body];
+    const e = Object.assign({ id: Math.random(), body, r: d.r, speed: d.speed, def: d, x, y, vx: 0, vy: 0, facing, adir: facing, state: 'move', st: 0, atk: null, dist: 0 }, o || {});
+    const a = PZ.Rigs.createAnim(e); a.t = 1.3;
+    PZ.Rigs.updateAnim(a, e, x, y, 0);
+    return { e, a };
+  }
+  // move a figure; its velocity (for lean, hem and bob) only changes while its own time runs
+  function place(E, x, y, dt) {
+    const e = E.e, dx = x - e.x, dy = y - e.y;
+    if (dt > 0) { e.vx = dx / dt; e.vy = dy / dt; e.dist += Math.hypot(dx, dy); }
+    e.x = x; e.y = y;
+  }
+  function teleport(E, x, y) { E.e.x = x; E.e.y = y; E.e.vx = 0; E.e.vy = 0; }
+
+  // the Reaper's poses (a copy of rigs.js), and its transform re-derived, to find its skull and blade tip and to
+  // lay its hood's shadow over the skull
+  const REAP_IDLE = [0.52, -0.28, -Math.PI / 2 + 0.22];
+  const REAP_RAISED = [0.1, -0.98, -Math.PI / 2 - 0.85];
+  const REAP_SWUNG = [0.8, -0.12, -Math.PI / 2 + 2.1];
+  const lerpPose = (A, Bq, k) => [lerp(A[0], Bq[0], k), lerp(A[1], Bq[1], k), lerp(A[2], Bq[2], k)];
+  function reaperXf(a, e) {
+    const r = a.r, t = a.t, sp = Math.min(1, Math.hypot(e.vx, e.vy) / Math.max(1, e.speed));
+    let pose = REAP_IDLE, tilt = 0.06 * sp;
+    if (e.atk && e.state === 'windup') { const k = EASE.outCubic(PZ.Rigs.attackProgress(e)); pose = lerpPose(REAP_IDLE, REAP_RAISED, k); tilt = -0.12 * k; }
+    else if (e.atk && e.state === 'strike') { pose = REAP_SWUNG; tilt = 0.16; }
+    else if (e.atk && e.state === 'recover') { const k = EASE.outCubic(clamp(e.st / Math.max(0.01, e.atk.recover), 0, 1)); pose = lerpPose(REAP_SWUNG, REAP_IDLE, k); tilt = 0.16 * (1 - k); }
+    const whirl = e.state === 'strike' && e.atk && e.atk.kind === 'arc' && e.atk.half > 3 ? Math.cos(t * 30) : 1;
+    const ax = a.axis, off = a.off.y, pop = a.pop.y, sx = a.sx === undefined ? 1 : a.sx;
+    return { r, pose, tilt, whirl, hov: Math.sin(t * 2.4) * 0.06 * r - 0.1 * r,
+      bx: a.x + a.rx.y + Math.cos(ax) * off, by: a.y + (a.bob || 0) + a.ry.y + Math.sin(ax) * off, kx: pop * sx, ky: pop };
+  }
+  function reaperPt(X, lx, ly) {
+    const r = X.r, c = Math.cos(X.tilt), s = Math.sin(X.tilt), y0 = ly - 1.1 * r;
+    const x = (lx * c - y0 * s) * X.whirl, y = lx * s + y0 * c + 1.1 * r + X.hov;
+    return [X.bx + x * X.kx, X.by + y * X.ky];
+  }
+  function bladeTip(X) {
+    const r = X.r, hx = X.pose[0] * r, hy = X.pose[1] * r, th = X.pose[2], ux = Math.cos(th), uy = Math.sin(th), nx = -uy, ny = ux, L = 3 * r;
+    const tx = hx + ux * L * 0.58, ty = hy + uy * L * 0.58;
+    return reaperPt(X, tx + nx * 1.75 * r - ux * 0.65 * r, ty + ny * 1.75 * r - uy * 0.65 * r);
+  }
+  function drawHood(ctx, X, k) {
+    const r = X.r;
+    ctx.save(); ctx.translate(X.bx, X.by); ctx.scale(X.kx * X.whirl, X.ky);
+    ctx.translate(0, X.hov + 1.1 * r); ctx.rotate(X.tilt); ctx.translate(0, -1.1 * r);
+    ctx.globalAlpha = k; ctx.fillStyle = G(0);
+    ctx.beginPath(); ctx.ellipse(0.34 * r, -1.06 * r, 0.22 * r, 0.27 * r, 0.15, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 1; ctx.restore();
+  }
+
+  // cinematic attacks: a held rear (a long wind-up), and the reap (its strike stretched to catch it mid-whirl)
+  const REAR_A = { kind: 'arc', R: 150, half: Math.PI, windup: 1.2, strike: 0.14, recover: 0.6 };
+  const REAR_C = { kind: 'arc', R: 150, half: Math.PI, windup: 0.8, strike: 0.14, recover: 0.6 };
+  const REAP = { kind: 'arc', R: 150, half: Math.PI, windup: 0.55, strike: 0.5, recover: 0.25 };
+  // the Reaper's states run in world time, like the game's
+  function rqStart(R, list) {
+    const e = R.rk.e; R.rq = list.slice(1); R.lowering = false;
+    e.state = list[0][0]; R.rqDur = list[0][1]; e.atk = list[0][2]; e.st = 0; e.adir = ang([e.x, e.y], HP);
+  }
+  function stepReaper(R, wdt) {
+    const e = R.rk.e;
+    if (e.state === 'move' || wdt <= 0) return;
+    if (R.lowering) { e.st = Math.max(0, e.st - wdt * 0.9); if (e.st <= 0) { R.lowering = false; e.state = 'move'; e.atk = null; } return; }
+    e.st += wdt;
+    while (e.st >= R.rqDur) {
+      e.st -= R.rqDur; const c = R.rq.shift();
+      if (!c) { e.state = 'move'; e.atk = null; e.st = 0; return; }
+      e.state = c[0]; R.rqDur = c[1]; e.atk = c[2];
+      if (c[0] === 'strike' && c[2] === REAP) ring(R.F, e.x, e.y - 20, 40, 120, 0.35, 3, 0.55);
+    }
+  }
+  // the world stops mid-reap: hang it mid-turn (cos(a.t*30) at ±0.55, the nearer phase), not edge-on
+  function snapWhirl(a) {
+    const tg = Math.acos(-0.55), ph = a.t * 30;
+    let best = ph, bd = 1e9;
+    for (const t0 of [tg, -tg]) { const p = t0 + Math.round((ph - t0) / TAU) * TAU; if (Math.abs(p - ph) < bd) { bd = Math.abs(p - ph); best = p; } }
+    a.t = best / 30;
+  }
+
+  // =====================================================================================================
+  // EFFECTS (stand-ins for render/fx.js)
+  // =====================================================================================================
+  const fxNew = () => ({ p: [], rings: [], inv: [], glows: [], stars: [] });
+  function burst(F, x, y, n, sp, life, size, opt) {
+    opt = opt || {};
+    for (let i = 0; i < n; i++) {
+      const an = Math.random() * TAU, v = sp * (0.3 + 0.7 * Math.random()), l = life * (0.6 + 0.4 * Math.random());
+      F.p.push({ x, y, vx: Math.cos(an) * v, vy: Math.sin(an) * v - (opt.up || 0), life: l, max: l, size: size * (0.6 + 0.6 * Math.random()), grav: opt.grav || 0, drag: opt.drag === undefined ? 2 : opt.drag, col: opt.col === undefined ? 1 : opt.col, shard: !!opt.shard, rot: Math.random() * TAU });
+    }
+  }
+  const ring = (F, x, y, r0, r1, life, lw, col) => F.rings.push({ x, y, r0: Math.max(1, r0), r1: Math.min(130, r1), life, max: life, lw, col: col === undefined ? 1 : col });
+  const inv = (F, x, y, R0, life) => F.inv.push({ x, y, R: Math.min(95, R0), life, max: life });
+  function stepFx(F, dt) {
+    for (const p of F.p) { p.life -= dt; p.vy += p.grav * dt; const d = Math.exp(-p.drag * dt); p.vx *= d; p.vy *= d; p.x += p.vx * dt; p.y += p.vy * dt; p.rot += dt * 6; }
+    F.p = F.p.filter((p) => p.life > 0);
+    for (const k of ['rings', 'inv', 'glows', 'stars']) { for (const g of F[k]) g.life -= dt; F[k] = F[k].filter((g) => g.life > 0); }
+  }
+  function drawFx(ctx, F) {
+    ctx.lineCap = 'butt';
+    for (const g of F.glows) { const p = g.f(), a = g.life / g.max; ctx.globalAlpha = 0.45 * a; ctx.drawImage(lightSprite, p[0] - g.size, p[1] - g.size, g.size * 2, g.size * 2); }
+    ctx.globalAlpha = 1;
+    for (const p of F.p) {
+      const k = p.life / p.max;
+      if (p.shard) { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = G(p.col * Math.min(1, k * 1.5)); ctx.fillRect(-p.size, -p.size * 0.35, p.size * 2, p.size * 0.7); ctx.restore(); }
+      else { ctx.fillStyle = G(p.col * k); ctx.beginPath(); circle(ctx, p.x, p.y, Math.max(0.5, p.size * (0.4 + 0.6 * k))); ctx.fill(); }
+    }
+    for (const g of F.rings) { const u = 1 - g.life / g.max; ringArcs(ctx, g.x, g.y, lerp(g.r0, g.r1, easeOut(u)), G(g.col * (1 - u)), g.lw * (1 - u * 0.6)); }
+    for (const s of F.stars) {
+      const p = s.f(), u = 1 - s.life / s.max, sz = s.size * Math.sin(Math.PI * clamp(u * 1.2 + 0.05, 0, 1));
+      if (sz < 0.6) continue;
+      ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate(u * 1.2); ctx.fillStyle = G(1); ctx.beginPath();
+      ctx.moveTo(0, -sz); ctx.lineTo(sz * 0.14, 0); ctx.lineTo(0, sz); ctx.lineTo(-sz * 0.14, 0); ctx.closePath();
+      ctx.moveTo(-sz, 0); ctx.lineTo(0, -sz * 0.14); ctx.lineTo(sz, 0); ctx.lineTo(0, sz * 0.14); ctx.closePath();
+      ctx.fill(); ctx.restore();
+    }
+  }
+  // the inverting flash: the game inverts in its WebGL post pass (post.js); Canvas2D's 'difference' blend falls
+  // back to the CPU in Firefox, so the mockup stands in with a light (a sprite, no path) and a white band of arcs
+  function drawInv(ctx, F) {
+    for (const g of F.inv) {
+      const u = 1 - g.life / g.max, sz = g.R * (0.9 + 0.5 * easeOut(u)) * 2;
+      ctx.globalAlpha = 0.9 * (1 - u); ctx.drawImage(lightSprite, g.x - sz / 2, g.y - sz / 2, sz, sz); ctx.globalAlpha = 1;
+      ringArcs(ctx, g.x, g.y, g.R * (0.5 + 0.4 * easeOut(u)), G(1 - 0.7 * u), 3 * (1 - 0.5 * u));
+    }
+  }
+  // a ring as short arcs, one small path each (a ring wider than a quarter of the view is drawn on the CPU in Firefox)
+  function ringArcs(ctx, x, y, rr, col, lw) {
+    if (rr < 2 || lw < 0.2) return;
+    ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.lineCap = 'butt';
+    if (rr <= 45) { ctx.beginPath(); circle(ctx, x, y, rr); ctx.stroke(); return; }
+    const n = Math.ceil(TAU * rr / 90);
+    for (let i = 0; i < n; i++) { const a0 = (i / n) * TAU, a1 = ((i + 1) / n) * TAU + 0.01; ctx.beginPath(); ctx.moveTo(x + Math.cos(a0) * rr, y + Math.sin(a0) * rr); ctx.arc(x, y, rr, a0, a1); ctx.stroke(); }
+  }
+  function cueAt(R, word, x, y) { R.cues.push({ spr: cueSpr(word), wx: x, wy: y, scr: false, life: 0.8, max: 0.8 }); }
+
+  // the shared moments
+  function stoneSlam(R, s) {
+    const e = R.wd.e, cy = e.y - 30;
+    inv(R.F, e.x, cy, 20 + 70 * s, 0.3);
+    ring(R.F, e.x, cy, 8, 40 + 50 * s, 0.5, 3, 0.9);
+    burst(R.F, e.x, e.y - 20, Math.round(4 + 14 * s), 220, 0.6, 3, { shard: true, drag: 3, col: 0.7 });
+    R.wFlash = 0.08; R.punch = Math.max(R.punch, 0.09 * s); R.shake = Math.max(R.shake, 0.35 * s);
+    cueAt(R, 'stone', e.x, e.y - 74);
+  }
+  function skullGlint(R) {
+    const r = R.rk.a.r, f = () => reaperPt(reaperXf(R.rk.a, R.rk.e), 0.38 * r, -1.03 * r), p = f();
+    ring(R.F, p[0], p[1], 2, 24, 0.5, 1.6, 1);
+    R.F.glows.push({ f, life: 0.7, max: 0.7, size: 44 });
+  }
+  function scytheGlint(R) {
+    const f = () => bladeTip(reaperXf(R.rk.a, R.rk.e)), p = f();
+    ring(R.F, p[0], p[1], 2, 20, 0.45, 1.5, 1);
+    R.F.stars.push({ f, life: 0.5, max: 0.5, size: 14 }); R.F.glows.push({ f, life: 0.5, max: 0.5, size: 38 });
+  }
+  function toll(R) {
+    ring(R.F, HW / 2, 26, 10, 120, 0.9, 3, 0.7); ring(R.F, HW / 2, 26, 4, 60, 0.5, 2, 0.9);
+    R.cues.push({ spr: cueSpr('TOLL', true), wx: PW / 2, wy: 84, scr: true, life: 0.9, max: 0.9 });
+    R.shake = Math.max(R.shake, 0.14);
+  }
+  function swap(R) {
+    const t = R.rPos; R.rPos = R.wPos; R.wPos = t;
+    for (const p of [R.rPos, R.wPos]) { inv(R.F, p[0], p[1] - 24, 48, 0.25); ring(R.F, p[0], p[1] - 10, 6, 64, 0.4, 2.5, 0.9); }
+    R.shake = Math.max(R.shake, 0.2);
+  }
+
+  // time-rate helpers: a stepped rate with short ramps (exactly 0 once frozen), and plain intervals
+  function rate(pts, ramp) {
+    ramp = ramp || 0.06;
+    return (T) => {
+      let i = 0; while (i < pts.length - 1 && pts[i + 1][0] <= T) i++;
+      if (i === 0) return pts[0][1];
+      return lerp(pts[i - 1][1], pts[i][1], clamp((T - pts[i][0]) / ramp, 0, 1));
+    };
+  }
+  const within = (list) => (T) => (list.some(([a, b]) => T >= a && T < b) ? 1 : 0);
+  const soft = (list, T, w) => { let v = 0; for (const [a, b] of list) v = Math.max(v, seg(T, a, a + w) * (1 - seg(T, b, b + w))); return v; };
+
+  // =====================================================================================================
+  // THE TAKES
+  // =====================================================================================================
+  const TAKES = [];
+
+  // (A) THE HELD BREATH: time flows and the Reaper wakes; time stops and the Widow glides; you look, she is stone
+  const WS_A = [WP[0] - Math.cos(A_WH) * 50, WP[1] - Math.sin(A_WH) * 50]; // her statue, 50 px back from her post
+  TAKES.push({
+    key: 'a', name: 'A · THE HELD BREATH', rec: true,
+    desc: 'The world is frozen: dark at the edges, the Widow a hatched statue, the Reaper\'s post empty. You hold Space and time flows: the Reaper drifts down out of the dark, lifts its hood (its skull catches the light) and rears its scythe, while beside it the Widow stays stone. Time stops. The Reaper hangs mid-rear, not a hair moving. You look toward it, so she is out of your sight: her hands come down, her mask shows, and she glides toward you as the dark closes in. You turn on her and step (time flows), and in your sight she is stone. The title arrives as she proves it, and the camera eases out to the fight. A repeat sighting starts at 2.2 s (2.4 s long).',
+    len: 4.6, repeatAt: 2.2, titleAt: 3.5,
+    beats: [[0, 'the held breath · the world is frozen'], [0.9, 'Space held · time flows · the Reaper wakes'], [2.2, 'time stops · you look away · she stirs'], [3.4, 'you look, and step · she is stone'], [3.5, 'the title'], [4.6, 'fight']],
+    ts: rate([[0, 0], [0.9, 1], [2.2, 0], [3.4, 1]]),
+    her: within([[2.26, 3.4]]), // she wakes once the world has stopped (its ramp ends at 2.26)
+    space: [[0.85, 2.2], [3.55, 99]],
+    cam: [[0, 640, 640, 1.25], [0.9, 640, 640, 1.25], [1.5, 545, 228, 1.55], [2.2, 545, 228, 1.55], [2.55, 700, 440, 1.12], [3.0, 852, 236, 1.6], [3.4, 862, 226, 1.6], [3.5, 862, 226, 1.6], [4.6, 640, 400, 1.0]],
+    setup(R) { R.rkOn = false; R.rk.e.y = RP[1] - 70; R.rkFade = 0; R.hood = 1; teleport(R.wd, WS_A[0], WS_A[1]); teleport(R.host, HP[0], HP[1] + 8); },
+    events: [
+      [0.9, (R) => { R.rkOn = true; R.drW0 = R.W; }],
+      [1.7, (R) => rqStart(R, [['windup', 99, REAR_A]])],
+      [2.36, (R) => cueAt(R, 'creep', R.wd.e.x, R.wd.e.y - 72)], [2.81, (R) => cueAt(R, 'creep', R.wd.e.x, R.wd.e.y - 72)], [3.26, (R) => cueAt(R, 'creep', R.wd.e.x, R.wd.e.y - 72)],
+      [3.4, (R) => stoneSlam(R, 1)],
+      [3.5, (R) => { R.lowering = true; }],
+    ],
+    script(R, T, dt, wdt, tk) {
+      // the Reaper, down out of the dark, in world time (so it holds when the world does)
+      if (R.rkOn) {
+        const d = R.W - R.drW0;
+        place(R.rk, RP[0], RP[1] - 70 * (1 - easeOut(clamp(d / 0.75, 0, 1))), wdt);
+        R.rkFade = smooth(clamp(d / 0.6, 0, 1));
+        R.hood = 1 - smooth(clamp((d - 0.45) / 0.3, 0, 1));
+        if (!R.flags.skull && d >= 0.8) { R.flags.skull = true; skullGlint(R); }
+      }
+      // the Widow: stone; then, in her time, the glide onto her post; then stone again, in the fight's pose
+      const w = R.wd.e;
+      if (T < 2.26) { teleport(R.wd, WS_A[0], WS_A[1]); w.frozen = true; w.grabT = 0; }
+      else if (T < 3.4) {
+        const u = EASE.inOutCubic(seg(T, 2.26, 3.35));
+        place(R.wd, lerp(WS_A[0], WP[0], u), lerp(WS_A[1], WP[1], u), dt * tk.her(T));
+        w.frozen = false; w.grabT = 0.2 * seg(T, 2.95, 3.4); w.facing = A_WH;
+      } else { teleport(R.wd, WP[0], WP[1]); w.frozen = true; w.grabT = 0; w.facing = DOWN; }
+      // you: still, then a look past the Reaper (she leaves your sight), then a look and a step onto your spot
+      place(R.host, HP[0], lerp(HP[1] + 8, HP[1], smooth(seg(T, 3.4, 3.56))), dt);
+      R.host.e.facing = T < 2.2 ? UP : T < 3.4 ? A_HR - 0.3 : A_HW;
+    },
+  });
+
+  // (B) THE PENDULUM: a bell; tick, the Reaper reaps; tock, the Widow reaches; they trade places; title
+  TAKES.push({
+    key: 'b', name: 'B · THE PENDULUM',
+    desc: 'A wide two-shot of the twins, the world frozen. A bell tolls: time flows, and the Reaper whirls a full reap while the Widow stays stone. It tolls again: time stops, the Reaper hangs mid-whirl, and the Widow lowers her hands and reaches. A third toll: time flows, she is stone, and the line pulses between them as they trade places, out and back. The fourth toll brings the title. A repeat sighting starts at 2.4 s (1.8 s long).',
+    len: 4.2, repeatAt: 2.4, titleAt: 3.45,
+    beats: [[0, 'the pendulum · frozen'], [0.6, 'tick · time flows · the Reaper reaps'], [1.6, 'tock · time stops · the Widow reaches'], [2.6, 'toll · time flows · they trade places, out and back'], [3.4, 'the title'], [4.2, 'fight']],
+    ts: rate([[0, 0], [0.6, 1], [1.6, 0], [2.6, 1]]),
+    her: within([[1.66, 2.6]]),
+    space: [[0.6, 1.6], [2.6, 99]],
+    cam: [[0, 640, 228, 1.35], [2.6, 640, 228, 1.35], [3.25, 640, 222, 1.42], [3.45, 640, 222, 1.42], [4.2, 640, 400, 1.0]],
+    setup(R) { R.rPos = RP.slice(); R.wPos = WP.slice(); },
+    events: [
+      [0.6, toll], [1.6, toll], [2.6, toll], [3.4, toll],
+      [0.62, (R) => rqStart(R, [['windup', REAP.windup, REAP], ['strike', REAP.strike, REAP], ['recover', REAP.recover, REAP]])],
+      [1.66, (R) => { const e = R.wd.e; ring(R.F, e.x, e.y - 30, 6, 46, 0.4, 2, 0.7); }],
+      [2.6, (R) => { stoneSlam(R, 0.6); R.exTell = true; }],
+      [2.95, swap], [3.2, (R) => { swap(R); R.exTell = false; }],
+    ],
+    script(R, T, dt, wdt) {
+      place(R.rk, R.rPos[0], R.rPos[1], wdt);
+      const w = R.wd.e;
+      if (T >= 1.66 && T < 2.6) { place(R.wd, R.wPos[0], R.wPos[1], dt); w.frozen = false; w.grabT = 0.5 * smooth(seg(T, 1.68, 2.45)); w.facing = ang(R.wPos, HP); }
+      else { teleport(R.wd, R.wPos[0], R.wPos[1]); w.frozen = true; w.grabT = 0; if (T >= 2.6) w.facing = DOWN; }
+      place(R.host, HP[0], HP[1], dt); R.host.e.facing = UP;
+    },
+  });
+
+  // (C) BEHIND YOU: the dark; she blinks to your back and reaches; you whirl, stone; she blinks home; the light opens
+  const H0 = [652, 676], H1 = [650, 668], BS = [652, 742];
+  TAKES.push({
+    key: 'c', name: 'C · BEHIND YOU',
+    desc: 'Darkness, and a tight circle of light around you; the world is frozen. An outline flickers at your back, the lights go out, and she is there, reaching for you. You whirl round (a step, so time flows) and in your sight she is stone. You stop, time stops, and she blinks home to her post. You flinch a step and time flows: she is stone where she stands, the light opens, and the Reaper rears with a glint of its scythe. Then the title. A repeat sighting starts at 1.75 s (2.25 s long).',
+    len: 4.0, repeatAt: 1.75, titleAt: 2.6,
+    beats: [[0, 'behind you · the dark · the world frozen'], [0.5, 'a flicker at your back'], [1.0, 'lights out · she is there'], [1.4, 'you whirl round (a step) · she is stone'], [1.75, 'you stop · time stops · she blinks home'], [1.9, 'you flinch · the light opens · the Reaper rears'], [2.6, 'the title'], [4.0, 'fight']],
+    ts: rate([[0, 0], [1.4, 1], [1.75, 0], [1.9, 1]]),
+    her: within([[0.5, 1.4], [1.81, 1.9]]),
+    space: [[2.15, 99]],
+    cam: [[0, 652, 682, 1.6], [0.9, 652, 692, 1.68], [1.3, 652, 700, 1.75], [1.8, 652, 690, 1.62], [2.5, 640, 462, 1.12], [2.6, 640, 458, 1.1], [4.0, 640, 400, 1.0]],
+    dark(T, R) {
+      const h = R.host.e;
+      if (T < 1.9) { const r1 = T >= 0.86 && T < 1.0 ? lerp(250, 26, easeIn(seg(T, 0.86, 0.97))) : 250; return { x: h.x, y: h.y, r1, a: 1 }; }
+      const u = seg(T, 1.9, 2.6); if (u >= 1) return null;
+      return { x: h.x, y: h.y, r1: lerp(250, 1500, easeIn(u)), a: 1 - smooth(u) };
+    },
+    setup(R) { teleport(R.host, H0[0], H0[1]); },
+    events: [
+      [0.5, (R) => { R.blinkTell = { x: BS[0], y: BS[1], t0: 0.5, t1: 1.0 }; }],
+      [1.0, (R) => { R.blinkTell = null; inv(R.F, (BS[0] + H0[0]) / 2, (BS[1] + H0[1]) / 2, 90, 0.4); R.shake = Math.max(R.shake, 0.3); }],
+      [1.4, (R) => stoneSlam(R, 1)],
+      [1.85, (R) => { inv(R.F, BS[0], BS[1] - 26, 60, 0.3); inv(R.F, WP[0], WP[1] - 26, 70, 0.35); burst(R.F, BS[0], BS[1] - 20, 10, 160, 0.4, 2, { col: 0.6 }); }],
+      [1.9, (R) => { stoneSlam(R, 0.5); rqStart(R, [['windup', 99, REAR_C]]); }],
+      [2.2, scytheGlint],
+      [2.75, (R) => { R.lowering = true; }],
+    ],
+    script(R, T, dt, wdt) {
+      const w = R.wd.e;
+      if (T < 1.0) { teleport(R.wd, WP[0], WP[1]); w.frozen = T < 0.5; w.grabT = 0; } // (awake at her post for the tell, in the dark)
+      else if (T < 1.4) { teleport(R.wd, BS[0], BS[1]); w.frozen = false; w.facing = ang(BS, H0); w.grabT = 0.5 * seg(T, 1.0, 1.4); }
+      else if (T < 1.81) { teleport(R.wd, BS[0], BS[1]); w.frozen = true; w.grabT = 0; }
+      else if (T < 1.85) { teleport(R.wd, BS[0], BS[1]); w.frozen = false; }
+      else if (T < 1.9) { teleport(R.wd, WP[0], WP[1]); w.frozen = false; w.facing = A_WH; }
+      else { teleport(R.wd, WP[0], WP[1]); w.frozen = true; if (T >= 1.95) w.facing = DOWN; }
+      let p = H0;
+      if (T >= 1.4) p = vlerp(H0, H1, smooth(seg(T, 1.4, 1.62)));
+      if (T >= 1.9) p = vlerp(H1, HP, smooth(seg(T, 1.9, 2.14)));
+      place(R.host, p[0], p[1], dt);
+      // (turning is not moving: you turn first, in frozen time, and your step is what lets time flow)
+      R.host.e.facing = T < 1.34 ? UP : T < 1.83 ? DOWN - 0.12 : A_HW;
+      place(R.rk, RP[0], RP[1], wdt);
+    },
+  });
+
+  // =====================================================================================================
+  // THE PLAYER: one picture, one take at a time, looping
+  // =====================================================================================================
+  const LIST = ONLY && TAKES.some((t) => t.key === ONLY) ? TAKES.filter((t) => t.key === ONLY) : TAKES;
+  const R = { take: LIST[0], baseMode: 'first', mode: 'first', tt: 0, T: 0, T0: 0, hold: 1 };
+
+  function reset(R) {
+    const tk = R.take;
+    R.T = 0; R.W = 0; R.ei = 0; R.F = fxNew(); R.cues = []; R.shake = 0; R.punch = 0; R.vig = 1 - tk.ts(0); R.darkT = 0;
+    R.host = ent('brute', HP[0], HP[1], UP);
+    R.rk = ent('waking', RP[0], RP[1], DOWN);
+    R.wd = ent('still', WP[0], WP[1], A_WH, { still: true, frozen: true, grabT: 0 });
+    R.rkOn = true; R.hood = 0; R.rkFade = 1; R.rq = []; R.rqDur = 0; R.lowering = false; R.wFlash = 0;
+    R.exTell = false; R.blinkTell = null; R.flags = {}; R.prevCine = tk.ts(0); R.cine = R.prevCine; R.herNow = 0;
+    R.events = tk.events.slice().sort((a, b) => a[0] - b[0]);
+    tk.setup(R);
+    for (const E of [R.host, R.rk, R.wd]) PZ.Rigs.updateAnim(E.a, E.e, E.e.x, E.e.y, 0);
+  }
+  function stepSim(R, dt) {
+    const tk = R.take;
+    R.T += dt; R.tt += dt;
+    const T = R.T, cine = tk.ts(T), wdt = dt * cine, her = tk.her(T);
+    R.W += wdt; R.cine = cine; R.herNow = her;
+    while (R.ei < R.events.length && R.events[R.ei][0] <= T) { R.events[R.ei][1](R); R.ei++; }
+    tk.script(R, T, dt, wdt, tk);
+    stepReaper(R, wdt);
+    if (cine === 0 && R.prevCine > 0 && R.rk.e.state === 'strike') snapWhirl(R.rk.a);
+    R.prevCine = cine;
+    // your body runs on your time; the Reaper on the world's; the Widow on her own
+    PZ.Rigs.updateAnim(R.host.a, R.host.e, R.host.e.x, R.host.e.y, dt);
+    PZ.Rigs.updateAnim(R.rk.a, R.rk.e, R.rk.e.x, R.rk.e.y, wdt);
+    PZ.Rigs.updateAnim(R.wd.a, R.wd.e, R.wd.e.x, R.wd.e.y, dt * her);
+    // the light closes in while she moves (scene.js darkT: up 0.8/s, gone the moment she is stone)
+    if (her > 0 && !R.wd.e.frozen) R.darkT = Math.min(1, R.darkT + dt * 0.8); else R.darkT = 0;
+    stepFx(R.F, dt);
+    for (const c of R.cues) c.life -= dt;
+    R.cues = R.cues.filter((c) => c.life > 0);
+    R.wFlash = Math.max(0, R.wFlash - dt);
+    R.shake = Math.max(0, R.shake - dt * 1.7); R.punch *= Math.exp(-dt * 7);
+    R.vig += ((1 - cine) - R.vig) * (1 - Math.exp(-dt * 12));
+    if (globalThis.__probe) globalThis.__probe(R);
+  }
+  // start a take: from the top, from its repeat cut, or at its end (skip); the sim runs silently up to there
+  function play(R, mode) {
+    const tk = R.take, T0 = mode === 'repeat' ? tk.repeatAt : mode === 'skip' ? tk.len : 0;
+    R.mode = mode;
+    reset(R);
+    const h = 1 / 120;
+    while (R.T + h < T0 - 1e-9) stepSim(R, h);
+    if (T0 - R.T > 1e-9) stepSim(R, T0 - R.T);
+    R.F = fxNew(); R.cues = []; R.shake = 0; R.punch = 0; R.wFlash = 0;
+    R.T0 = T0; R.hold = mode === 'skip' ? 2.5 : 1.0;
+    buildStrip(R);
+    const n = document.getElementById('tname'), d = document.getElementById('tdesc');
+    n.textContent = tk.name + (tk.rec ? '  (recommended)' : '') + (mode === 'repeat' ? '  · repeat sighting' : '');
+    d.textContent = tk.desc;
+  }
+  function step(R, dt) {
+    stepSim(R, dt);
+    if (R.T > R.take.len + R.hold) play(R, R.baseMode);
+  }
+
+  function camAt(tk, T) {
+    const C = tk.cam; let i = 0;
+    while (i < C.length - 2 && C[i + 1][0] <= T) i++;
+    const a = C[i], b = C[i + 1], u = smooth(seg(T, a[0], b[0]));
+    return [lerp(a[1], b[1], u), lerp(a[2], b[2], u), lerp(a[3], b[3], u)];
+  }
+  function drawFloor(ctx, k, ox, oy) {
+    const x0 = Math.max(-ox / k, -FM), y0 = Math.max(-oy / k, -FM), x1 = Math.min((PW - ox) / k, HW + FM), y1 = Math.min((PH - oy) / k, HH + FM);
+    if (x1 <= x0 || y1 <= y0) return;
+    ctx.drawImage(floorCv, (x0 + FM) * FS, (y0 + FM) * FS, (x1 - x0) * FS, (y1 - y0) * FS, x0, y0, x1 - x0, y1 - y0);
+  }
+  // the darkness around (sx, sy) in screen px: the image (cropped to the screen), and rects for the rest
+  function darkHole(ctx, sx, sy, r1, alpha) {
+    if (!(alpha > 0.004) || !(r1 > 0)) return;
+    const s = Math.max(2, Math.round(2 * r1)), x0 = Math.round(sx - s / 2), y0 = Math.round(sy - s / 2), x1 = x0 + s, y1 = y0 + s;
+    const cx0 = clamp(x0, 0, PW), cx1 = clamp(x1, 0, PW), cy0 = clamp(y0, 0, PH), cy1 = clamp(y1, 0, PH);
+    ctx.globalAlpha = Math.min(1, alpha); ctx.fillStyle = '#000';
+    if (cx1 > cx0 && cy1 > cy0) { const f = DK / s; ctx.drawImage(darkCv, (cx0 - x0) * f, (cy0 - y0) * f, (cx1 - cx0) * f, (cy1 - cy0) * f, cx0, cy0, cx1 - cx0, cy1 - cy0); }
+    if (cy0 > 0) ctx.fillRect(0, 0, PW, cy0);
+    if (cy1 < PH) ctx.fillRect(0, cy1, PW, PH - cy1);
+    if (cy1 > cy0) { if (cx0 > 0) ctx.fillRect(0, cy0, cx0, cy1 - cy0); if (cx1 < PW) ctx.fillRect(cx1, cy0, PW - cx1, cy1 - cy0); }
+    ctx.globalAlpha = 1;
+  }
+  // your sight: a faint wedge (60° either side of your aim); and the game's notch on your ring, pointing at her
+  // while she moves out of it
+  function drawSight(ctx, R) {
+    const h = R.host, f = h.a.facing.y, x = h.e.x, y = h.e.y;
+    ctx.globalAlpha = 0.35; ctx.fillStyle = G(0.3); ctx.beginPath();
+    ctx.moveTo(x + Math.cos(f - WATCH_HALF) * 30, y + Math.sin(f - WATCH_HALF) * 30);
+    ctx.arc(x, y, 66, f - WATCH_HALF, f + WATCH_HALF); ctx.arc(x, y, 30, f + WATCH_HALF, f - WATCH_HALF, true); ctx.closePath(); ctx.fill();
+    ctx.globalAlpha = 1;
+    const w = R.wd.e;
+    if (R.herNow > 0 && !w.frozen) {
+      const an = Math.atan2(w.y - y, w.x - x);
+      if (Math.abs(PZ.V.angDiff(f, an)) > WATCH_HALF && Math.floor(R.tt * 10) % 2) {
+        const c = Math.cos(an), sn = Math.sin(an), R1 = h.e.r + 16, R2 = R1 + 11;
+        ctx.fillStyle = G(1); ctx.beginPath();
+        ctx.moveTo(x + c * R2, y + sn * R2); ctx.lineTo(x + c * R1 - sn * 6, y + sn * R1 + c * 6); ctx.lineTo(x + c * R1 + sn * 6, y + sn * R1 - c * 6);
+        ctx.closePath(); ctx.fill();
+      }
+    }
+  }
+  // the twins about to exchange: a line pulsing between them (its dashes are rects, no line dash)
+  function exLine(ctx, R, T) {
+    const a = R.rk.e, b = R.wd.e, dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy);
+    if (L < 1) return;
+    ctx.save(); ctx.translate(a.x, a.y); ctx.rotate(Math.atan2(dy, dx));
+    ctx.fillStyle = G(Math.floor(T * 14) % 2 ? 1 : 0.4);
+    for (let s = 0; s < L; s += 12) ctx.fillRect(s, -1, Math.min(6, L - s), 2);
+    ctx.restore();
+  }
+  // where she will be: a flickering outline that firms up (its dashes are short arcs)
+  function drawBlinkTell(ctx, R, T) {
+    const b = R.blinkTell, kk = seg(T, b.t0, b.t1);
+    if (!(Math.floor(T * (10 + 20 * kk)) % 2 || kk > 0.7)) return;
+    ctx.strokeStyle = G(0.5 + 0.5 * kk); ctx.lineWidth = 1.5 + 2 * kk; ctx.lineCap = 'butt';
+    ctx.beginPath();
+    const n = 14, rr = 26;
+    for (let i = 0; i < n; i++) { const a0 = i / n * TAU; ctx.moveTo(b.x + Math.cos(a0) * rr, b.y + Math.sin(a0) * rr); ctx.arc(b.x, b.y, rr, a0, a0 + TAU / n * 0.5); }
+    ctx.stroke();
+  }
+  // the ink & bone tint: black -> #1a1a1a, white -> #e8e0cc (multiply by FG - BG, then add BG: two fills, no
+  // pixel readback, both blends the GPU canvas can do)
+  function tint(ctx) {
+    ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = 'rgb(206,198,178)'; ctx.fillRect(0, 0, PW, PH);
+    ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = BGc; ctx.fillRect(0, 0, PW, PH);
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
+  function render(R) {
+    const tk = R.take, T = R.T;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, PW, PH);
+    const [cx, cy, cz] = camAt(tk, T);
+    const sh = R.shake * R.shake * 14, sx = sh * PZ.noise1(R.tt * 26), sy = sh * PZ.noise1(R.tt * 26 + 91.7);
+    const k = BASE * cz * (1 + R.punch), ox = PW / 2 - (cx + sx) * k, oy = PH / 2 - (cy + sy) * k;
+    ctx.setTransform(k, 0, 0, k, ox, oy);
+    drawFloor(ctx, k, ox, oy);
+    if (R.exTell) exLine(ctx, R, T);
+    drawSight(ctx, R);
+    // figures, back to front
+    const list = [[R.host, 0], [R.wd, 1]]; if (R.rkOn) list.push([R.rk, 2]);
+    list.sort((p, q) => p[0].e.y - q[0].e.y);
+    for (const [E, kind] of list) {
+      if (kind === 0) PZ.Rigs.draw(ctx, E.a, E.e, PLAYER, 1);
+      else if (kind === 1) PZ.Rigs.draw(ctx, E.a, E.e, R.wFlash > 0 ? FLASH : E.e.frozen ? stoneP(k, R.tt) : ENEMY, 1);
+      else {
+        PZ.Rigs.draw(ctx, E.a, E.e, R.rkFade >= 1 ? ENEMY : FADE[Math.round(R.rkFade * 20)], 1);
+        if (R.hood > 0.01) drawHood(ctx, reaperXf(E.a, E.e), R.hood);
+      }
+    }
+    drawFx(ctx, R.F);
+    // screen space: the darkness, and the frozen world's vignette
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (tk.dark) { const d = tk.dark(T, R); if (d) darkHole(ctx, d.x * k + ox, d.y * k + oy, d.r1 * k, d.a); }
+    else if (R.darkT > 0) darkHole(ctx, PW / 2, PH / 2, lerp(PW * 0.95, PW * 0.42, smooth(R.darkT)), 0.82 * R.darkT);
+    if (R.vig > 0.01) { ctx.globalAlpha = Math.min(1, R.vig); ctx.drawImage(vigCv, 0, 0); ctx.globalAlpha = 1; }
+    // over the dark: the blink's tell and the flashes (they are light)
+    ctx.setTransform(k, 0, 0, k, ox, oy);
+    if (R.blinkTell) drawBlinkTell(ctx, R, T);
+    drawInv(ctx, R.F);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    // sound captions, and the Space key while it is held (kept on screen, under you if it can be)
+    for (const c of R.cues) {
+      const age = c.max - c.life, a = clamp(c.life / c.max * 2.5, 0, 1) * clamp(age * 10, 0, 1);
+      const px = c.scr ? c.wx : c.wx * k + ox, py = (c.scr ? c.wy : c.wy * k + oy) - age * 16;
+      ctx.globalAlpha = a; ctx.drawImage(c.spr, Math.round(px - c.spr.width / 2), Math.round(py - c.spr.height / 2));
+    }
+    ctx.globalAlpha = 1;
+    const ka = soft(tk.space, T, 0.12);
+    if (ka > 0.01) {
+      const h = R.host.e, px = clamp(h.x * k + ox, 70, PW - 70), py = clamp((h.y + h.r) * k + oy + 30, 84, PH - 86);
+      ctx.globalAlpha = ka * (0.25 + 0.1 * Math.sin(R.tt * 6)); ctx.drawImage(lightSprite, px - 80, py - 40, 160, 80);
+      ctx.globalAlpha = ka; ctx.drawImage(keyCv, Math.round(px - keyCv.width / 2), Math.round(py - keyCv.height / 2));
+      ctx.globalAlpha = 1;
+    }
+    tint(ctx);
+    // letterbox, the title, and the one line of text drawn each frame (beat and clock)
+    const bh = Math.round(52 * smooth(seg(T - R.T0, 0, 0.35)) * (1 - smooth(seg(T, tk.len - 0.45, tk.len))));
+    if (bh > 0) { ctx.fillStyle = '#0a0a0a'; ctx.fillRect(0, 0, PW, bh); ctx.fillRect(0, PH - bh, PW, bh); }
+    const ta = seg(T, tk.titleAt, tk.titleAt + 0.22) * (1 - seg(T, tk.len - 0.3, tk.len + 0.05));
+    if (ta > 0) {
+      const s = 1.05 - 0.05 * easeOut(seg(T, tk.titleAt, tk.titleAt + 0.4)), w = titleCv.width * s, h = titleCv.height * s;
+      ctx.globalAlpha = ta; ctx.drawImage(titleCv, Math.round(PW / 2 - w / 2), Math.round(PH * 0.2 - h / 2), w, h); ctx.globalAlpha = 1;
+    }
+    let beat = ''; for (const [t, s] of tk.beats) if (T >= t) beat = s;
+    ctx.font = '12px Consolas, monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(232,224,204,0.62)';
+    ctx.fillText(T.toFixed(1) + ' s  ·  ' + beat, 14, PH - 22); // (tenths: the string changes 10× a second, not every frame)
+  }
+
+  // the time strip: drawn once per take and cut; each frame only its playhead moves
+  const SW = 960, SH = 44, SX0 = 64, SX1 = SW - 10;
+  let stripBg = null, span = 1;
+  function buildStrip(R) {
+    const tk = R.take, c = stripBg || (stripBg = mkCv(SW, SH)), x = c.getContext('2d');
+    span = tk.len + 1.0;
+    const X = (t) => SX0 + t / span * (SX1 - SX0);
+    x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1;
+    x.fillStyle = '#141414'; x.fillRect(0, 0, SW, SH);
+    x.font = '11px Consolas, monospace'; x.textAlign = 'left'; x.textBaseline = 'middle'; x.fillStyle = 'rgba(232,224,204,0.6)';
+    x.fillText('world', 8, 12); x.fillText('widow', 8, 32);
+    const lane = (y0, f, col) => {
+      x.fillStyle = 'rgba(232,224,204,0.08)'; x.fillRect(SX0, y0, SX1 - SX0, 14);
+      x.fillStyle = col;
+      for (let px = SX0; px < SX1; px++) { const v = f((px - SX0 + 0.5) / (SX1 - SX0) * span); if (v > 0) x.fillRect(px, y0 + 14 * (1 - v), 1, 14 * v); }
+    };
+    lane(5, tk.ts, 'rgba(232,224,204,0.85)');
+    lane(25, tk.her, 'rgba(232,224,204,0.45)');
+    x.fillStyle = 'rgba(232,224,204,0.3)';
+    for (const [t] of tk.beats) x.fillRect(Math.round(X(t)), 0, 1, SH);
+    x.fillStyle = FGc; x.fillRect(Math.round(X(tk.len)), 0, 2, SH);
+    if (R.T0 > 0 && R.T0 < tk.len) { x.fillStyle = 'rgba(10,10,10,0.72)'; x.fillRect(SX0, 0, X(R.T0) - SX0, SH); }
+  }
+  function drawStrip(R) {
+    sctx.setTransform(1, 0, 0, 1, 0, 0);
+    sctx.drawImage(stripBg, 0, 0);
+    sctx.fillStyle = '#fff'; sctx.fillRect(Math.round(SX0 + clamp(R.T / span, 0, 1) * (SX1 - SX0)) - 1, 0, 2, SH);
+  }
+
+  // ---- the controls
+  const link = (o) => { const p = new URLSearchParams(location.search); for (const k in o) { if (o[k] === null) p.delete(k); else p.set(k, o[k]); } return '?' + p.toString(); };
+  function on(id, fn) { const el = document.getElementById(id); if (el) el.addEventListener('click', fn); }
+  function renderPick() {
+    const tb = LIST.map((t) => `<button id="tk-${t.key}" class="${R.take === t ? 'on' : ''}">${t.name}${t.rec ? ' ★' : ''}</button>`).join('');
+    const md = `<button id="md-first" class="${R.baseMode === 'first' ? 'on' : ''}">first sighting</button><button id="md-repeat" class="${R.baseMode === 'repeat' ? 'on' : ''}">repeat (short)</button>`;
+    const ln = `<a href="${link({ slow: null })}" class="${RATE === 1 ? 'on' : ''}">full speed</a><a href="${link({ slow: 1 })}" class="${RATE !== 1 ? 'on' : ''}">slow motion</a>` +
+      [null, 'a', 'b', 'c'].map((k) => `<a href="${link({ only: k })}" class="${(ONLY || null) === k ? 'on' : ''}">${k ? 'only ' + k : 'all three'}</a>`).join('');
+    document.getElementById('pick').innerHTML = tb + '<span class="sep"></span>' + md + '<span class="sep"></span><button id="skip">skip ▸ fight</button><span class="sep"></span>' + ln;
+    for (const t of LIST) on('tk-' + t.key, () => choose(t));
+    on('md-first', () => setMode('first')); on('md-repeat', () => setMode('repeat')); on('skip', () => play(R, 'skip'));
+  }
+  function choose(t) { R.take = t; play(R, R.baseMode); renderPick(); }
+  function setMode(m) { R.baseMode = m; play(R, m); renderPick(); }
+  cv.addEventListener('click', () => play(R, R.baseMode));
+  if (document.addEventListener) document.addEventListener('keydown', (ev) => {
+    const i = { 1: 0, 2: 1, 3: 2, a: 0, b: 1, c: 2 }[ev.key];
+    if (i !== undefined) { const t = TAKES[i]; if (LIST.includes(t)) choose(t); return; }
+    if (ev.key === 'r' || ev.key === 'R') setMode(R.baseMode === 'first' ? 'repeat' : 'first');
+    else if (ev.key === 's' || ev.key === 'S') play(R, 'skip');
+    else if (ev.key === ' ') { ev.preventDefault(); play(R, R.baseMode); }
+  });
+
+  renderPick();
+  play(R, 'first');
+  let last = 0;
+  function frame(now) {
+    const dt = (last ? Math.min(0.05, (now - last) / 1000) : 1 / 60) * RATE; last = now;
+    step(R, dt); render(R); drawStrip(R);
+    requestAnimationFrame(frame);
+  }
+  if (STILL) {
+    // headless: every take (or ?only=), in each cut, ?t= seconds apiece at 60 fps
+    const secs = Number(qs.get('t') || 3), modes = (qs.get('modes') || 'first,repeat,skip').split(',');
+    for (const t of LIST) for (const m of modes) {
+      R.take = t; R.baseMode = m === 'skip' ? 'first' : m; play(R, m);
+      for (let i = 0; i < secs * 60; i++) { step(R, 1 / 60); render(R); drawStrip(R); }
+    }
+  } else requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

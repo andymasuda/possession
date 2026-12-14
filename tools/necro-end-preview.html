@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · The Necromancer's end</title>
+<style>
+  body { background: #111; color: #e8e0cc; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 24px; }
+  h1 { letter-spacing: .3em; font-size: 15px; margin: 0 0 4px; }
+  h2 { letter-spacing: .15em; font-size: 13px; margin: 26px 0 4px; }
+  .note { opacity: .7; font-size: 12px; margin: 0 0 10px; max-width: 1000px; }
+  .cell { border: 1px solid #333; display: inline-block; }
+  canvas { display: block; background: #1a1a1a; cursor: pointer; }
+  a { color: #e8e0cc; }
+  .pick a { margin-right: 14px; opacity: .55; }
+  .pick a.on { opacity: 1; text-decoration: none; border-bottom: 1px solid; }
+</style>
+</head>
+<body>
+<h1>THE NECROMANCER · HIS END</h1>
+<p class="note">A mockup of the fight's last seconds: he dies, your soul leaves the body you're in and goes into his, and he rises as you. Today all of that takes 3 seconds: he kneels, the usual possession flash, ASCENDED. Each take below runs about 9 seconds, with letterbox bars and the camera pushing in. His figure is a copy of his rig in src/anim/rigs.js, with the new states added. Your soul, your brute and his dead are drawn by the game's own code. The post pass's ink &amp; bone tint is applied. Click a panel to restart it.</p>
+<div class="pick" id="pick"></div>
+<div id="takes"></div>
+
+<script src="../src/vec.js"></script>
+<script src="../src/data/bodies.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script>
+(function () {
+  const TAU = Math.PI * 2;
+  const B = PZ.BODIES, G = PZ.Rigs.G;
+  const qs = new URLSearchParams(location.search);
+  const RATE = qs.get('slow') === '1' ? 0.35 : 1;
+  const ONLY = qs.get('only');
+  const STILL = qs.get('still') === '1';
+  const link = (o) => { const p = new URLSearchParams(location.search); for (const k in o) { if (o[k] === null) p.delete(k); else p.set(k, o[k]); } return '?' + p.toString(); };
+  document.getElementById('pick').innerHTML =
+    `<a href="${link({ slow: null })}" class="${RATE === 1 ? 'on' : ''}">full speed</a><a href="${link({ slow: 1 })}" class="${RATE !== 1 ? 'on' : ''}">slow motion</a>` +
+    ` &nbsp; · &nbsp; ` + [null, 'a', 'b', 'c'].map((k) => `<a href="${link({ only: k })}" class="${(ONLY || null) === k ? 'on' : ''}">${k ? 'only (' + k + ')' : 'all three'}</a>`).join('');
+
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, k) => a + (b - a) * k;
+  const smooth = (u) => u * u * (3 - 2 * u), easeIn = (u) => u * u, easeOut = (u) => 1 - (1 - u) * (1 - u);
+  const easeOutBack = (u, c = 1.4) => 1 + (c + 1) * Math.pow(u - 1, 3) + c * Math.pow(u - 1, 2);
+  const seg = (T, a, b) => clamp((T - a) / (b - a), 0, 1);
+  const pulse = (T, t0, w) => Math.exp(-Math.pow((T - t0) / (w || 0.07), 2));
+  const circle = (ctx, x, y, rr) => { ctx.moveTo(x + rr, y); ctx.arc(x, y, rr, 0, TAU); };
+  const ellipse = (ctx, x, y, rx, ry, rot) => { ctx.moveTo(x + rx * Math.cos(rot), y + rx * Math.sin(rot)); ctx.ellipse(x, y, rx, ry, rot, 0, TAU); };
+  function spring(ch, key, target, f, z, dt) {
+    let s = ch[key]; if (!s) s = ch[key] = { x: target, v: 0 };
+    const w = TAU * f, n = Math.ceil(dt * 240), h = n ? dt / n : 0;
+    for (let i = 0; i < n; i++) { s.v += (w * w * (target - s.x) - 2 * z * w * s.v) * h; s.x += s.v * h; }
+    return s.x;
+  }
+  const BG = [0x1a, 0x1a, 0x1a], FG = [0xe8, 0xe0, 0xcc];
+  function tint(ctx, w, h) {
+    const img = ctx.getImageData(0, 0, w, h), d = img.data;
+    for (let i = 0; i < d.length; i += 4) { const v = d[i] / 255; d[i] = BG[0] + (FG[0] - BG[0]) * v; d[i + 1] = BG[1] + (FG[1] - BG[1]) * v; d[i + 2] = BG[2] + (FG[2] - BG[2]) * v; }
+    ctx.putImageData(img, 0, 0);
+  }
+  const ENEMY = { fill: G(1), detail: G(0), outline: null, lw: 2 };
+  const PLAYER = { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 };
+  const SPIRIT = { fill: G(1), detail: G(0), outline: null, lw: 2, trail: G(0.6) };
+  const SILH = { fill: G(1), detail: G(1), outline: G(1), lw: 2.4, silh: true };
+  const enemyP = (dead) => ({ fill: G(1 - 0.38 * dead), detail: G(0), outline: null, lw: 2 });
+
+  // =====================================================================================================
+  // HIM (his rig as in rigs.js, plus what his end needs: o.lean, o.alive, o.eyes, o.breath, lantern and
+  // crook that can come loose, o.flame / o.mine for whose fire is in the lantern). Local space: feet at
+  // (0, 0), facing +x, up is -y. Everything that lags is solved once a frame here, so it can be drawn
+  // three times (his colours, yours, and the white edge of the wipe between them).
+  // =====================================================================================================
+  function lag(K, key, A, f, z, wk) {
+    const r = K.r, dt = K.dt;
+    let st = K.nk.lag[key];
+    if (!st || st.length !== A.length) st = K.nk.lag[key] = A.map((p) => ({ x: 0, y: 0, vx: 0, vy: 0, ax: p[0], ay: p[1] }));
+    const out = [], nn = Math.ceil(dt * 240), h = nn ? dt / nn : 0, lim = 0.6 * r;
+    for (let i = 0; i < A.length; i++) {
+      const s = st[i], p = A[i], k = wk ? wk(i) : 1;
+      s.x -= p[0] - s.ax; s.y -= p[1] - s.ay; s.ax = p[0]; s.ay = p[1];
+      const w = TAU * (f + (i % 3) * 0.35), tx = K.wind[0] * k, ty = K.wind[1] * k;
+      for (let j = 0; j < nn; j++) { s.vx += (w * w * (tx - s.x) - 2 * z * w * s.vx) * h; s.vy += (w * w * (ty - s.y) - 2 * z * w * s.vy) * h; s.x += s.vx * h; s.y += s.vy * h; }
+      s.x = clamp(s.x, -lim, lim); s.y = clamp(s.y, -lim, lim);
+      out.push([p[0] + s.x, p[1] + s.y]);
+    }
+    return out;
+  }
+  function solveFig(a, o) {
+    const r = a.r, t = a.t;
+    const nk = a.nk || (a.nk = { lt: t, ch: {}, lag: {} });
+    const dt = clamp(t - nk.lt, 0, 0.05); nk.lt = t;
+    const ch = nk.ch, S = (k, v, f, z) => spring(ch, k, v, f, z, dt), pose = o.pose || 'idle';
+    const raise = S('ra', pose === 'raise' ? 1 : 0, 2.6, 0.7), cast = S('ca', pose === 'cast' ? 1 : 0, 3.6, 0.62);
+    const kneel = S('kn', pose === 'kneel' ? 1 : 0, o.kneelF || 2.2, 0.85);
+    const dy = S('dy', o.dying ? 1 : 0, 1.2, 1);
+    const xl = S('xl', o.lean || 0, 3.2, 0.45);
+    const alive = o.alive === undefined ? 1 : o.alive;
+    const sway = Math.sin(t * 1.3) * 0.05 * r * alive;
+    const lean = -0.1 * raise + 0.25 * dy + 0.08 * kneel + xl;
+    const sy = 1 - 0.3 * kneel - 0.06 * dy;
+    const Bp = (x, y) => { const hy = -y * sy; return [x * r + hy * r * lean * 0.3 + sway * hy / 3.2, y * r * sy]; };
+    const cb = Bp(0.95 + 0.1 * raise + 0.08 * cast, 0.02 - 0.95 * raise - 0.2 * cast);
+    const ctop = [cb[0] + 0.05 * r * raise, cb[1] - (3.7 - 0.9 * kneel) * r];
+    const grip = [lerp(cb[0], ctop[0], 0.48), lerp(cb[1], ctop[1], 0.48)];
+    const k1 = clamp(cast, 0, 1.2), k2 = clamp(raise, 0, 1.2), idleH = Bp(0.18, -1.25), castH = Bp(1.35, -2.1), raiseH = Bp(-0.35, -3.55);
+    let hx = lerp(idleH[0], castH[0], k1), hy = lerp(idleH[1], castH[1], k1);
+    hx = lerp(hx, raiseH[0], k2); hy = lerp(hy, raiseH[1], k2);
+    const wind = [-(0.06 * cast + 0.5 * xl) * r, (-0.12 * raise + 0.04 * kneel) * r];
+    const K = { r, t, dt, nk, Bp, cb, ctop, grip, hand: [hx, hy], raise, cast, kneel, dy, wind, sway, sy };
+    K.peak = lag(K, 'peak', [Bp(-0.15, -3.15)], 2.4, 0.45, () => 0.35)[0];
+    const hemA = [];
+    for (let i = 0; i <= 7; i++) { const b = Bp(0.95 - 1.9 * i / 7, 0); hemA.push([b[0], b[1] + (i % 2 ? 0.14 : 0) * r]); }
+    K.hem = lag(K, 'hem', hemA, 2.3, 0.35, () => 0.55);
+    K.hk = [ctop[0] + 0.5 * r, ctop[1] - 0.25 * r];
+    const L = lag(K, 'lant', [[K.hk[0], K.hk[1] + 0.5 * r]], 1.3, 0.12, () => 1.4)[0];
+    const ldx = L[0] - K.hk[0], ldy = Math.max(0.1 * r, L[1] - K.hk[1]), ld = Math.hypot(ldx, ldy);
+    K.lx = K.hk[0] + ldx / ld * 0.5 * r; K.ly = K.hk[1] + ldy / ld * 0.5 * r;
+    K.hc = Bp(0.28, -2.45);
+    K.chest = Bp(0.12, -1.6);
+    return K;
+  }
+  // the lantern: a dark cage, its roof, its flame (his, or your soul's), and a ring of its light
+  function drawLantern(ctx, lx, ly, r, flame, mine, t, bone, hole) {
+    ctx.fillStyle = hole; ctx.strokeStyle = bone; ctx.lineWidth = 0.06 * r;
+    ctx.beginPath(); ctx.rect(lx - 0.2 * r, ly - 0.25 * r, 0.4 * r, 0.5 * r); ctx.fill(); ctx.moveTo(lx, ly - 0.25 * r); ctx.lineTo(lx, ly + 0.25 * r); ctx.stroke();
+    ctx.fillStyle = bone; ctx.beginPath();
+    ctx.moveTo(lx - 0.26 * r, ly - 0.28 * r); ctx.lineTo(lx, ly - 0.42 * r); ctx.lineTo(lx + 0.26 * r, ly - 0.28 * r); ctx.closePath(); ctx.fill();
+    if (flame > 0.02) {
+      if (mine > 0.5) {
+        // your soul in his lantern: the spirit's own flame, small
+        ctx.save(); ctx.translate(lx, ly + 0.05 * r); const s = 0.16 * r * flame / 10; ctx.scale(s, s);
+        PZ.Rigs.flamePath(ctx, 10, {}, 0, 0, t); ctx.fillStyle = G(1); ctx.fill();
+        ctx.scale(0.55, 0.55); PZ.Rigs.flamePath(ctx, 10, {}, 0, 0, t + 3.3); ctx.fillStyle = G(0); ctx.fill();
+        ctx.fillStyle = G(1); ctx.beginPath(); circle(ctx, 0, 0, 4.2 * (1 + 0.15 * Math.sin(t * 9))); ctx.fill();
+        ctx.restore();
+      } else {
+        const f = 1 + 0.18 * Math.sin(t * 13) + 0.1 * Math.sin(t * 7.3), sz = 0.14 * r * Math.min(1.5, flame), fy = ly + 0.18 * r;
+        ctx.fillStyle = bone; ctx.beginPath();
+        ctx.moveTo(lx, fy - sz * 1.9 * f); ctx.quadraticCurveTo(lx + sz * 0.9, fy - sz * 0.4, lx, fy); ctx.quadraticCurveTo(lx - sz * 0.9, fy - sz * 0.4, lx, fy - sz * 1.9 * f);
+        ctx.fill();
+      }
+      if (flame > 0.5) { ctx.strokeStyle = G(0.5); ctx.lineWidth = 0.04 * r; ctx.beginPath(); circle(ctx, lx, ly, 0.55 * r * flame); ctx.stroke(); }
+    }
+  }
+  function drawFig(ctx, K, P, o) {
+    const r = K.r, Bp = K.Bp, t = K.t, ink = P.detail, bone = P.outline || P.fill;
+    const hole = P.silh ? G(1) : ink === G(1) ? G(0) : ink;
+    let c, q;
+    const peak = K.peak, hem = K.hem;
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(peak[0], peak[1]);
+    c = Bp(0.75, -2.8); q = Bp(0.55, -2.0); ctx.quadraticCurveTo(c[0], c[1], q[0], q[1]);
+    c = Bp(0.7, -0.9); ctx.quadraticCurveTo(c[0], c[1], hem[0][0], hem[0][1]);
+    for (let i = 1; i <= 7; i++) ctx.lineTo(hem[i][0], hem[i][1]);
+    c = Bp(-0.75, -1.0); q = Bp(-0.6, -2.1); ctx.quadraticCurveTo(c[0], c[1], q[0], q[1]);
+    c = Bp(-0.55, -2.95); ctx.quadraticCurveTo(c[0], c[1], peak[0], peak[1]);
+    ctx.closePath();
+    ctx.fillStyle = P.fill; ctx.fill();
+    if (P.outline) { ctx.strokeStyle = P.outline; ctx.lineWidth = P.lw; ctx.stroke(); }
+    if (!P.silh) {
+      ctx.strokeStyle = G(0.6); ctx.lineWidth = 0.07 * r; ctx.beginPath();
+      q = Bp(-0.2, -1.6); ctx.moveTo(q[0], q[1]); c = Bp(-0.3, -0.7); ctx.quadraticCurveTo(c[0], c[1], (hem[6][0] + hem[5][0]) / 2, hem[6][1] - 0.12 * r);
+      q = Bp(0.25, -1.5); ctx.moveTo(q[0], q[1]); q = Bp(0.35, -0.1); ctx.lineTo(q[0], q[1]); ctx.stroke();
+    }
+    // the hood's dark, and the eyes in it
+    const hc = K.hc, look = K.sway * 0.3, er = 0.05 * r, b = ((t % 4.3) < 0.12 ? 0.2 : 1) * (o.eyes === undefined ? 1 : o.eyes);
+    ctx.fillStyle = hole; ctx.beginPath(); ctx.ellipse(hc[0], hc[1], 0.3 * r, 0.36 * r * K.sy, 0.2, 0, TAU); ctx.fill();
+    if (!P.silh && b > 0.05) {
+      ctx.fillStyle = o.eyeCol || G(1); ctx.beginPath();
+      ellipse(ctx, hc[0] + 0.12 * r + look, hc[1] - 0.04 * r, er, er * b, 0); ellipse(ctx, hc[0] - 0.06 * r + look, hc[1] - 0.02 * r, er, er * b, 0);
+      ctx.fill();
+    }
+    // the crook and its hook; the lantern swings from it
+    if (!o.noCrook) {
+      const top = K.ctop, hk = K.hk;
+      ctx.strokeStyle = bone; ctx.lineWidth = 0.12 * r;
+      ctx.beginPath(); ctx.moveTo(K.cb[0], K.cb[1]); ctx.lineTo(top[0], top[1]); ctx.quadraticCurveTo(top[0] + 0.1 * r, top[1] - 0.5 * r, hk[0], hk[1]); ctx.stroke();
+      if (!o.noLantern) {
+        ctx.lineWidth = 0.05 * r; ctx.beginPath(); ctx.moveTo(hk[0], hk[1]); ctx.lineTo(K.lx, K.ly - 0.25 * r); ctx.stroke();
+        if (P.silh) { ctx.fillStyle = G(1); ctx.fillRect(K.lx - 0.26 * r, K.ly - 0.42 * r, 0.52 * r, 0.67 * r); }
+        else drawLantern(ctx, K.lx, K.ly, r, o.flame === undefined ? 1 : o.flame, o.mine || 0, t, bone, hole);
+      }
+    }
+    // the hand on the crook (or, without it, hanging), and the other hand out to cast and raise
+    ctx.strokeStyle = bone; ctx.lineWidth = 0.26 * r;
+    q = Bp(0.4, -1.95); const gp = o.noCrook ? Bp(0.55, -1.15) : K.grip;
+    ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(gp[0], gp[1]); ctx.stroke();
+    const out = Math.min(1, Math.max(clamp(K.cast, 0, 1), clamp(K.raise, 0, 1)));
+    if (out > 0.15) {
+      q = Bp(-0.1, -2.0);
+      const ex = lerp(q[0], K.hand[0], out), ey = lerp(q[1], K.hand[1], out);
+      if (Math.hypot(ex - q[0], ey - q[1]) > 1.5) { ctx.beginPath(); ctx.moveTo(q[0], q[1]); ctx.lineTo(ex, ey); ctx.stroke(); }
+      if (out > 0.4 && !P.silh) { ctx.strokeStyle = G(0.85); ctx.lineWidth = 0.05 * r; ctx.beginPath(); circle(ctx, K.hand[0], K.hand[1], Math.round((0.3 + 0.06 * Math.sin(t * 20)) * r * out * 2) / 2); ctx.stroke(); }
+    }
+    if (P.silh) return;
+    // breath: alive, a few puffs every couple of seconds; his last, one long plume that rises and is gone
+    const mx = hc[0] + 0.3 * r, my = hc[1] + 0.15 * r;
+    if (o.breath === 'alive') {
+      const ph = (t % 2.4) / 2.4;
+      if (ph < 0.55) {
+        const u = ph / 0.55;
+        for (let i = 0; i < 3; i++) {
+          const k = u - i * 0.12; if (k <= 0) continue;
+          ctx.fillStyle = G(0.75 * (1 - k));
+          ctx.beginPath(); circle(ctx, mx + (0.3 + k * 1.1) * r, my - k * 0.8 * r, (0.1 + k * 0.25) * r); ctx.fill();
+        }
+      }
+    } else if (typeof o.breath === 'number' && o.breath > 0 && o.breath < 1) {
+      const u = o.breath;
+      for (let i = 0; i < 7; i++) {
+        const k = u * 1.25 - i * 0.07; if (k <= 0 || k >= 1) continue;
+        ctx.fillStyle = G(0.85 * (1 - k) * (1 - k));
+        ctx.beginPath(); circle(ctx, mx + (0.25 + k * 0.9 + 0.25 * Math.sin(k * 7 + i)) * r, my - k * 2.6 * r, (0.1 + k * 0.42) * r); ctx.fill();
+      }
+    }
+  }
+
+  // him, upright, into a sprite: his colours, then (as the wipe passes) yours, with a white edge where it
+  // runs. The game would do the same (two passes cropped with drawImage: no clip()).
+  function mkCv() { const c = document.createElement('canvas'); c.width = c.height = 2; return c; }
+  function sprite(R, K, o, k) {
+    const r = K.r, W = Math.ceil(5.6 * r * k), H = Math.ceil(7 * r * k), ox = 2.6 * r * k, oy = 6 * r * k;
+    const S = R.spr || (R.spr = [mkCv(), mkCv(), mkCv()]);
+    for (const c of S) if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const X = S.map((c) => c.getContext('2d'));
+    const pass = (cx, P) => { cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, W, H); cx.setTransform(k, 0, 0, k, ox, oy); drawFig(cx, K, P, o); };
+    const w = o.wipe || 0;
+    pass(X[0], w >= 1 ? PLAYER : o.P);
+    if (w > 0 && w < 1) {
+      pass(X[1], PLAYER); pass(X[2], SILH);
+      const yTop = -4.7 * r, yBot = 0.6 * r;
+      const yw = o.wipeDir === 'down' ? lerp(yTop, yBot, w) : lerp(yBot, yTop, w);
+      const py = clamp(Math.round(oy + yw * k), 0, H);
+      const A = X[0]; A.setTransform(1, 0, 0, 1, 0, 0);
+      if (o.wipeDir === 'down') { if (py > 0) A.drawImage(S[1], 0, 0, W, py, 0, 0, W, py); }
+      else if (py < H) A.drawImage(S[1], 0, py, W, H - py, 0, py, W, H - py);
+      const bh = Math.max(2, Math.round(0.14 * r * k)), b0 = clamp(py - bh, 0, H), b1 = clamp(py + bh, 0, H);
+      if (b1 > b0) A.drawImage(S[2], 0, b0, W, b1 - b0, 0, b0, W, b1 - b0);
+    }
+    if (o.extra) { X[0].setTransform(k, 0, 0, k, ox, oy); o.extra(X[0], K); }
+    return { cv: S[0], W, H, ox, oy };
+  }
+  // where a point of him (local) is in the hall, as he is placed now: squashed (o.sq), tipped (th), mirrored
+  function toScene(R, p) {
+    let x = p[0], y = p[1];
+    if (R.sq) { x *= 1 + 0.45 * R.sq; y *= 1 - 0.8 * R.sq; }
+    const c = Math.cos(R.th), s = Math.sin(R.th);
+    return [R.fx + R.m * (x * c - y * s), R.fy + (x * s + y * c)];
+  }
+  function drawCrook(ctx, cr, r, col) {
+    ctx.save(); ctx.translate(cr.x, cr.y); ctx.rotate(cr.ang); ctx.scale(cr.side, 1);
+    const L = cr.len;
+    ctx.strokeStyle = col; ctx.lineWidth = 0.12 * r; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -L); ctx.quadraticCurveTo(0.1 * r, -L - 0.5 * r, 0.5 * r, -L - 0.25 * r); ctx.stroke();
+    ctx.restore();
+  }
+
+  // =====================================================================================================
+  // EFFECTS (stand-ins for render/fx.js: bursts, shards, rings, the inverting flash, smoke)
+  // =====================================================================================================
+  const fxNew = () => ({ p: [], rings: [], inv: [] });
+  function burst(F, x, y, n, sp, life, size, opt) {
+    opt = opt || {};
+    for (let i = 0; i < n; i++) {
+      const an = opt.ang !== undefined ? opt.ang + (Math.random() - 0.5) * (opt.spread || 1) : Math.random() * TAU, v = sp * (0.3 + 0.7 * Math.random());
+      const l = life * (0.6 + 0.4 * Math.random());
+      F.p.push({ x, y, vx: Math.cos(an) * v, vy: Math.sin(an) * v - (opt.up || 0), life: l, max: l, size: size * (0.6 + 0.6 * Math.random()), grav: opt.grav || 0, drag: opt.drag === undefined ? 2 : opt.drag, col: opt.col === undefined ? 1 : opt.col, shard: !!opt.shard, rot: Math.random() * TAU, grow: opt.grow || 0 });
+    }
+  }
+  function rays(F, x, y, n, R0) {
+    for (let i = 0; i < n; i++) { const a = (i / n) * TAU, R = R0 + Math.random() * 40; F.p.push({ x: x + Math.cos(a) * R, y: y + Math.sin(a) * R, vx: -Math.cos(a) * R * 3.2, vy: -Math.sin(a) * R * 3.2, life: 0.3, max: 0.3, size: 2.5, grav: 0, drag: 0, col: 1, shard: false, rot: 0, grow: 0 }); }
+  }
+  const ring = (F, x, y, r0, r1, life, lw, col) => F.rings.push({ x, y, r0, r1, life, max: life, lw, col: col === undefined ? 1 : col });
+  const inv = (F, x, y, R, life) => F.inv.push({ x, y, R, life, max: life });
+  function smoke(F, x, y, n) { for (let i = 0; i < n; i++) F.p.push({ x: x + (Math.random() - 0.5) * 4, y, vx: (Math.random() - 0.5) * 14, vy: -30 - Math.random() * 20, life: 1.4 + i * 0.12, max: 1.4 + i * 0.12, size: 2 + i * 0.4, grav: 0, drag: 0.6, col: 0.55, shard: false, rot: 0, grow: 5 }); }
+  function stepFx(F, dt) {
+    for (const p of F.p) { p.life -= dt; p.vy += p.grav * dt; const d = Math.exp(-p.drag * dt); p.vx *= d; p.vy *= d; p.x += p.vx * dt; p.y += p.vy * dt; p.size += p.grow * dt; p.rot += dt * 6; }
+    F.p = F.p.filter((p) => p.life > 0);
+    for (const g of F.rings) g.life -= dt; F.rings = F.rings.filter((g) => g.life > 0);
+    for (const g of F.inv) g.life -= dt; F.inv = F.inv.filter((g) => g.life > 0);
+  }
+  function drawFx(ctx, F) {
+    for (const p of F.p) {
+      const k = p.life / p.max;
+      if (p.shard) { ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.rot); ctx.fillStyle = G(p.col * Math.min(1, k * 1.5)); ctx.fillRect(-p.size, -p.size * 0.35, p.size * 2, p.size * 0.7); ctx.restore(); }
+      else { ctx.fillStyle = G(p.col * k); ctx.beginPath(); circle(ctx, p.x, p.y, Math.max(0.5, p.size * (p.grow ? 1 : 0.4 + 0.6 * k))); ctx.fill(); }
+    }
+    for (const g of F.rings) { const u = 1 - g.life / g.max; ctx.strokeStyle = G(g.col * (1 - u)); ctx.lineWidth = g.lw * (1 - u * 0.6); ctx.beginPath(); circle(ctx, g.x, g.y, lerp(g.r0, g.r1, easeOut(u))); ctx.stroke(); }
+    for (const g of F.inv) {
+      const u = 1 - g.life / g.max;
+      ctx.save(); ctx.globalCompositeOperation = 'difference'; ctx.fillStyle = G(1 - u);
+      ctx.beginPath(); circle(ctx, g.x, g.y, g.R * (0.6 + 0.4 * easeOut(u))); ctx.fill(); ctx.restore();
+    }
+  }
+  const lightSprite = (() => { const c = mkCv(); c.width = c.height = 128; const x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); return c; })();
+
+  // =====================================================================================================
+  // THE HALL: him at (NX, NY) facing left, you in a brute at (HX, HY), and the last of his dead about
+  // =====================================================================================================
+  const NX = 70, NY = 0, HX = -125, HY = 16, NR = B.necro.r;
+  const DEADS = [['rat', -30, 70, 0.14], ['hound', 205, 52, 0.24], ['archer', -215, -78, 0.32], ['brute', 230, -96, 0.4]];
+  function ent(body, x, y, facing) {
+    const e = { id: Math.random(), body, r: B[body].r, speed: B[body].speed, def: B[body], x, y, vx: 0, vy: 0, facing, adir: facing, state: 'move', st: 0, atk: null, dist: 0 };
+    return { e, a: PZ.Rigs.createAnim(e) };
+  }
+  const debris = (() => { let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647); const out = []; for (let i = 0; i < 70; i++) out.push([rnd() * 900 - 450, rnd() * 520 - 300, 1 + rnd() * 2.5, rnd() * TAU]); return out; })();
+  function floor(ctx) {
+    ctx.strokeStyle = G(0.07); ctx.lineWidth = 1; ctx.beginPath();
+    for (let x = -480; x <= 480; x += 48) { ctx.moveTo(x, -320); ctx.lineTo(x, 280); }
+    for (let y = -320; y <= 280; y += 48) { ctx.moveTo(-480, y); ctx.lineTo(480, y); }
+    ctx.stroke();
+    ctx.fillStyle = G(0.13);
+    for (const [x, y, s, a] of debris) { ctx.save(); ctx.translate(x, y); ctx.rotate(a); ctx.fillRect(-s, -s * 0.4, s * 2, s * 0.8); ctx.restore(); }
+  }
+
+  // the moments every take shares
+  function lastBlow(R) {
+    const c = toScene(R, R.K.chest);
+    inv(R.F, c[0], c[1], 140, 0.55); ring(R.F, c[0], c[1], 10, 520, 1.3, 6, 0.5);
+    burst(R.F, c[0], c[1], 26, 420, 0.7, 3, { drag: 3 });
+    R.shake = 0.7; R.punch = 0.08;
+  }
+  function deadCrumble(R, i) {
+    const d = R.dead[i]; d.gone = true;
+    burst(R.F, d.e.x, d.e.y, 12, 200, 0.7, 4, { shard: true, drag: 3, col: 0.85 });
+    burst(R.F, d.e.x, d.e.y, 10, 120, 0.6, 2, { drag: 3, col: 0.6 });
+  }
+  function hostCrumble(R) {
+    R.hostGone = true;
+    burst(R.F, HX, HY, 14, 220, 0.8, 4, { shard: true, drag: 3, col: 0.9 });
+    burst(R.F, HX, HY, 14, 160, 0.6, 2.5, { drag: 3, col: 0.6 });
+    ring(R.F, HX, HY, 6, 60, 0.45, 2, 0.8);
+    R.shake = Math.max(R.shake, 0.2);
+  }
+  function soulIn(R, x, y) {
+    inv(R.F, x, y, 125, 0.45); rays(R.F, x, y, 26, 110); ring(R.F, x, y, 8, 160, 0.6, 3, 1); ring(R.F, x, y, 30, 900, 1.0, 10, 0.35);
+    R.shake = Math.max(R.shake, 0.35); R.punch = 0.05;
+  }
+  function raiseWave(R) {
+    const p = toScene(R, [R.K.lx, R.K.ly]);
+    ring(R.F, p[0], p[1], 10, 700, 1.4, 8, 0.6); ring(R.F, p[0], p[1], 6, 140, 0.6, 3, 1);
+    burst(R.F, p[0], p[1], 30, 360, 0.9, 2.5, { drag: 2.5 });
+    R.shake = Math.max(R.shake, 0.3);
+  }
+  // your soul: up out of the body you leave, a breath of hovering, then along an arc into (tx, ty)
+  function soulPath(T, t0, t1, t2, tgt) {
+    const p0 = [HX, HY - 4], p1 = [HX + 14, HY - 74];
+    if (T < t0) return null;
+    if (T < t1) { const u = easeOut(seg(T, t0, t1 - 0.25)); return [lerp(p0[0], p1[0], u), lerp(p0[1], p1[1], u) + Math.sin(T * 5) * 3 * u]; }
+    if (T < t2) {
+      const u = seg(T, t1, t2), e = u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2, ee = lerp(e, u * u * u, 0.35);
+      const c = [(p1[0] + tgt[0]) / 2, Math.min(p1[1], tgt[1]) - 110];
+      const v = 1 - ee;
+      return [v * v * p1[0] + 2 * v * ee * c[0] + ee * ee * tgt[0], v * v * (p1[1] + Math.sin(t1 * 5) * 3) + 2 * v * ee * c[1] + ee * ee * tgt[1]];
+    }
+    return null;
+  }
+  // the loose lantern: falls, bounces, rolls onto its side
+  function stepLantern(L, dt, floorY) {
+    if (L.fly) return;
+    L.vy += 1500 * dt; L.x += L.vx * dt; L.y += L.vy * dt; L.ang += L.va * dt;
+    if (L.y > floorY) { L.y = floorY; if (Math.abs(L.vy) > 60) { L.vy *= -0.32; L.vx *= 0.6; L.va = L.va * 0.5 + 4 * Math.sign(L.vx || 1); L.clang = true; } else { L.vy = 0; L.vx *= 0.9; } }
+    if (L.y >= floorY - 0.5) L.ang += (L.rest - L.ang) * (1 - Math.exp(-dt * 10)), L.va *= Math.exp(-dt * 6);
+  }
+  // the loose crook: topples about its foot onto the floor, bounces once
+  function stepCrook(C, dt) {
+    if (C.fly) return;
+    const lim = Math.PI / 2 - 0.06;
+    C.va += C.dir * (14 * Math.abs(Math.sin(C.ang)) + 2.2) * dt; C.ang += C.va * dt;
+    if (Math.abs(C.ang) > lim) { C.ang = lim * Math.sign(C.ang); if (Math.abs(C.va) > 0.6) { C.va *= -0.28; C.clang = true; } else C.va = 0; }
+  }
+  // the loose crook and lantern fly back to his hand, and its hook (u: 0..1)
+  function flyBack(R, obj, from, to, u, lift) {
+    const e = smooth(u);
+    obj.x = lerp(from.x, to.x, e); obj.y = lerp(from.y, to.y, e) - Math.sin(Math.PI * e) * lift;
+    obj.ang = lerp(from.ang, to.ang, e);
+  }
+  function crookHeld(R) { const b = toScene(R, R.K.cb), t = toScene(R, R.K.ctop); return { x: b[0], y: b[1], ang: Math.atan2(t[0] - b[0], b[1] - t[1]), len: Math.hypot(t[0] - b[0], t[1] - b[1]) }; }
+  function lanternHeld(R) { const p = toScene(R, [R.K.lx, R.K.ly]); return { x: p[0], y: p[1], ang: 0 }; }
+  function looseLantern(R) { const p = toScene(R, [R.K.lx, R.K.ly]); return { x: p[0], y: p[1], vx: R.m * 40, vy: -60, ang: 0, va: R.m * 2.5, rest: R.m * -1.35, flame: 1, mine: 0 }; }
+  function looseCrook(R, dir) { const h = crookHeld(R); return { x: h.x, y: h.y, ang: h.ang, va: 0, dir, len: h.len, side: R.m }; }
+
+  // =====================================================================================================
+  // THE TAKES
+  // =====================================================================================================
+  const CAPTION_HEAD = 'HIS LAST BREATH';
+  const TAKES = [];
+
+  // (a) he topples onto his back; your soul goes into his chest; he rises stiffly from his heels
+  TAKES.push({
+    key: 'a', name: '(a) he falls · you raise him',
+    desc: 'He reels, the lantern slips off its hook and goes out on the floor, he sinks to his knees, breathes out once (a long plume), and topples onto his back. A beat of stillness. Your brute falls apart and your soul climbs out, arcs over and dives into his chest. Two heartbeats jolt him. His eyes open, his lantern lights again with your fire and flies back to its hook, and he rises stiff from his heels, your ink running up him from the feet. He lifts the lantern high.',
+    len: 9.4,
+    beats: [[0, 'the last blow'], [0.55, 'the lantern falls'], [1.5, 'his last breath'], [1.9, 'he falls'], [2.9, 'you leave your body'], [3.6, 'into him'], [4.6, 'a heartbeat'], [5.5, 'he rises, in your colours'], [6.9, 'ascended']],
+    cam: [[0, -20, -40, 1.0], [0.5, 20, -45, 1.3], [1.7, 60, -48, 1.45], [2.5, 100, -25, 1.4], [3.05, -10, -30, 1.05], [3.9, 45, -35, 1.15], [4.6, 105, -20, 1.55], [5.6, 95, -35, 1.5], [6.8, 70, -52, 1.55], [9.4, 40, -45, 1.2]],
+    events: [
+      [0, lastBlow], ...DEADS.map((d, i) => [d[3], (R) => deadCrumble(R, i)]),
+      [0.6, (R) => { R.lan = looseLantern(R); }],
+      [1.6, (R) => { const L = R.lan; smoke(R.F, L.x, L.y - 4, 6); }],
+      [1.85, (R) => { R.crook = looseCrook(R, -1); }],
+      [2.47, (R) => { burst(R.F, NX + 50, NY, 26, 260, 0.8, 2.5, { ang: 0, spread: TAU, drag: 4, col: 0.5 }); ring(R.F, NX + 45, NY, 10, 120, 0.5, 3, 0.6); R.shake = 0.45; }],
+      [2.9, hostCrumble],
+      [4.35, (R) => { const c = toScene(R, R.K.chest); soulIn(R, c[0], c[1]); }],
+      [4.85, (R) => { const c = toScene(R, R.K.chest); ring(R.F, c[0], c[1], 4, 80, 0.5, 3, 0.9); R.shake = 0.15; }],
+      [5.2, (R) => { const c = toScene(R, R.K.chest); ring(R.F, c[0], c[1], 4, 110, 0.55, 3.5, 1); R.shake = 0.22; }],
+      [5.5, (R) => { const L = R.lan; L.mine = 1; inv(R.F, L.x, L.y, 60, 0.3); burst(R.F, L.x, L.y, 14, 200, 0.5, 2, {}); R.lanFrom = { x: L.x, y: L.y, ang: L.ang }; R.crookFrom = { x: R.crook.x, y: R.crook.y, ang: R.crook.ang }; }],
+      [6.95, raiseWave],
+    ],
+    state(T, R) {
+      const dead = seg(T, 1.5, 2.6);
+      const o = { P: enemyP(dead), pose: 'idle', dying: false, lean: 0, alive: 1 - seg(T, 1.5, 1.9), eyes: 1, breath: 'alive', flame: 1, mine: 0 };
+      if (T < 0.4) o.lean = -0.45;
+      if (T >= 0.3 && T < 1.9) { o.pose = 'kneel'; o.dying = true; o.breath = null; }
+      if (T >= 1.9) { o.dying = true; o.breath = null; }
+      if (T >= 1.5) o.breath = seg(T, 1.5, 3.2);
+      o.eyes = T < 1.5 ? 1 : T < 1.75 ? 0.5 : 0; if (T > 1.4) o.eyeCol = G(0.5);
+      // the fall, its bounce, the heartbeats' jolts, and the rise (past upright, a hair, then settling)
+      let f = 0;
+      if (T >= 1.9 && T < 2.45) f = Math.pow(seg(T, 1.9, 2.45), 2.2);
+      else if (T >= 2.45 && T < 5.5) f = 1 - 0.07 * Math.abs(Math.sin((T - 2.45) * 16)) * Math.exp(-(T - 2.45) * 9) - 0.035 * (pulse(T, 4.87) + pulse(T, 5.22));
+      else if (T >= 5.5) f = 1 - easeOutBack(Math.pow(seg(T, 5.6, 6.7), 1.5), 1.2); // slow off the floor, then up
+      o.fall = f;
+      if (T >= 5.3) { o.eyes = 1; o.eyeCol = G(1); }
+      if (T >= 5.5) { o.dying = false; o.alive = 1; o.breath = T > 7.4 ? 'alive' : null; o.wipe = seg(T, 5.6, 6.7); o.wipeDir = 'up'; o.mine = 1; }
+      if (T >= 6.9) o.pose = 'raise';
+      // the lantern: on the floor, guttering out; later lit with your fire and flying home
+      if (R.lan) {
+        R.lan.flame = T < 1.0 ? 1 : T < 1.6 ? (1.6 - T) / 0.6 * (0.6 + 0.4 * Math.sin(T * 47)) : T < 5.5 ? 0 : 1 + 0.6 * pulse(T, 5.6, 0.2);
+        if (T >= 5.9 && R.lanFrom) { R.lan.fly = true; flyBack(R, R.lan, R.lanFrom, lanternHeld(R), seg(T, 5.9, 6.75), 40); if (T >= 6.75) R.lan = null; }
+      }
+      if (R.crook && T >= 5.6 && R.crookFrom) { R.crook.fly = true; const h = crookHeld(R); flyBack(R, R.crook, R.crookFrom, h, seg(T, 5.6, 6.4), 20); R.crook.len = h.len; if (T >= 6.4) R.crook = null; }
+      o.soul = soulPath(T, 2.95, 3.85, 4.35, R.K ? toScene(R, R.K.chest) : [NX, NY - 30]);
+      return o;
+    },
+  });
+
+  // (b) he dies on his knees; your soul goes into his lantern, and its light runs down into him
+  TAKES.push({
+    key: 'b', name: '(b) the lantern',
+    desc: 'He reels and sinks to his knees, his head bowed, the crook still planted. The lantern gutters and goes out, and he breathes out once. Your brute falls apart and your soul flies into his dead lantern, which blazes up with your fire. A spark of it runs down the cord and the crook into his hand, and your ink spreads down him from the hood. His eyes open; he stands, slowly, and lifts the lantern high.',
+    len: 9.0,
+    beats: [[0, 'the last blow'], [0.4, 'he falls to his knees'], [1.3, 'the lantern gutters'], [2.2, 'his last breath'], [2.7, 'you leave your body'], [3.4, 'into the lantern'], [4.2, 'your fire in his lantern'], [4.6, 'it runs down into him'], [5.3, 'he stands'], [6.5, 'ascended']],
+    cam: [[0, -20, -40, 1.0], [0.5, 30, -45, 1.3], [1.4, 70, -60, 1.6], [2.5, 55, -48, 1.42], [2.85, -20, -35, 1.05], [3.6, 30, -55, 1.2], [4.2, 80, -62, 1.65], [5.0, 70, -45, 1.5], [6.4, 60, -55, 1.45], [9.0, 40, -45, 1.2]],
+    events: [
+      [0, lastBlow], ...DEADS.map((d, i) => [d[3], (R) => deadCrumble(R, i)]),
+      [2.2, (R) => { const p = toScene(R, [R.K.lx, R.K.ly]); smoke(R.F, p[0], p[1] - 6, 7); }],
+      [2.7, hostCrumble],
+      [4.2, (R) => { const p = toScene(R, [R.K.lx, R.K.ly]); soulIn(R, p[0], p[1]); burst(R.F, p[0], p[1], 20, 260, 0.6, 2.5, {}); }],
+      [4.65, (R) => { const p = toScene(R, R.K.grip); ring(R.F, p[0], p[1], 4, 70, 0.45, 2.5, 1); }],
+      [6.5, raiseWave],
+    ],
+    state(T, R) {
+      const dead = seg(T, 1.8, 2.8);
+      const o = { P: enemyP(dead), pose: 'idle', dying: false, lean: 0, alive: 1 - seg(T, 2.0, 2.4), eyes: 1, breath: 'alive', flame: 1, mine: 0 };
+      if (T < 0.35) o.lean = -0.45;
+      if (T >= 0.35 && T < 5.3) { o.pose = 'kneel'; o.dying = true; o.breath = null; }
+      if (T >= 2.3 && T < 5.0) o.lean = 0.24; // his head sinks
+      if (T >= 2.2 && T < 5.3) o.breath = seg(T, 2.2, 3.9);
+      o.eyes = T < 1.6 ? 1 : T < 2.25 ? 0.5 : 0; if (T > 1.5) o.eyeCol = G(0.5);
+      o.flame = T < 1.3 ? 1 : T < 2.2 ? (2.2 - T) / 0.9 * (0.55 + 0.45 * Math.sin(T * 41)) : 0;
+      if (T >= 4.2) { o.mine = 1; o.flame = 1.2 + 1.2 * Math.exp(-(T - 4.2) * 3); }
+      if (T >= 4.6) { o.wipe = seg(T, 4.65, 5.7); o.wipeDir = 'down'; }
+      if (T >= 4.9) { o.eyes = 1; o.eyeCol = G(1); }
+      if (T >= 5.3) { o.dying = false; o.alive = 1; o.kneelF = 1.1; o.breath = T > 6.9 ? 'alive' : null; }
+      if (T >= 6.5) o.pose = 'raise';
+      // the spark: from the lantern, down its cord, down the crook to his hand
+      if (T >= 4.2 && T < 4.7) {
+        const u = seg(T, 4.2, 4.65);
+        o.extra = (ctx, K) => {
+          const P = [[K.lx, K.ly], K.hk, K.ctop, K.grip];
+          const L = [0]; for (let i = 1; i < P.length; i++) L.push(L[i - 1] + Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]));
+          const at = (d) => { d = clamp(d, 0, L[3]); let i = 1; while (i < 3 && L[i] < d) i++; const k = (d - L[i - 1]) / ((L[i] - L[i - 1]) || 1); return [lerp(P[i - 1][0], P[i][0], k), lerp(P[i - 1][1], P[i][1], k)]; };
+          for (let j = 0; j < 6; j++) { const p = at(u * L[3] - j * 3); ctx.fillStyle = G(1 - j * 0.15); ctx.beginPath(); circle(ctx, p[0], p[1], K.r * (0.16 - j * 0.02)); ctx.fill(); }
+        };
+      }
+      o.soul = soulPath(T, 2.75, 3.6, 4.2, R.K ? toScene(R, [R.K.lx, R.K.ly]) : [NX, NY - 60]);
+      return o;
+    },
+  });
+
+  // (c) his soul is torn out of him and snuffed; his robes fall in; yours goes into them and fills them
+  TAKES.push({
+    key: 'c', name: '(c) one soul out, one soul in',
+    desc: 'He reels and sinks to his knees. His own soul, a pale flame with his two little eyes, is pulled up out of his hood on a thread; it snaps, and his robes fall in on themselves, the crook clattering down and the lantern going out. His soul drifts up, gutters, and is blown out like a candle (his last breath). Your brute falls apart and your soul dives into the empty heap of robe, which fills with you and rises, your ink rising with it. The crook leaps to his hand, the lantern lights with your fire and flies home, and he lifts it high.',
+    len: 9.0,
+    beats: [[0, 'the last blow'], [0.4, 'he falls to his knees'], [1.1, 'his soul is torn out'], [2.0, 'he falls in'], [2.3, 'his last breath, blown out'], [2.8, 'you leave your body'], [3.5, 'into his robes'], [4.1, 'they fill with you'], [5.7, 'ascended']],
+    cam: [[0, -20, -40, 1.0], [0.5, 30, -50, 1.3], [1.2, 60, -78, 1.42], [2.1, 60, -62, 1.35], [2.85, -10, -35, 1.05], [3.7, 40, -28, 1.2], [4.2, 72, -22, 1.6], [5.4, 65, -45, 1.5], [9.0, 40, -45, 1.2]],
+    events: [
+      [0, lastBlow], ...DEADS.map((d, i) => [d[3], (R) => deadCrumble(R, i)]),
+      [2.0, (R) => {
+        const s = R.his; ring(R.F, s.x, s.y + 10, 4, 90, 0.4, 2.5, 1); burst(R.F, s.x, s.y + 14, 10, 160, 0.4, 2, {});
+        R.lan = looseLantern(R); R.lan.vx = R.m * 70; R.crook = looseCrook(R, -1); R.crook.va = -0.6;
+      }],
+      [2.4, (R) => { burst(R.F, NX, NY, 22, 220, 0.7, 2.5, { ang: 0, spread: TAU, drag: 4, col: 0.5 }); R.shake = 0.35; }],
+      [2.6, (R) => { const L = R.lan; smoke(R.F, L.x, L.y - 4, 5); }],
+      [2.95, (R) => { const s = R.hisLast; smoke(R.F, s.x, s.y - 4, 9); ring(R.F, s.x, s.y, 3, 40, 0.4, 1.5, 0.7); }],
+      [2.8, hostCrumble],
+      [4.1, (R) => { const c = toScene(R, [0, -0.5 * NR]); soulIn(R, c[0], c[1]); }],
+      [4.55, (R) => { R.crookFrom = { x: R.crook.x, y: R.crook.y, ang: R.crook.ang }; }],
+      [4.85, (R) => { const L = R.lan; L.mine = 1; inv(R.F, L.x, L.y, 60, 0.3); burst(R.F, L.x, L.y, 14, 200, 0.5, 2, {}); R.lanFrom = { x: L.x, y: L.y, ang: L.ang }; }],
+      [5.75, raiseWave],
+    ],
+    state(T, R) {
+      const o = { P: enemyP(seg(T, 1.2, 2.2)), pose: 'idle', dying: false, lean: 0, alive: 1 - seg(T, 1.1, 1.5), eyes: 1, breath: 'alive', flame: 1, mine: 0 };
+      if (T < 0.35) o.lean = -0.45;
+      if (T >= 0.35 && T < 4.1) { o.pose = 'kneel'; o.dying = true; o.breath = null; }
+      if (T >= 1.15 && T < 2.0) o.lean = -0.38 - 0.06 * Math.sin(T * 40); // pulled up after it, shuddering
+      o.eyes = T < 1.15 ? 1 : 0;
+      // the robes fall in, and later fill and rise
+      let sq = 0;
+      if (T >= 2.0 && T < 4.1) { const u = seg(T, 2.0, 2.38); sq = Math.pow(u, 2) - (T > 2.38 ? 0.08 * Math.abs(Math.sin((T - 2.38) * 18)) * Math.exp(-(T - 2.38) * 8) : 0); }
+      else if (T >= 4.1) sq = 1 - easeOutBack(Math.pow(seg(T, 4.15, 5.3), 1.6), 1.6); // filling slowly, then all at once
+      o.sq = sq;
+      if (T >= 4.1) { o.dying = false; o.alive = 1; o.wipe = T > 4.15 ? clamp(1.1 - sq, 0, 1) : 0; o.wipeDir = 'up'; o.mine = 1; o.breath = T > 6.2 ? 'alive' : null; }
+      if (T >= 5.0) { o.eyes = 1; o.eyeCol = G(1); }
+      if (T >= 5.75) o.pose = 'raise';
+      // his soul: out of the hood on its thread (to 2.0), then drifting up, guttering, blown out (2.95)
+      R.his = null;
+      if (T >= 1.1 && T < 2.95 && R.K) {
+        const hood = toScene(R, R.K.hc);
+        const up = T < 2.0 ? easeOut(seg(T, 1.1, 2.0)) * 46 : 46 + (T - 2.0) * 34;
+        const x = (T < 2.0 ? hood[0] : R.hisAt[0]) + Math.sin(T * 3) * 4 * seg(T, 2.0, 2.4);
+        const y = (T < 2.0 ? hood[1] : R.hisAt[1]) - up;
+        if (T < 2.0) R.hisAt = hood;
+        const size = T < 2.0 ? 0.4 + 0.6 * seg(T, 1.1, 1.5) : (1 - seg(T, 2.5, 2.95)) * (0.75 + 0.25 * Math.sin(T * 37));
+        R.his = R.hisLast = { x, y, size, tether: T < 2.0 ? hood : null, stretch: T < 2.0 ? seg(T, 1.3, 2.0) : 0 };
+      }
+      if (R.lan) {
+        R.lan.flame = T < 2.0 ? 1 : T < 2.6 ? (2.6 - T) / 0.6 * (0.6 + 0.4 * Math.sin(T * 47)) : T < 4.85 ? 0 : 1 + 0.6 * pulse(T, 4.95, 0.2);
+        if (T >= 5.0 && R.lanFrom) { R.lan.fly = true; flyBack(R, R.lan, R.lanFrom, lanternHeld(R), seg(T, 5.0, 5.7), 40); if (T >= 5.7) R.lan = null; }
+      }
+      if (R.crook && T >= 4.55 && R.crookFrom) { R.crook.fly = true; const h = crookHeld(R); flyBack(R, R.crook, R.crookFrom, h, seg(T, 4.55, 5.1), 30); R.crook.len = h.len; if (T >= 5.1) R.crook = null; }
+      o.soul = soulPath(T, 2.85, 3.6, 4.1, R.K ? toScene(R, [0, -0.5 * NR]) : [NX, NY - 10]);
+      return o;
+    },
+  });
+
+  // =====================================================================================================
+  // THE PAGE: a panel per take, each on its own loop
+  // =====================================================================================================
+  const PW = 780, PH = 440, BASE = 1.45;
+  const runners = [];
+  const host = document.getElementById('takes');
+  for (const take of TAKES) {
+    if (ONLY && ONLY !== take.key) continue;
+    const h = document.createElement('h2'); h.textContent = take.name; host.appendChild(h);
+    const p = document.createElement('p'); p.className = 'note'; p.textContent = take.desc; host.appendChild(p);
+    const d = document.createElement('div'); d.className = 'cell'; host.appendChild(d);
+    const cv = document.createElement('canvas'); cv.width = PW; cv.height = PH; d.appendChild(cv);
+    const R = { take, cv, ctx: cv.getContext('2d') };
+    cv.addEventListener('click', () => reset(R));
+    reset(R); runners.push(R);
+  }
+  function reset(R) {
+    R.T = 0; R.ei = 0; R.a = { r: NR, t: 0 }; R.F = fxNew(); R.lan = R.crook = R.lanFrom = R.crookFrom = R.his = R.hisAt = R.hisLast = null;
+    R.K = null; R.shake = 0; R.punch = 0; R.hostGone = false; R.fx = NX; R.fy = NY; R.m = -1; R.th = 0; R.sq = 0; R.tt = 0;
+    R.soul = ent('spirit', HX, HY, 0); R.soulWas = null;
+    R.host = ent('brute', HX, HY, 0);
+    R.dead = DEADS.map(([b, x, y]) => Object.assign(ent(b, x, y, Math.atan2(HY - y, HX - x)), { gone: false }));
+    R.events = R.take.events.slice().sort((a, b) => a[0] - b[0]);
+  }
+  function camAt(take, T) {
+    const C = take.cam; let i = 0;
+    while (i < C.length - 2 && C[i + 1][0] <= T) i++;
+    const a = C[i], b = C[i + 1], u = smooth(seg(T, a[0], b[0]));
+    return [lerp(a[1], b[1], u), lerp(a[2], b[2], u), lerp(a[3], b[3], u)];
+  }
+  const spaced = (s) => s.split('').join(' ');
+  function step(R, dt) {
+    const take = R.take;
+    R.T += dt; R.tt += dt;
+    if (R.T > take.len + 0.8) reset(R);
+    const T = R.T;
+    R.a.t += dt;
+    const o = take.state(T, R);
+    R.th = -Math.PI / 2 * (o.fall || 0); R.sq = o.sq || 0;
+    const K = solveFig(R.a, o); R.K = K;
+    while (R.ei < R.events.length && R.events[R.ei][0] <= T) { R.events[R.ei][1](R); R.ei++; }
+    o.noCrook = !!R.crook; o.noLantern = !!R.lan || o.noCrook;
+    if (R.lan) { stepLantern(R.lan, dt, NY + 4); if (R.lan.clang) { R.lan.clang = false; burst(R.F, R.lan.x, R.lan.y, 6, 120, 0.4, 2, { up: 60, col: 0.8 }); } }
+    if (R.crook) { stepCrook(R.crook, dt); if (R.crook.clang) { R.crook.clang = false; const L = R.crook.len, ex = R.crook.x + Math.sin(R.crook.ang) * L * 0.8; burst(R.F, ex, R.crook.y, 8, 140, 0.4, 2, { up: 40, col: 0.8 }); R.shake = Math.max(R.shake, 0.18); } }
+    // your soul
+    const se = R.soul.e;
+    if (o.soul) {
+      const was = R.soulWas || o.soul;
+      se.vx = dt > 0 ? (o.soul[0] - was[0]) / dt : 0; se.vy = dt > 0 ? (o.soul[1] - was[1]) / dt : 0;
+      se.x = o.soul[0]; se.y = o.soul[1]; R.soulWas = o.soul;
+      PZ.Rigs.updateAnim(R.soul.a, se, se.x, se.y, dt);
+    } else R.soulWas = null;
+    PZ.Rigs.updateAnim(R.host.a, R.host.e, HX, HY, dt);
+    for (const d of R.dead) PZ.Rigs.updateAnim(d.a, d.e, d.e.x, d.e.y, dt);
+    stepFx(R.F, dt);
+    R.shake = Math.max(0, R.shake - dt * 1.7); R.punch *= Math.exp(-dt * 7);
+    R.o = o;
+  }
+  function render(R) {
+    const { ctx, take, T, o, K } = R;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, PW, PH);
+    const [cx, cy, cz] = camAt(take, T);
+    const sh = R.shake * R.shake * 14, sx = sh * PZ.noise1(R.tt * 26), sy = sh * PZ.noise1(R.tt * 26 + 91.7);
+    const k = BASE * cz * (1 + R.punch);
+    ctx.setTransform(k, 0, 0, k, PW / 2 - (cx + sx) * k, PH / 2 - (cy + sy) * k);
+    floor(ctx);
+    // the lantern's light on the floor (his, then none, then yours)
+    const lp = R.lan ? [R.lan.x, R.lan.y, R.lan.flame] : !o.noLantern ? [...toScene(R, [K.lx, K.ly]), o.flame] : null;
+    if (lp && lp[2] > 0.02) { ctx.globalAlpha = clamp(0.1 * lp[2], 0, 0.22); ctx.drawImage(lightSprite, lp[0] - 150, lp[1] - 150, 300, 300); ctx.globalAlpha = 1; }
+    for (const d of R.dead) if (!d.gone) PZ.Rigs.draw(ctx, d.a, d.e, ENEMY, 1);
+    if (!R.hostGone) PZ.Rigs.draw(ctx, R.host.a, R.host.e, PLAYER, 1);
+    // him
+    const spr = sprite(R, K, o, k);
+    ctx.save(); ctx.translate(R.fx, R.fy); ctx.scale(R.m, 1); ctx.rotate(R.th); if (R.sq) ctx.scale(1 + 0.45 * R.sq, 1 - 0.8 * R.sq);
+    ctx.drawImage(spr.cv, -spr.ox / k, -spr.oy / k, spr.W / k, spr.H / k);
+    ctx.restore();
+    if (R.crook) drawCrook(ctx, R.crook, NR, G(0.75));
+    if (R.lan) { ctx.save(); ctx.translate(R.lan.x, R.lan.y); ctx.rotate(R.lan.ang); drawLantern(ctx, 0, 0, NR, R.lan.flame, R.lan.mine, R.tt, G(0.8), G(0)); ctx.restore(); }
+    // his soul (c): a pale flame with his eyes, on a thread from the hood
+    if (R.his && R.his.size > 0.03) {
+      const s = R.his;
+      if (s.tether) {
+        ctx.strokeStyle = G(0.7); ctx.lineWidth = 1.6 * (1 - 0.6 * s.stretch); ctx.beginPath(); ctx.moveTo(s.tether[0], s.tether[1]);
+        ctx.quadraticCurveTo(s.tether[0] + Math.sin(T * 30) * 3 * s.stretch, (s.tether[1] + s.y) / 2, s.x, s.y + 6); ctx.stroke();
+      }
+      ctx.save(); ctx.translate(s.x, s.y); ctx.scale(s.size * 0.85, s.size * (0.85 + 0.35 * s.stretch));
+      PZ.Rigs.flamePath(ctx, 10, {}, 0, -60, T); ctx.fillStyle = G(0.82); ctx.fill();
+      ctx.fillStyle = G(0); ctx.beginPath(); circle(ctx, 3.2, -1, 1.5); circle(ctx, -1.6, -0.6, 1.5); ctx.fill();
+      ctx.restore();
+    }
+    if (o.soul) PZ.Rigs.draw(ctx, R.soul.a, R.soul.e, SPIRIT, 1);
+    drawFx(ctx, R.F);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    tint(ctx, PW, PH);
+    // letterbox, the words, the beat
+    const bars = seg(T, 0.15, 0.75) * (1 - seg(T, take.len - 0.6, take.len)), bh = Math.round(48 * smooth(bars));
+    ctx.fillStyle = '#0a0a0a'; ctx.fillRect(0, 0, PW, bh); ctx.fillRect(0, PH - bh, PW, bh);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const head = seg(T, 0.05, 0.25) * (1 - seg(T, 1.15, 1.45));
+    if (head > 0) { ctx.fillStyle = `rgba(232,224,204,${head})`; ctx.font = 'bold 26px Consolas, monospace'; ctx.fillText(spaced(CAPTION_HEAD), PW / 2, PH * 0.3); }
+    const tA = take.beats[take.beats.length - 1][0] + 0.15, asc = seg(T, tA, tA + 0.5) * (1 - seg(T, take.len - 0.5, take.len));
+    if (asc > 0) {
+      ctx.fillStyle = `rgba(232,224,204,${asc})`; ctx.font = 'bold 34px Consolas, monospace'; ctx.fillText(spaced('ASCENDED'), PW / 2, PH * 0.24);
+      ctx.font = '14px Consolas, monospace'; ctx.fillStyle = `rgba(232,224,204,${asc * 0.75})`; ctx.fillText('you wear the last living body down here', PW / 2, PH * 0.24 + 32);
+    }
+    let beat = ''; for (const [t, s] of take.beats) if (T >= t) beat = s;
+    ctx.textAlign = 'left'; ctx.font = '12px Consolas, monospace'; ctx.fillStyle = 'rgba(232,224,204,0.55)';
+    ctx.fillText(beat, 14, PH - 22);
+    ctx.textAlign = 'right'; ctx.fillText(T.toFixed(1) + ' s', PW - 14, PH - 22);
+  }
+  let last = 0;
+  function frame(now) {
+    const dt = (last ? Math.min(0.05, (now - last) / 1000) : 1 / 60) * RATE; last = now;
+    for (const R of runners) { step(R, dt); render(R); }
+    if (!STILL) requestAnimationFrame(frame);
+  }
+  if (STILL) { const t0 = Number(qs.get('t') || 3); for (let i = 0; i < t0 * 60; i++) frame(i * (1000 / 60)); }
+  else requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -12,6 +12,7 @@
       this.trauma = 0;
       this.t = 0;
       this.zoomPunch = 0;
+      this.zoomBase = 1; // a cinematic's framing (the Necromancer's end)
       this.scale = 1; // device px per world unit (before zoom)
       this.cw = 1; this.ch = 1;
       this.cx = 640; this.cy = 400; this.z = 1; this.sx = 0; this.sy = 0;
@@ -33,7 +34,7 @@
       this.cx = this.x.update(dt, tx);
       this.cy = this.y.update(dt, ty);
       this.zoomPunch *= Math.exp(-dt * 7);
-      this.z = this.zoom.update(dt, 1 + this.zoomPunch);
+      this.z = this.zoom.update(dt, this.zoomBase + this.zoomPunch);
       this.trauma = Math.max(0, this.trauma - dt * 1.7);
       const sh = this.trauma * this.trauma * 14 * this.shakeMul;
       this.sx = sh * PZ.noise1(this.t * 26) + this.kx.update(dt, 0);

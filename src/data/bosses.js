@@ -20,6 +20,30 @@
   const KING_TXT = { name: NAMES[3], sub: SUBTITLES[3], desc: DESCS[3] };
   for (const [o, k] of [[NAMES, 'name'], [SUBTITLES, 'sub'], [DESCS, 'desc']]) Object.defineProperty(o, 3, { get: () => (isNecro() ? NECRO_TXT : KING_TXT)[k], enumerable: true });
 
+  // ---------------------------------------------------------------- boss entrances
+  // An entrance is a pre-roll: while s.intro is set, Game.step only runs its clock (nothing else moves, no time
+  // passes, nothing can hurt you), so a floor starts its fight in the same state whether the entrance is watched,
+  // skipped or off. Everything seen is the renderer's choreography over that still floor. len: the full cut;
+  // from: where a repeat sighting starts; ready: the renderer has it (an entrance with nothing to show never starts).
+  const INTRO = {
+    mother: { len: 5.2, from: 1.9, ready: true },
+    twins: { len: 4.6, from: 2.2, ready: true },
+    necro: { len: 5.6, from: 2.3, ready: true },
+    king: { len: 5.2, from: 2.6, ready: true },
+  };
+  const INTRO_SKIP = 0.25; // a press this soon after it starts doesn't skip (a key still down from the last floor)
+  const introId = (s) => (s.act === 1 ? 'mother' : s.act === 2 ? 'twins' : s.bal.finalBoss === 'necro' ? 'necro' : 'king');
+  // mode: run.intro, 'auto' (the full cut the first time you meet this boss, the short one after), 'full', 'short'
+  // or 'off'; seen: run.introSeen, how often each entrance has played ({ id: n }, from the meta save)
+  function introFor(s, mode, seen) {
+    if (!s.boss || !mode || mode === 'off') return null;
+    const id = introId(s), I = INTRO[id];
+    if (!I || !I.ready) return null;
+    const kind = mode === 'auto' ? (seen && seen[id] ? 'short' : 'full') : mode;
+    const t0 = kind === 'short' ? I.from : 0;
+    return { id, kind, t: t0, t0, len: I.len, skipFrom: t0 + INTRO_SKIP, skipped: false };
+  }
+
   function setup(s, rng) {
     const G = PZ.Game;
     const W = s.arena.W, H = s.arena.H;
@@ -817,6 +841,6 @@
     }
   }
 
-  PZ.Bosses = { setup, update, updateStill, allDead, onBossDeath, parried, crawl, label, hint, bar, focus, tileOf, hallSetup, hallUpdate, NAMES, SUBTITLES, DESCS, GRAB, BLINK, WATCH, KING, DECREES,
+  PZ.Bosses = { INTRO, introFor, introId, setup, update, updateStill, allDead, onBossDeath, parried, crawl, label, hint, bar, focus, tileOf, hallSetup, hallUpdate, NAMES, SUBTITLES, DESCS, GRAB, BLINK, WATCH, KING, DECREES,
     phaseTurn, kingBegin, kingStrike, kingStrikeEnd, hazardsUpdate }; // (the last five: the Necromancer's champions fight with the King's patterns)
 })();

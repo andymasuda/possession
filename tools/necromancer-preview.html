@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · The Necromancer</title>
+<style>
+  body { background: #111; color: #e8e0cc; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 24px; }
+  h1 { letter-spacing: .3em; font-size: 15px; margin: 0 0 4px; }
+  h2 { letter-spacing: .15em; font-size: 13px; margin: 22px 0 6px; }
+  .note { opacity: .7; font-size: 12px; margin: 0 0 12px; max-width: 1000px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; }
+  .cell { border: 1px solid #333; }
+  .cell .lbl { font-size: 11px; opacity: .6; padding: 2px 6px; }
+  canvas { display: block; background: #1a1a1a; }
+  a { color: #e8e0cc; }
+  .pick a { margin-right: 14px; opacity: .55; }
+  .pick a.on { opacity: 1; text-decoration: none; border-bottom: 1px solid; }
+</style>
+</head>
+<body>
+<h1>THE NECROMANCER</h1>
+<p class="note">A mockup. The only living thing in the dungeon: he breathes (the little puffs of breath are the tell), and the time-stop doesn't hold him. He stands upright like the twins; his dead are drawn by the game's own code (src/anim/rigs.js), with the post pass's ink &amp; bone tint applied.</p>
+<div class="pick" id="pick"></div>
+
+<h2>1 · THREE LOOKS</h2>
+<p class="note">(a) the lantern-bearer: a deep hood and a crook with a lantern · (b) the old man: bare-headed, bearded, a crown of floating candles, conducting with bare hands · (c) the masked priest: a tall mitre, a blank mask, a censer on a chain. Poses: idle · casting · raising the dead · kneeling · last breath.</p>
+<div id="looks"></div>
+
+<h2>2 · I · THE PROCESSION</h2>
+<p class="note">Carried across the hall by six of his dead. Kill a carrier and the palanquin lurches; at two left it falls.</p>
+<div class="row" id="proc"></div>
+
+<h2>3 · II · THE KING RISES · III · LAST BREATH</h2>
+<div class="row" id="later"></div>
+
+<h2>4 · GAME SIZE · LIVE</h2>
+<p class="note">1:1 with the game, beside you in a brute and a rat.</p>
+<div class="row" id="live"></div>
+
+<script src="../src/vec.js"></script>
+<script src="../src/data/bodies.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script>
+(function () {
+  const TAU = Math.PI * 2, D = Math.PI / 180;
+  const B = PZ.BODIES, G = PZ.Rigs.G;
+  const qs = new URLSearchParams(location.search);
+  const VAR = ['a', 'b', 'c'].indexOf(qs.get('v')) >= 0 ? qs.get('v') : 'a';
+  const VNAME = { a: 'lantern-bearer', b: 'old man', c: 'masked priest' };
+  const STILL = qs.get('still') === '1';
+  document.getElementById('pick').innerHTML = 'look for sections 2–4: ' + ['a', 'b', 'c'].map((k) => `<a href="?v=${k}" class="${k === VAR ? 'on' : ''}">(${k}) ${VNAME[k]}</a>`).join('');
+
+  const BG = [0x1a, 0x1a, 0x1a], FG = [0xe8, 0xe0, 0xcc];
+  function tint(ctx, w, h) {
+    const img = ctx.getImageData(0, 0, w, h), d = img.data;
+    for (let i = 0; i < d.length; i += 4) { const v = d[i] / 255; d[i] = BG[0] + (FG[0] - BG[0]) * v; d[i + 1] = BG[1] + (FG[1] - BG[1]) * v; d[i + 2] = BG[2] + (FG[2] - BG[2]) * v; }
+    ctx.putImageData(img, 0, 0);
+  }
+  const ENEMY = { fill: G(1), detail: G(0), outline: null, lw: 2 };
+  const HUSK = { fill: G(0.42), detail: G(0), outline: null, lw: 1.5 };
+  const PLAYER = { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 };
+  const SPIRIT = { fill: G(1), detail: G(0), outline: null, lw: 2, trail: G(0.6) };
+  function ent(body, r, facing, o) {
+    const e = Object.assign({ id: Math.random(), body, r, speed: B[body].speed, def: B[body], x: 0, y: 0, vx: 0, vy: 0, facing, adir: facing, state: 'move', st: 0, atk: null, dist: 0 }, o || {});
+    e.anim = PZ.Rigs.createAnim(e);
+    return e;
+  }
+  function settle(e, n) { for (let i = 0; i < (n || 90); i++) PZ.Rigs.updateAnim(e.anim, e, e.x, e.y, 1 / 120); }
+  function smallFlame(ctx, x, y, s, t, k) {
+    const f = 1 + 0.18 * Math.sin(t * 13 + (k || 0)) + 0.1 * Math.sin(t * 7.3 + (k || 0) * 2);
+    ctx.fillStyle = G(1);
+    ctx.beginPath(); ctx.moveTo(x, y - s * 1.9 * f); ctx.quadraticCurveTo(x + s * 0.9, y - s * 0.4, x, y); ctx.quadraticCurveTo(x - s * 0.9, y - s * 0.4, x, y - s * 1.9 * f); ctx.fill();
+  }
+  // breath: a few puffs leaving the mouth (mx, my), drifting up and away, every couple of seconds
+  function breath(ctx, mx, my, side, t, faint) {
+    const ph = (t % 2.4) / 2.4;
+    if (ph > 0.55) return;
+    const u = ph / 0.55;
+    for (let i = 0; i < 3; i++) {
+      const k = u - i * 0.12; if (k <= 0) continue;
+      ctx.fillStyle = G((faint ? 0.45 : 0.75) * (1 - k));
+      ctx.beginPath(); ctx.arc(mx + side * (6 + k * 22), my - k * 16, 2 + k * 5, 0, TAU); ctx.fill();
+    }
+  }
+
+  // ---- the Necromancer, upright. (x, y): his feet. r: his size (about 20 in game). side: 1 faces right.
+  // pose: idle | cast | raise | kneel | lie
+  function necro(ctx, v, x, y, r, side, pose, t, o) {
+    o = o || {};
+    ctx.save(); ctx.translate(x, y);
+    if (pose === 'lie') { ctx.translate(side * 1.6 * r, -0.35 * r); ctx.rotate(side * -Math.PI / 2 * 0.98); }
+    ctx.scale(side, 1);
+    const kneel = pose === 'kneel' || pose === 'raise' && o.kneelRaise;
+    const sy = kneel ? 0.66 : 1;
+    const sway = pose === 'lie' ? 0 : Math.sin(t * 1.3) * 0.04 * r;
+    const P = { fill: G(1), ink: G(0) };
+    let mouth = [0, 0];
+    if (v === 'a') mouth = lantern(ctx, r, sy, sway, pose, t, P);
+    else if (v === 'b') mouth = oldman(ctx, r, sy, sway, pose, t, P);
+    else mouth = priest(ctx, r, sy, sway, pose, t, P);
+    ctx.restore();
+    // breath in world space (it rises up the screen even when he lies)
+    const mxw = pose === 'lie' ? x + side * 1.6 * r + side * mouth[1] * 0.98 : x + side * mouth[0], myw = pose === 'lie' ? y - 0.35 * r - mouth[0] * 0.3 : y + mouth[1];
+    if (!o.noBreath) breath(ctx, mxw, myw, side, o.breathT === undefined ? t : o.breathT, pose === 'lie');
+  }
+  function robe(ctx, r, sy, w, hood, sway, P, teeth) {
+    // from the hood's peak, down the front, the hem, up the back
+    ctx.beginPath();
+    ctx.moveTo((hood[0] + sway / r) * r, hood[1] * r * sy);
+    ctx.quadraticCurveTo((0.75 + sway / r) * r, (hood[1] + 0.35) * r * sy, 0.55 * r, -2.0 * r * sy);
+    ctx.quadraticCurveTo(0.7 * r, -0.9 * r * sy, w * r, 0);
+    for (let i = 1; i <= teeth; i++) { const u = i / teeth; ctx.lineTo((w - 2 * w * u) * r, (i % 2 ? 0.14 : 0) * r); }
+    ctx.quadraticCurveTo(-0.75 * r, -1.0 * r * sy, -0.6 * r, -2.1 * r * sy);
+    ctx.quadraticCurveTo(-0.55 * r, (hood[1] + 0.2) * r * sy, (hood[0] + sway / r) * r, hood[1] * r * sy);
+    ctx.closePath();
+    ctx.fillStyle = P.fill; ctx.fill();
+  }
+  function lantern(ctx, r, sy, sway, pose, t, P) {
+    robe(ctx, r, sy, 0.95, [-0.15, -3.15], sway, P, 7);
+    // folds
+    ctx.strokeStyle = G(0.6); ctx.lineWidth = 0.07 * r; ctx.lineCap = 'round';
+    ctx.beginPath(); ctx.moveTo(-0.2 * r, -1.6 * r * sy); ctx.quadraticCurveTo(-0.3 * r, -0.7 * r * sy, -0.45 * r, 0); ctx.moveTo(0.25 * r, -1.5 * r * sy); ctx.lineTo(0.35 * r, -0.1 * r); ctx.stroke();
+    // the hood's dark, and his eyes (living: they glint)
+    const hx = 0.28 * r + sway, hy = -2.45 * r * sy;
+    ctx.fillStyle = P.ink; ctx.beginPath(); ctx.ellipse(hx, hy, 0.3 * r, 0.36 * r * sy, 0.2, 0, TAU); ctx.fill();
+    ctx.fillStyle = G(1); ctx.beginPath(); ctx.arc(hx + 0.12 * r, hy - 0.04 * r, 0.05 * r, 0, TAU); ctx.arc(hx - 0.06 * r, hy - 0.02 * r, 0.05 * r, 0, TAU); ctx.fill();
+    // the crook and its lantern
+    const raise = pose === 'raise' ? 1 : pose === 'cast' ? 0.45 : 0;
+    const bx = (0.95 + 0.1 * raise) * r, by0 = (0.05 - 0.9 * raise) * r, by1 = (-3.6 - 1.0 * raise) * r * (pose === 'kneel' ? 0.8 : 1);
+    if (pose !== 'lie') {
+      ctx.strokeStyle = P.fill; ctx.lineWidth = 0.12 * r;
+      ctx.beginPath(); ctx.moveTo(bx, by0); ctx.lineTo(bx, by1); ctx.quadraticCurveTo(bx + 0.1 * r, by1 - 0.5 * r, bx + 0.5 * r, by1 - 0.25 * r); ctx.stroke();
+      const lx = bx + 0.5 * r + Math.sin(t * 2.2) * 0.06 * r, ly = by1 + 0.25 * r;
+      ctx.lineWidth = 0.05 * r; ctx.beginPath(); ctx.moveTo(bx + 0.5 * r, by1 - 0.25 * r); ctx.lineTo(lx, ly - 0.25 * r); ctx.stroke();
+      lanternCage(ctx, lx, ly, r, t, 1 + raise * 0.6, P);
+    } else {
+      ctx.strokeStyle = P.fill; ctx.lineWidth = 0.12 * r; ctx.beginPath(); ctx.moveTo(0.9 * r, 0.3 * r); ctx.lineTo(0.9 * r, -3.2 * r); ctx.stroke();
+      lanternCage(ctx, 1.25 * r, -2.9 * r, r, t, 0.35, P);
+    }
+    // the hand on the crook, and (casting) the other hand out
+    ctx.strokeStyle = P.fill; ctx.lineWidth = 0.26 * r;
+    ctx.beginPath(); ctx.moveTo(0.4 * r, -1.95 * r * sy); ctx.lineTo(bx - 0.05 * r, by0 + (by1 - by0) * 0.45); ctx.stroke();
+    if (pose === 'cast' || pose === 'raise') {
+      const ax = pose === 'raise' ? -0.45 * r : 1.25 * r, ay = pose === 'raise' ? -3.6 * r * sy : -2.0 * r * sy;
+      ctx.beginPath(); ctx.moveTo(-0.1 * r, -2.0 * r * sy); ctx.lineTo(ax, ay); ctx.stroke();
+      ctx.strokeStyle = G(0.85); ctx.lineWidth = 0.05 * r;
+      ctx.beginPath(); ctx.arc(ax, ay, (0.3 + 0.06 * Math.sin(t * 20)) * r, 0, TAU); ctx.stroke();
+    }
+    return [hx + 0.3 * r, hy + 0.15 * r];
+  }
+  function lanternCage(ctx, x, y, r, t, glow, P) {
+    ctx.fillStyle = P.ink; ctx.strokeStyle = P.fill; ctx.lineWidth = 0.06 * r;
+    ctx.beginPath(); ctx.rect(x - 0.2 * r, y - 0.25 * r, 0.4 * r, 0.5 * r); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x, y - 0.25 * r); ctx.lineTo(x, y + 0.25 * r); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x - 0.26 * r, y - 0.28 * r); ctx.lineTo(x, y - 0.42 * r); ctx.lineTo(x + 0.26 * r, y - 0.28 * r); ctx.closePath(); ctx.fillStyle = P.fill; ctx.fill();
+    smallFlame(ctx, x, y + 0.18 * r, 0.14 * r * glow, t);
+    if (glow > 0.5) { ctx.strokeStyle = G(0.5); ctx.lineWidth = 0.04 * r; ctx.beginPath(); ctx.arc(x, y, 0.55 * r * glow, 0, TAU); ctx.stroke(); }
+  }
+  function oldman(ctx, r, sy, sway, pose, t, P) {
+    robe(ctx, r, sy, 0.72, [-0.05, -2.3], sway, P, 5);
+    ctx.strokeStyle = P.ink; ctx.lineWidth = 0.08 * r;
+    ctx.beginPath(); ctx.moveTo(-0.55 * r, -1.25 * r * sy); ctx.quadraticCurveTo(0, -1.12 * r * sy, 0.6 * r, -1.25 * r * sy); ctx.stroke();
+    ctx.strokeStyle = G(0.6); ctx.lineWidth = 0.06 * r;
+    ctx.beginPath(); ctx.moveTo(-0.1 * r, -1.1 * r * sy); ctx.lineTo(-0.3 * r, 0); ctx.moveTo(0.25 * r, -1.1 * r * sy); ctx.lineTo(0.35 * r, -0.05 * r); ctx.stroke();
+    // head, beard, eyes
+    const hx = 0.12 * r + sway, hy = -2.72 * r * sy;
+    ctx.fillStyle = P.fill; ctx.beginPath(); ctx.arc(hx, hy, 0.36 * r, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(hx - 0.12 * r, hy + 0.2 * r); ctx.quadraticCurveTo(hx + 0.4 * r, hy + 0.3 * r, hx + 0.3 * r, hy + 1.15 * r * sy); ctx.quadraticCurveTo(hx + 0.1 * r, hy + 0.6 * r, hx - 0.12 * r, hy + 0.2 * r); ctx.fill();
+    ctx.strokeStyle = P.ink; ctx.lineWidth = 0.04 * r; ctx.beginPath(); ctx.moveTo(hx + 0.05 * r, hy + 0.35 * r); ctx.lineTo(hx + 0.2 * r, hy + 0.9 * r * sy); ctx.stroke();
+    ctx.fillStyle = P.ink; ctx.beginPath(); ctx.ellipse(hx + 0.18 * r, hy - 0.02 * r, 0.09 * r, 0.06 * r, 0, 0, TAU); ctx.fill();
+    ctx.strokeStyle = P.ink; ctx.lineWidth = 0.05 * r; ctx.beginPath(); ctx.moveTo(hx + 0.06 * r, hy - 0.14 * r); ctx.lineTo(hx + 0.3 * r, hy - 0.12 * r); ctx.stroke();
+    // the candle crown
+    if (pose !== 'lie') for (let i = 0; i < 5; i++) {
+      const a = Math.PI + (i + 0.5) / 5 * Math.PI, cx = hx + Math.cos(a) * 0.62 * r, cy = hy - 0.15 * r + Math.sin(a) * 0.34 * r + Math.sin(t * 2 + i) * 0.04 * r;
+      ctx.fillStyle = P.fill; ctx.fillRect(cx - 0.05 * r, cy - 0.22 * r, 0.1 * r, 0.24 * r);
+      smallFlame(ctx, cx, cy - 0.24 * r, 0.08 * r, t, i);
+    }
+    // arms: thin, bare, the hands spread
+    const arm = (sx, sy2, ex, ey) => {
+      ctx.strokeStyle = P.fill; ctx.lineWidth = 0.13 * r; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(sx, sy2); ctx.lineTo(ex, ey); ctx.stroke();
+      ctx.lineWidth = 0.05 * r; ctx.beginPath();
+      const an = Math.atan2(ey - sy2, ex - sx);
+      for (let k = -2; k <= 2; k++) { ctx.moveTo(ex, ey); ctx.lineTo(ex + Math.cos(an + k * 0.28) * 0.3 * r, ey + Math.sin(an + k * 0.28) * 0.3 * r); }
+      ctx.stroke();
+    };
+    if (pose === 'raise') { arm(0.35 * r, -2.1 * r * sy, 0.9 * r, -3.4 * r * sy); arm(-0.35 * r, -2.1 * r * sy, -0.8 * r, -3.4 * r * sy); }
+    else if (pose === 'cast') { arm(0.35 * r, -2.1 * r * sy, 1.35 * r, -2.2 * r * sy); arm(-0.35 * r, -2.1 * r * sy, -0.5 * r, -1.3 * r * sy);
+      ctx.strokeStyle = G(0.85); ctx.lineWidth = 0.05 * r; ctx.beginPath(); ctx.arc(1.6 * r, -2.2 * r * sy, (0.3 + 0.06 * Math.sin(t * 20)) * r, 0, TAU); ctx.stroke(); }
+    else { arm(0.35 * r, -2.05 * r * sy, 0.55 * r, -1.2 * r * sy); arm(-0.35 * r, -2.05 * r * sy, -0.5 * r, -1.2 * r * sy); }
+    return [hx + 0.35 * r, hy + 0.12 * r];
+  }
+  function priest(ctx, r, sy, sway, pose, t, P) {
+    robe(ctx, r, sy, 1.05, [0, -2.45], sway, P, 9);
+    // the long sleeves
+    ctx.fillStyle = P.fill;
+    const up = pose === 'raise' ? 1 : pose === 'cast' ? 0.5 : 0;
+    for (const sd of [1, -1]) {
+      ctx.beginPath(); ctx.moveTo(sd * 0.45 * r, -2.1 * r * sy);
+      ctx.quadraticCurveTo(sd * (0.95 + 0.2 * up) * r, (-1.7 - 1.3 * up) * r * sy, sd * (1.0 + 0.1 * up) * r, (-0.8 - 1.8 * up) * r * sy);
+      ctx.lineTo(sd * (0.7 + 0.1 * up) * r, (-0.75 - 1.7 * up) * r * sy);
+      ctx.quadraticCurveTo(sd * 0.6 * r, -1.5 * r * sy, sd * 0.3 * r, -1.9 * r * sy); ctx.fill();
+      ctx.strokeStyle = P.ink; ctx.lineWidth = 0.05 * r; ctx.stroke();
+    }
+    // the mitre
+    const hx = 0.05 * r + sway, hy = -2.75 * r * sy;
+    ctx.fillStyle = P.fill;
+    ctx.beginPath(); ctx.moveTo(hx - 0.32 * r, hy); ctx.lineTo(hx - 0.22 * r, hy - 0.95 * r * sy); ctx.lineTo(hx, hy - 0.7 * r * sy); ctx.lineTo(hx + 0.22 * r, hy - 1.05 * r * sy); ctx.lineTo(hx + 0.32 * r, hy); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = P.ink; ctx.lineWidth = 0.05 * r; ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(hx, hy - 0.68 * r * sy); ctx.lineTo(hx, hy); ctx.stroke();
+    // the mask: blank, three holes
+    ctx.fillStyle = P.fill; ctx.beginPath(); ctx.ellipse(hx + 0.08 * r, hy + 0.32 * r * sy, 0.27 * r, 0.36 * r * sy, 0, 0, TAU); ctx.fill();
+    ctx.strokeStyle = P.ink; ctx.lineWidth = 0.05 * r; ctx.stroke();
+    ctx.fillStyle = P.ink; ctx.beginPath(); ctx.arc(hx - 0.02 * r, hy + 0.26 * r * sy, 0.05 * r, 0, TAU); ctx.arc(hx + 0.18 * r, hy + 0.26 * r * sy, 0.05 * r, 0, TAU); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(hx + 0.08 * r, hy + 0.5 * r * sy, 0.04 * r, 0.07 * r, 0, 0, TAU); ctx.fill();
+    // the censer, swinging on its chain from the forward sleeve
+    if (pose !== 'lie') {
+      const px = (1.0 + 0.1 * up) * r - 0.15 * r, py = (-0.8 - 1.8 * up) * r * sy;
+      const sw = Math.sin(t * 2.4) * (pose === 'cast' ? 0.9 : 0.4), L = 0.9 * r;
+      const cx = px + Math.sin(sw) * L, cy = py + Math.cos(sw) * L;
+      ctx.strokeStyle = P.fill; ctx.lineWidth = 0.04 * r; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(cx, cy); ctx.stroke();
+      ctx.fillStyle = P.fill; ctx.beginPath(); ctx.arc(cx, cy + 0.12 * r, 0.17 * r, 0, TAU); ctx.fill();
+      ctx.strokeStyle = P.ink; ctx.lineWidth = 0.04 * r; ctx.beginPath(); ctx.moveTo(cx - 0.17 * r, cy + 0.1 * r); ctx.lineTo(cx + 0.17 * r, cy + 0.1 * r); ctx.stroke();
+      for (let i = 0; i < 4; i++) { const k = ((t * 0.7 + i / 4) % 1); ctx.fillStyle = G(0.6 * (1 - k)); ctx.beginPath(); ctx.arc(cx - Math.sin(sw) * k * 20 - k * 6, cy - k * 26, 0.07 * r + k * 0.16 * r, 0, TAU); ctx.fill(); }
+    }
+    return [hx + 0.3 * r, hy + 0.5 * r];
+  }
+
+  // ---- the palanquin, seen from above, heading `h`. carriers: entity list or null per slot (6 slots)
+  const SLOTS = [[-80, -80], [0, -80], [80, -80], [-80, 80], [0, 80], [80, 80]];
+  function makeCarriers(x, y) {
+    const bodies = ['brute', 'warden', 'brute', 'warden', 'brute', 'warden'];
+    return bodies.map((b, i) => { const e = ent(b, B[b].r, 0, { x: x + SLOTS[i][0], y: y + SLOTS[i][1], vx: 60 }); e.dist = i * 13; settle(e, 40); return e; });
+  }
+  function palanquin(ctx, v, x, y, carriers, t, o) {
+    o = o || {};
+    const tilt = o.tilt || 0, drop = o.drop || [0, 0];
+    // shadow
+    ctx.fillStyle = G(0); ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.ellipse(x + 6, y + 14, 120, 82, 0, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
+    // carriers under the poles
+    carriers.forEach((e) => { if (e) PZ.Rigs.draw(ctx, e.anim, e, ENEMY, 1); });
+    ctx.save(); ctx.translate(x + drop[0], y - 10 + drop[1]); ctx.rotate(tilt);
+    // poles
+    for (const py of [-80, 80]) {
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = G(1); ctx.lineWidth = 8; ctx.beginPath(); ctx.moveTo(-120, py); ctx.lineTo(120, py); ctx.stroke();
+      ctx.strokeStyle = G(0); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(-116, py); ctx.lineTo(116, py); ctx.stroke();
+      for (const px of [-120, 120]) { ctx.fillStyle = G(1); ctx.beginPath(); ctx.arc(px, py, 6, 0, TAU); ctx.fill(); }
+    }
+    // the platform: planks, a scalloped cloth along the sides
+    ctx.fillStyle = G(0.85);
+    ctx.beginPath(); for (let i = 0; i < 9; i++) { const px = -70 + i * 17.5; ctx.moveTo(px + 7, -48); ctx.arc(px, -48, 7, 0, Math.PI, true); ctx.moveTo(px + 7, 48); ctx.arc(px, 48, 7, 0, Math.PI); } ctx.fill();
+    ctx.fillStyle = G(0.22); ctx.strokeStyle = G(1); ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.roundRect(-80, -50, 160, 100, 8); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = G(0.4); ctx.lineWidth = 1.5; ctx.beginPath();
+    for (let i = 1; i < 6; i++) { const px = -80 + i * 26.7; ctx.moveTo(px, -46); ctx.lineTo(px, 46); }
+    ctx.stroke();
+    ctx.strokeStyle = G(1); ctx.lineWidth = 1.5; ctx.beginPath(); ctx.roundRect(-70, -40, 140, 80, 5); ctx.stroke();
+    // corner candles (seen from above: a stub and its flame)
+    for (const [cx, cy] of [[-66, -38], [66, -38], [-66, 38], [66, 38]]) {
+      ctx.fillStyle = G(1); ctx.beginPath(); ctx.arc(cx, cy, 6, 0, TAU); ctx.fill();
+      smallFlame(ctx, cx, cy - 2, 4, t, cx * cy);
+    }
+    ctx.restore();
+    // he stands on it, upright
+    if (!o.noNecro) {
+      const nx = x + drop[0] + Math.sin(tilt) * 10, ny = y - 4 + drop[1];
+      ctx.fillStyle = G(0); ctx.globalAlpha = 0.6; ctx.beginPath(); ctx.ellipse(nx, ny + 10, 28, 9, 0, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
+      necro(ctx, v, nx, ny + 10, 26, o.side || 1, o.pose || 'idle', t);
+    }
+  }
+
+  function cell(parent, label, w, h, draw) {
+    const d = document.createElement('div'); d.className = 'cell';
+    const c = document.createElement('canvas'); c.width = w; c.height = h; d.appendChild(c);
+    const l = document.createElement('div'); l.className = 'lbl'; l.textContent = label; l.style.width = (w - 12) + 'px'; d.appendChild(l);
+    parent.appendChild(d);
+    const ctx = c.getContext('2d'); ctx.lineJoin = 'round';
+    if (draw) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h); draw(ctx, w, h); tint(ctx, w, h); }
+    return ctx;
+  }
+  function you(ctx, x, y, body, facing) {
+    const e = ent(body, B[body].r, facing === undefined ? -Math.PI / 2 : facing, { x, y }); settle(e);
+    PZ.Rigs.draw(ctx, e.anim, e, body === 'spirit' ? SPIRIT : PLAYER, 1); return e;
+  }
+  function label(ctx, txt, x, y) { ctx.fillStyle = G(0.75); ctx.font = '11px Consolas'; ctx.textAlign = 'center'; ctx.fillText(txt, x, y); }
+
+  // ---- 1. looks
+  const looksEl = document.getElementById('looks');
+  const POSES = [['idle', 1.0], ['cast', 1.4], ['raise', 2.1], ['kneel', 0.4], ['lie', 0.3]];
+  for (const v of ['a', 'b', 'c']) {
+    const row = document.createElement('div'); row.className = 'row'; row.style.marginBottom = '10px'; looksEl.appendChild(row);
+    for (const [pose, t] of POSES) {
+      cell(row, `(${v}) ${VNAME[v]} · ${pose === 'lie' ? 'last breath' : pose}`, 200, 260, (ctx, w, h) => {
+        const Z = 2.3;
+        ctx.save(); ctx.translate(w / 2 - (pose === 'lie' ? 0 : 10), h - 34); ctx.scale(Z, Z);
+        ctx.fillStyle = G(0.2); ctx.beginPath(); ctx.ellipse(0, 0, 22, 6, 0, 0, TAU); ctx.fill();
+        necro(ctx, v, 0, 0, 20, 1, pose, t, { breathT: 0.5 });
+        ctx.restore();
+      });
+    }
+  }
+
+  // ---- 2. the procession
+  const procEl = document.getElementById('proc');
+  const PW = 440, PH = 330;
+  cell(procEl, 'carried: six of his dead under the poles', PW, PH, (ctx, w, h) => {
+    const cs = makeCarriers(w / 2, h / 2 + 10); palanquin(ctx, VAR, w / 2, h / 2 + 10, cs, 1.1, { pose: 'cast' });
+  });
+  cell(procEl, 'a carrier falls: it lurches toward the gap (its body is yours to take)', PW, PH, (ctx, w, h) => {
+    const cs = makeCarriers(w / 2, h / 2 + 10); cs[5] = null;
+    const hk = ent('warden', B.warden.r, 0.4, { x: w / 2 + 150, y: h / 2 + 115 }); settle(hk); PZ.Rigs.draw(ctx, hk.anim, hk, HUSK, 1);
+    palanquin(ctx, VAR, w / 2, h / 2 + 10, cs, 1.7, { tilt: 7 * D, drop: [6, 10] });
+  });
+  cell(procEl, 'two left: it falls, and he with it', PW, PH, (ctx, w, h) => {
+    const cx = w / 2, cy = h / 2 + 10;
+    for (const [dx, dy, a] of [[-120, -90, 0.3], [130, -80, -0.5], [-140, 80, 2.2], [150, 95, 1.2]]) { const hk = ent(dx < 0 ? 'brute' : 'warden', B.brute.r, a, { x: cx + dx, y: cy + dy }); settle(hk); PZ.Rigs.draw(ctx, hk.anim, hk, HUSK, 1); }
+    // the wreck: two halves, snapped poles, candles over
+    for (const [sd, rot] of [[-1, -0.2], [1, 0.26]]) {
+      ctx.save(); ctx.translate(cx + sd * 46, cy + sd * 6); ctx.rotate(rot);
+      ctx.fillStyle = G(1); ctx.beginPath(); ctx.moveTo(-40, -48); ctx.lineTo(40, -48); ctx.lineTo(40 - sd * 8, 0); ctx.lineTo(40, 48); ctx.lineTo(-40, 48); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = G(0); ctx.lineWidth = 1.5; ctx.beginPath(); for (let i = 1; i < 3; i++) { ctx.moveTo(-40 + i * 26, -44); ctx.lineTo(-40 + i * 26, 44); } ctx.stroke();
+      ctx.strokeStyle = G(1); ctx.lineWidth = 8; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(-sd * 70, -70); ctx.lineTo(sd * 10, -64); ctx.moveTo(-sd * 64, 72); ctx.lineTo(sd * 6, 66); ctx.stroke();
+      ctx.restore();
+    }
+    you(ctx, cx - 120, cy + 120, 'brute', -0.6);
+    necro(ctx, VAR, cx + 6, cy + 30, 20, -1, 'kneel', 2.0);
+  });
+
+  // ---- 3. the King, and the last breath
+  const laterEl = document.getElementById('later');
+  function rune(ctx, x, y, R, k) {
+    ctx.strokeStyle = G(0.8); ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.ellipse(x, y, R, R * 0.42, 0, 0, TAU); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(x, y, R * 0.78, R * 0.33, 0, 0, TAU * k); ctx.stroke();
+    ctx.lineWidth = 1.5; ctx.beginPath();
+    for (let i = 0; i < 16; i++) { const a = i / 16 * TAU; ctx.moveTo(x + Math.cos(a) * R * 0.8, y + Math.sin(a) * R * 0.34); ctx.lineTo(x + Math.cos(a) * R * 0.98, y + Math.sin(a) * R * 0.41); }
+    ctx.stroke();
+  }
+  cell(laterEl, 'II · he raises the Bone King from his own floor', PW, PH, (ctx, w, h) => {
+    const cx = w / 2 + 40, cy = h / 2 + 30;
+    rune(ctx, cx, cy, 110, 0.7);
+    // bone shards rising
+    ctx.fillStyle = G(0.85); for (let i = 0; i < 12; i++) { const a = i * 2.4, rr = 40 + (i % 4) * 18; ctx.save(); ctx.translate(cx + Math.cos(a) * rr, cy - 20 + Math.sin(a) * rr * 0.4 - (i % 3) * 14); ctx.rotate(a); ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(3, 6); ctx.lineTo(-3, 6); ctx.closePath(); ctx.fill(); ctx.restore(); }
+    const k = ent('kingRisen', 40, Math.PI / 2 + 0.4, { x: cx, y: cy - 10 }); settle(k);
+    PZ.Rigs.draw(ctx, k.anim, k, { fill: G(0.55), detail: G(0), outline: G(1), lw: 2 }, 1);
+    necro(ctx, VAR, cx - 170, cy + 40, 20, 1, 'raise', 2.3, { kneelRaise: true });
+  });
+  cell(laterEl, 'II · the risen King duels you; he conducts from behind (and isn\'t frozen)', PW, PH, (ctx, w, h) => {
+    const cx = w / 2, cy = h / 2;
+    necro(ctx, VAR, cx + 30, cy - 50, 20, -1, 'cast', 2.9);
+    const k = ent('kingRisen', 40, 2.3, { x: cx - 30, y: cy + 10, state: 'windup', st: 0.6, atk: { kind: 'arc', R: 190, half: 72 * D, windup: 0.85, strike: 0.14, recover: 0.3 } }); settle(k);
+    PZ.Rigs.draw(ctx, k.anim, k, ENEMY, 1);
+    you(ctx, cx - 140, cy + 110, 'brute', -0.7);
+  });
+  cell(laterEl, 'III · alone, spent, on foot', PW, PH, (ctx, w, h) => {
+    const cx = w / 2, cy = h / 2 + 30;
+    necro(ctx, VAR, cx + 80, cy, 20, -1, 'cast', 3.3);
+    ctx.fillStyle = G(1); ctx.beginPath(); ctx.arc(cx - 10, cy - 30, 7, 0, TAU); ctx.fill();
+    ctx.strokeStyle = G(0.6); ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(cx - 10, cy - 30); ctx.lineTo(cx + 40, cy - 36); ctx.stroke();
+    you(ctx, cx - 120, cy + 40, 'hound', -0.3);
+  });
+  cell(laterEl, 'his last breath: the world goes still, and you take the only living body', PW, PH, (ctx, w, h) => {
+    const cx = w / 2, cy = h / 2 + 40;
+    necro(ctx, VAR, cx + 40, cy, 20, -1, 'lie', 4.0, { breathT: 0.55 });
+    you(ctx, cx - 70, cy - 10, 'spirit');
+    label(ctx, 'ASCENDED', cx, 50);
+  });
+
+  // ---- 4. live
+  const L = document.getElementById('live');
+  const cv = document.createElement('canvas'); cv.width = 1000; cv.height = 460; L.appendChild(cv);
+  const lctx = cv.getContext('2d'); lctx.lineJoin = 'round';
+  let px = 250; const py = 220;
+  const cs = makeCarriers(px, py);
+  const pl = ent('brute', B.brute.r, -1.4, { x: 520, y: 400 }), rt = ent('rat', B.rat.r, -2.2, { x: 860, y: 410 });
+  let last = 0, T = 1;
+  function frame(now) {
+    const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60; last = now; T += dt;
+    px += 40 * dt; if (px > 1150) px = -150;
+    cs.forEach((e, i) => { e.x = px + SLOTS[i][0]; e.y = py + SLOTS[i][1] + Math.sin(T * 5 + i) * 1.5; e.vx = 40; e.dist += 40 * dt * 2.2; PZ.Rigs.updateAnim(e.anim, e, e.x, e.y, dt); });
+    PZ.Rigs.updateAnim(pl.anim, pl, pl.x, pl.y, dt); PZ.Rigs.updateAnim(rt.anim, rt, rt.x, rt.y, dt);
+    lctx.fillStyle = '#000'; lctx.fillRect(0, 0, cv.width, cv.height);
+    palanquin(lctx, VAR, px, py, cs, T, { tilt: Math.sin(T * 2.2) * 1.5 * D, pose: Math.floor(T / 3) % 2 ? 'cast' : 'idle' });
+    PZ.Rigs.draw(lctx, rt.anim, rt, ENEMY, 1);
+    PZ.Rigs.draw(lctx, pl.anim, pl, PLAYER, 1);
+    tint(lctx, cv.width, cv.height);
+    if (!STILL) requestAnimationFrame(frame);
+  }
+  if (STILL) { px = 500; frame(16); } else requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

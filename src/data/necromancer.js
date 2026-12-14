@@ -17,7 +17,7 @@
   const B = PZ.BODIES;
 
   const NECRO = {
-    hp: 8, beastHp: 22, knightHp: 10, // his own HP is only for his last breath; the forms have their own
+    hp: 8, beastHp: 22, knightHp: 8, // his own HP is only for his last breath; the forms have their own
     champWindup: 1.25, // his champions' wind-ups, on top of the Bone King's (bal.kingWindupMul): over 1 is slower
     // the steed's charge, gentler than the King's own: a longer wind-up whose aim stops following you halfway
     // through (lock: its fraction), so there's time to step out of the line; a slower dash (strike: s for its
@@ -33,14 +33,26 @@
       retort: { R: 190, tell: 0.75 }, // a carrier falls: the procession halts and a burst leaves the palanquin (real s)
       reraise: 10, reraiseAdd: 4, // real s from a carrier's death to a ring for a new one in its place (each time longer)
     },
-    // soul-fire from his lantern: a fan of slow bolts that fly on living time (they don't wait for you)
-    bolt: { every: [0, 2.8, 0, 0, 3.6], // (none while a champion stands: his will goes into holding it together)
-            tell: 0.75, n: [0, 3, 3, 3, 3], spread: 0.26, speed: 230, r: 8, life: 4.5 },
+    // soul-fire from his lantern: a fan of bolts that fly on living time (they don't wait for you). Three go where
+    // you are; two go where you're going (lead: s ahead of your motion), so a plain sidestep runs into them.
+    bolt: { every: [0, 2.8, 0, 0, 3.6], // (none while a champion stands: there he uses his newest art instead)
+            tell: 0.75, n: [0, 3, 5, 5, 5], spread: [0, 0.26, 0.22, 0.22, 0.22], lead: 0.45, speed: [0, 230, 300, 300, 300], r: 8, life: 4.5 },
+    // Each phase teaches him one more art, and he keeps them. While a champion stands he uses only the newest, slowly.
+    // II · GRAVE HANDS: he points, and rings open on the floor where you are and where you're heading. They close on
+    //      world time, like every raise (still, you freeze them; walking out runs their clock), and hands burst out.
+    hands: { from: 2, every: [0, 0, 10, 0, 7], first: 3, tell: 0.6, n: 3, r: 46, close: 1.1, ahead: 0.55, dmg: 1, knock: 260, cap: 6 },
+    // III · THE LANTERN'S SWEEP: he lifts the lantern; a beam sweeps a fan of the floor on living time. Pillars block it.
+    sweep: { from: 3, every: [0, 0, 0, 14, 9], first: 6, tell: 0.9, arc: 1.9, reach: 400, time: 1.5, dmg: 2, knock: 300 },
+    // IV · SOUL-SNATCH: his own soul leaves the lantern and hunts you on living time. If it touches your host, it tears
+    //      you out of it (a bare spirit, it passes through). Parried, it flies home and hits him hard.
+    snatch: { from: 4, every: [0, 0, 0, 0, 12], first: 2.5, tell: 0.8, speed: 165, turn: 2.2, r: 12, life: 3.6, parryDmg: 3 },
     // the mass raise: a crowd out of the floor at once (the rings wait on world time, like every raise)
     crowd: { first: 10, every: 21, tell: 1.3, n: [0, 4, 4, 3, 3], cap: 7, bodies: ['rat', 'rat', 'hound', 'leech', 'archer', 'brute', 'bomber', 'hound'] },
     champ: { tell: 1.0, delay: 1.7 }, // his kneel before the ring, and the ring's wait (world s)
     flare: { R: 115, tell: 0.7, cd: 3.0, near: 110 }, // on foot: a burst from the lantern if you crowd him
-    end: { still: 1.4, wear: 1.9 }, // last breath: real s before you take him, then before the floor ends
+    // his end (real s from his last breath): his lantern gutters out, your body falls away and your soul flies into
+    // the lantern (leave), lights it and takes him (wear); he stands, lifts it high, and the floor ends (exit)
+    end: { gutter: 1.3, out: 2.2, leave: 2.7, wear: 4.2, stand: 5.3, raise: 6.5, exit: 8.0 },
   };
   const LABELS = ['', 'the procession', 'the king\'s steed', 'the bone king', 'last breath', 'last breath'];
 
@@ -65,6 +77,7 @@
       pal: { u: u0, x: px, y: py, h: Math.PI / 2, tilt: 0, fallen: false, fallT: 0 },
       slots: P.slots.map((sl, i) => ({ i, body: P.bodies[i], unit: null, t: 0, pend: null })),
       boltT: 2.2, crowdT: NECRO.crowd.first, cast: null, flareCd: 0, stunT: 0, endT: -1, worn: false,
+      handsT: 0, sweepT: 0, snatchT: 0, hands: [], beam: null, // his later arts (see NECRO.hands / sweep / snatch)
     };
     for (const sl of N.slots) { const e = G().makeEntity(s, sl.body, 0, 0, 'enemy', { facing: N.pal.h }); makeCarrier(s, e, sl); }
     placeCarriers(s, 1e9);
@@ -181,6 +194,8 @@
     N.champ = e; N.pendChamp = null;
     N.phase = beast ? 2 : 3;
     N.unit.pose = 'idle';
+    // a new art with each champion: the grave hands with the steed, the lantern's sweep with the King
+    if (beast) N.handsT = NECRO.hands.first; else N.sweepT = NECRO.sweep.first;
   }
   // the champion's next pattern (the King's own choices, without his decrees or his crown)
   function champUpdate(s, h) {
@@ -220,35 +235,44 @@
       N.phase = 4;
       n.necroWard = false;
       N.boltT = 1.4; N.crowdT = 9; N.cast = null;
+      // alone, every art he has, staggered so they come one at a time (the snatch first: it is new)
+      N.snatchT = NECRO.snatch.first; N.handsT = NECRO.snatch.first + 2.5; N.sweepT = NECRO.snatch.first + 5;
       PZ.Bosses.phaseTurn(s, n, 4, 'HIS LAST BREATH', 'he is only a man');
     }
   }
 
-  // his last wound: the world goes still, his dead fall, and you take his living body
+  // his last wound: the world goes still, his dead fall, and you take his living body (a cinematic: see NECRO.end)
   function lastBreath(s, n) {
     const N = s.necro;
-    N.phase = 5; N.endT = NECRO.end.still; N.cast = null;
+    N.phase = 5; N.endT = 0; N.left = false; N.cast = null; s.cine = true;
     n.necroWard = true; n.dying = true; n.pose = 'kneel'; n.vx = n.vy = 0;
     for (let i = 0, k = s.entities.length; i < k; i++) { const o = s.entities[i]; if (o.alive && o.team === 'enemy' && o !== n) { o.summoned = true; G().kill(s, o, null, 'unmade'); } }
     G().cancelRaises(s, (r) => r.team === 'enemy');
     for (const pr of s.projs) if (pr.team === 'enemy') pr.alive = false;
-    s.king.cracks.length = 0;
+    s.king.cracks.length = 0; N.hands.length = 0; N.beam = null;
     s.hitStop = Math.max(s.hitStop, 0.4);
     s.slowmoT = Math.max(s.slowmoT, 1.2);
     const p = s.player;
     if (p.alive) p.invuln = Math.max(p.invuln, 10);
     G().ev(s, 'lastbreath', { x: n.x, y: n.y, id: n.id });
   }
-  // you take him (called once the world has gone still)
+  // your body falls away (its soul is on its way to his lantern: the renderer flies it there)
+  function leave(s) {
+    const N = s.necro, old = s.player;
+    N.left = true; N.leftAt = [old.x, old.y];
+    if (old.body !== 'spirit') G().ev(s, 'crumble', { x: old.x, y: old.y, id: old.id, body: old.body, facing: old.facing, r: old.r });
+    old.hidden = true; // (still you until the soul arrives: nothing can touch it now)
+    G().ev(s, 'soulleave', { x: old.x, y: old.y, id: N.unit.id });
+  }
+  // your soul reaches the lantern: you take him, kneeling as he is (called once the world has gone still)
   function wear(s) {
     const N = s.necro, n = N.unit, old = s.player;
-    N.worn = true; N.endT = NECRO.end.wear;
+    N.worn = true;
     const fromX = old.x, fromY = old.y;
-    if (old.body !== 'spirit') G().ev(s, 'crumble', { x: old.x, y: old.y, id: old.id, body: old.body, facing: old.facing, r: old.r });
     old.alive = false;
     n.alive = false; // (he is not killed: he is worn)
     const e = G().makePlayerHost(s, 'necro', n.x, n.y, null, null);
-    e.facing = n.facing; e.px = n.x; e.py = n.y; e.invuln = 10; e.pose = 'idle';
+    e.facing = n.facing; e.px = n.x; e.py = n.y; e.invuln = 10; e.pose = 'kneel'; e.dying = true;
     s.possessT = s.bal.possessTime;
     s.stats.possessions++;
     if (s.run) s.run.chain.push('necro');
@@ -261,15 +285,20 @@
     if (!N) return;
     const n = N.unit, p = s.player;
     if (N.phase === 5) {
-      // last breath: still, then worn, then the floor ends
-      N.endT -= dt;
-      if (N.endT > 0) return;
-      if (!N.worn) { wear(s); return; }
-      s.outcome = 'exit'; s.clean = true; s.cleanBonus = 0;
-      G().ev(s, 'exit', { x: s.player.x, y: s.player.y, ascend: true });
+      // his end, on real time: the lantern gutters, your soul leaves, takes him, he stands and lifts it, the floor ends
+      const E = NECRO.end, t = (N.endT += dt);
+      if (!N.left && t >= E.leave) leave(s);
+      if (!N.worn && t >= E.wear) wear(s);
+      if (N.worn) { const p = s.player; p.pose = t < E.stand ? 'kneel' : t < E.raise ? 'idle' : 'raise'; p.dying = t < E.wear + 0.7; }
+      if (t >= E.exit && !s.outcome) {
+        s.outcome = 'exit'; s.clean = true; s.cleanBonus = 0; s.cine = false;
+        G().ev(s, 'exit', { x: s.player.x, y: s.player.y, ascend: true });
+      }
       return;
     }
     if (!n.alive || !p.alive || s.outcome) return;
+    // the lantern's sweep, once loosed, runs to its end (living time: standing still doesn't stop it); he holds it
+    if (N.beam) { stepBeam(s, dt); return; }
     // a phase turn holds him, as it holds everyone (its slow-motion is not you standing still)
     if (n.stunT > 0) { n.stunT -= dt; return; }
     if (N.stunT > 0) {
@@ -313,6 +342,13 @@
     if (N.flareCd > 0) N.flareCd -= dt;
     const ph = Math.floor(N.phase);
     if (ph <= 3 && Number.isInteger(N.phase)) { N.crowdT -= dt; if (N.crowdT <= 0) { N.crowdT = NECRO.crowd.every; begin(s, 'crowd'); return; } }
+    // his arts: each from its phase on (every[ph] 0: not in this phase), the newest first
+    if (Number.isInteger(N.phase)) for (const k of ARTS) {
+      const every = NECRO[k].every[ph];
+      if (!every) continue;
+      N[k + 'T'] -= dt;
+      if (N[k + 'T'] <= 0) { N[k + 'T'] = every; begin(s, k); return; }
+    }
     if (Number.isInteger(N.phase) && NECRO.bolt.every[ph]) { N.boltT -= dt; if (N.boltT <= 0) { N.boltT = NECRO.bolt.every[ph]; begin(s, 'bolt'); } }
   }
   function walk(s, n, dt, d, a) {
@@ -335,21 +371,42 @@
   function begin(s, kind) {
     const N = s.necro, n = N.unit;
     const ret = kind === 'flare' && carried(N);
-    const tell = kind === 'crowd' ? NECRO.crowd.tell : ret ? NECRO.pal.retort.tell : kind === 'flare' ? NECRO.flare.tell : NECRO.bolt.tell;
+    const tell = kind === 'crowd' ? NECRO.crowd.tell : ret ? NECRO.pal.retort.tell : kind === 'flare' ? NECRO.flare.tell : NECRO[kind].tell;
     N.cast = { kind, t: 0, tell };
-    n.pose = kind === 'crowd' || ret ? 'raise' : 'cast';
-    G().ev(s, 'necrocast', { x: n.x, y: n.y, id: n.id, kind, tell, R: ret ? NECRO.pal.retort.R : kind === 'flare' ? NECRO.flare.R : 0 });
+    n.pose = kind === 'crowd' || kind === 'sweep' || ret ? 'raise' : 'cast';
+    const evo = { x: n.x, y: n.y, id: n.id, kind, tell, R: ret ? NECRO.pal.retort.R : kind === 'flare' ? NECRO.flare.R : 0 };
+    if (kind === 'sweep') {
+      // the fan is fixed now (its tell shows it): centred on you, swept one way or the other
+      const S = NECRO.sweep, p = s.player, a = Math.atan2(p.y - n.y, p.x - n.x), dir = s.rng.chance(0.5) ? 1 : -1;
+      N.cast.dir = dir; N.cast.a0 = a - dir * S.arc / 2;
+      Object.assign(evo, { a0: N.cast.a0, dir, arc: S.arc, reach: S.reach });
+    }
+    G().ev(s, 'necrocast', evo);
   }
   function release(s, c) {
     const N = s.necro, n = N.unit, p = s.player, Gm = G();
     n.pose = 'idle';
     if (c.kind === 'bolt') {
-      const k = NECRO.bolt, cnt = k.n[Math.floor(N.phase)] || 3, a = Math.atan2(p.y - n.y, p.x - n.x);
-      for (let i = 0; i < cnt; i++) {
-        const pr = Gm.spawnProj(s, n.x, n.y - 30, a + (i - (cnt - 1) / 2) * k.spread, k.speed, k.r, 1, 'enemy', n.id, 120);
+      // three where you are, the rest where you're going (if you're still, those close the fan's middle)
+      const k = NECRO.bolt, ph = Math.floor(N.phase), cnt = k.n[ph] || 3, spread = k.spread[ph] || 0.26, speed = k.speed[ph] || 230, ox = n.x, oy = n.y - 30;
+      const a = Math.atan2(p.y - oy, p.x - ox), al = Math.atan2(p.y + (p.vy || 0) * k.lead - oy, p.x + (p.vx || 0) * k.lead - ox);
+      const angs = [a - spread, a, a + spread];
+      for (let i = 3; i < cnt; i++) angs.push(al + (i % 2 ? -0.5 : 0.5) * spread * Math.ceil((i - 2) / 2));
+      for (const an of angs) {
+        const pr = Gm.spawnProj(s, ox, oy, an, speed, k.r, 1, 'enemy', n.id, 120);
         pr.life = k.life; pr.live = true; pr.soul = true; // living time: it flies whether you move or not
       }
-      Gm.ev(s, 'soulfire', { x: n.x, y: n.y - 30, ang: a, id: n.id });
+      Gm.ev(s, 'soulfire', { x: ox, y: oy, ang: a, id: n.id });
+    } else if (c.kind === 'hands') hands(s);
+    else if (c.kind === 'sweep') {
+      N.beam = { a0: c.a0, a: c.a0, dir: c.dir, t: 0, hit: false };
+      n.pose = 'raise';
+      Gm.ev(s, 'sweep', { x: n.x, y: n.y, id: n.id, a0: c.a0, dir: c.dir, arc: NECRO.sweep.arc, reach: NECRO.sweep.reach, time: NECRO.sweep.time });
+    } else if (c.kind === 'snatch') {
+      const S = NECRO.snatch, a = Math.atan2(p.y - n.y + 30, p.x - n.x);
+      const pr = Gm.spawnProj(s, n.x, n.y - 30, a, S.speed, S.r, 0, 'enemy', n.id, 0);
+      pr.life = S.life; pr.live = true; pr.snatch = true; pr.home = S.turn; pr.parryDmg = S.parryDmg; // (game.js: it homes, and takes your host)
+      Gm.ev(s, 'snatch', { x: n.x, y: n.y - 30, id: n.id, pid: pr.id });
     } else if (c.kind === 'flare') {
       N.flareCd = NECRO.flare.cd;
       if (carried(N)) Gm.blast(s, n.x, n.y, NECRO.pal.retort.R, 1, 340, n, 'enemy', n.id, { spare: (t) => t.carrier !== undefined });
@@ -376,6 +433,63 @@
     Gm.ev(s, 'crowdrise', { x: N.unit.x, y: N.unit.y, id: N.unit.id, n: made });
   }
 
+  // ---------------------------------------------------------------- his later arts
+  const ARTS = ['snatch', 'sweep', 'hands']; // (the newest first, when two come due together)
+  // the grave hands: rings where you are and where you're heading (still: one under you, two beside it)
+  function hands(s) {
+    const N = s.necro, n = N.unit, p = s.player, H = NECRO.hands, W = s.arena.W, Hh = s.arena.H;
+    const vx = p.vx || 0, vy = p.vy || 0, sp = Math.hypot(vx, vy), pts = [[p.x, p.y]];
+    if (sp > 40) for (let k = 1; k < H.n; k++) pts.push([p.x + vx * H.ahead * k, p.y + vy * H.ahead * k]);
+    else { const a = Math.atan2(p.y - n.y, p.x - n.x); for (let k = 1; k < H.n; k++) { const b = a + (k % 2 ? 1 : -1) * Math.PI / 2; pts.push([p.x + Math.cos(b) * H.r * 1.7, p.y + Math.sin(b) * H.r * 1.7]); } }
+    while (N.hands.length + pts.length > H.cap) N.hands.shift();
+    for (const [x0, y0] of pts) {
+      const x = V.clamp(x0, 40, W - 40), y = V.clamp(y0, 40, Hh - 40);
+      N.hands.push({ x, y, r: H.r, t: H.close, max: H.close });
+      G().ev(s, 'handsmark', { x, y, r: H.r, t: H.close, id: n.id });
+    }
+  }
+  // (world time) they close, and the hands burst out: whoever stands in one is struck
+  function handsUpdate(s, wdt) {
+    const N = s.necro, H = NECRO.hands, p = s.player;
+    let w = 0;
+    for (const h of N.hands) {
+      h.t -= wdt;
+      if (h.t > 0) { N.hands[w++] = h; continue; }
+      const d = V.dist(h.x, h.y, p.x, p.y), hit = p.alive && d < h.r + p.r * 0.5;
+      if (hit) G().damage(s, p, H.dmg, N.unit, d > 1 ? (p.x - h.x) / d : 0, d > 1 ? (p.y - h.y) / d : -1, H.knock, { cause: 'the grave\'s hands' });
+      G().ev(s, 'hands', { x: h.x, y: h.y, r: h.r, hit });
+    }
+    N.hands.length = w;
+  }
+  // (living time) the lantern's beam turns through its fan; it strikes you once if it passes over you in reach,
+  // unless a pillar stands between you
+  function stepBeam(s, dt) {
+    const N = s.necro, n = N.unit, p = s.player, S = NECRO.sweep, b = N.beam;
+    const prev = b.a;
+    b.t += dt;
+    b.a = b.a0 + b.dir * S.arc * Math.min(1, b.t / S.time);
+    n.pose = 'raise';
+    if (!b.hit && p.alive) {
+      const d = V.dist(n.x, n.y, p.x, p.y);
+      if (d <= S.reach + p.r) {
+        const ap = Math.atan2(p.y - n.y, p.x - n.x), w = d > p.r + 6 ? Math.asin((p.r + 6) / d) : Math.PI;
+        const rel = V.angDiff(prev, ap) * b.dir, step = Math.abs(b.a - prev);
+        if (rel >= -w && rel <= step + w && !V.segmentBlocked(s.arena.obstacles, n.x, n.y, p.x, p.y, 0)) {
+          b.hit = true;
+          const ka = ap + b.dir * Math.PI / 2;
+          G().damage(s, p, S.dmg, n, Math.cos(ka), Math.sin(ka), S.knock, { cause: 'his lantern' });
+        }
+      }
+    }
+    if (b.t >= S.time) { N.beam = null; n.pose = 'idle'; G().ev(s, 'sweepend', { id: n.id }); }
+  }
+  // how far the beam reaches along angle a (to the first pillar, or its full reach): for the renderer and the bot
+  function beamReach(s, a) {
+    const n = s.necro.unit, R = NECRO.sweep.reach, obs = s.arena.obstacles;
+    for (let d = 12; d < R; d += 12) { const x = n.x + Math.cos(a) * d, y = n.y + Math.sin(a) * d; for (let k = 0; k < obs.length; k++) if (V.pointInObstacle(obs[k], x, y, 0)) return d; }
+    return R;
+  }
+
   // ---------------------------------------------------------------- the world-time part (called by Bosses.update)
   function update(s, wdt) {
     const N = s.necro;
@@ -384,6 +498,7 @@
     if (N.phase === 1) procession(s, wdt);
     if (N.pal.fallen) N.pal.fallT += wdt;
     if (N.champ && N.champ.alive) champUpdate(s, N.champ);
+    if (N.hands.length) handsUpdate(s, wdt);
     PZ.Bosses.hazardsUpdate(s, wdt); // the King's cleave still splits the floor
   }
 
@@ -418,5 +533,5 @@
     return N.phase >= 4 && N.unit.alive ? N.unit : null;
   }
 
-  PZ.Necro = { NECRO, setup, update, updateLiving, onDeath, label, hint, bar, focus, slotPos, carriersAlive };
+  PZ.Necro = { NECRO, setup, update, updateLiving, onDeath, label, hint, bar, focus, slotPos, carriersAlive, beamReach };
 })();

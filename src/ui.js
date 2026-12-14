@@ -11,7 +11,7 @@
   function defaults() {
     return {
       v: VERSION,
-      settings: { palette: 'ink', shake: 1, reduceMotion: false, fps: false, volume: 0.5, music: 0.5, taper: true, res: 'auto' },
+      settings: { palette: 'ink', shake: 1, reduceMotion: false, fps: false, volume: 0.5, music: 0.5, taper: true, res: 'auto', intros: 'full' },
       unlocked: 0, records: {}, codex: { bodies: {}, perks: {}, elites: {}, foes: {} }, runs: 0,
       // meta: deeds done/progress, rewards opened, best Grave won per nature, the waiting revenant,
       // your record in each body, bosses met and slain by act
@@ -645,6 +645,7 @@
         <div class="line"><span>Music</span>${slider('music')}</div>
         <div class="line"><span>Screen shake</span>${seg('shake', [[0, 'off'], [0.5, 'low'], [1, 'full']])}</div>
         <div class="line"><span>Reduce motion</span>${seg('reduceMotion', [[false, 'off'], [true, 'on']])}</div>
+        <div class="line"><span>Boss entrances</span>${seg('intros', [['full', 'on'], ['off', 'off']])}</div>
         <div class="line"><span>Detail</span>${seg('res', [['auto', 'auto'], ['sharp', 'sharp'], ['fast', 'fast']])}</div>
         <div class="line"><span>FPS counter</span>${seg('fps', [[false, 'off'], [true, 'on']])}</div>
       </div><button class="btn" data-a="back">Back</button></div>`);

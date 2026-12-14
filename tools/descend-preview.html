@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>POSSESSION: Descend button preview</title>
+<link rel="stylesheet" href="../style.css" />
+<style>
+  /* preview chrome */
+  #pick { position: fixed; top: 10px; left: 10px; z-index: 20; display: flex; flex-direction: column; gap: 6px; font-size: 11px; letter-spacing: .2em; text-transform: uppercase; }
+  #pick button { font-family: var(--mono); font-size: 11px; letter-spacing: .2em; text-transform: uppercase; background: var(--bg); color: var(--fg); border: 1px dashed var(--fg); padding: 6px 10px; cursor: pointer; text-align: left; }
+  #pick button.on { background: var(--fg); color: var(--bg); border-style: solid; }
+  #pick .pal { display: flex; gap: 4px; margin-top: 8px; }
+  #pick .pal button { padding: 4px 6px; }
+
+  /* B: bigger */
+  .v-b .btn.go { font-size: 15px; padding: 18px 22px 18px 26px; letter-spacing: .4em; font-weight: 700; }
+
+  /* C: bigger and as wide as the card grids, Back beside it */
+  .v-c .menu { width: min(760px, 90vw); flex-direction: row; }
+  .v-c .btn.go { flex: 1; font-size: 15px; padding: 18px 22px 18px 26px; letter-spacing: .5em; font-weight: 700; }
+  .v-c .btn.ghost { flex: 0 0 140px; }
+
+  /* D: bigger with a dithered offset shadow, like the logo's echo */
+  .v-d .btn.go { font-size: 15px; padding: 18px 22px 18px 26px; letter-spacing: .4em; font-weight: 700; }
+  .v-d .btn.go::after { content: ''; position: absolute; inset: 0; transform: translate(6px, 6px); z-index: -1; background-image: radial-gradient(var(--fg) 0.8px, transparent 0.95px); background-size: 3px 3px; transition: transform .25s var(--spring); }
+  .v-d .btn.go:hover::after { transform: translate(8px, 8px); }
+  .v-d .menu { position: relative; z-index: 0; }
+
+  .key { font-size: 10px; letter-spacing: .2em; font-weight: 400; }
+  .btn:hover .key { color: var(--bg); }
+</style>
+</head>
+<body>
+<div id="pick">
+  <button data-v="a" class="on">1 · as is</button>
+  <button data-v="b">2 · bigger</button>
+  <button data-v="c">3 · bigger + full width</button>
+  <button data-v="d">4 · bigger + echo</button>
+  <label style="margin-top:6px;display:flex;gap:6px;align-items:center;cursor:pointer"><input type="checkbox" id="kbd" /> show [Enter]</label>
+  <div class="pal">
+    <button data-p="ink">ink</button><button data-p="amber">amb</button><button data-p="ice">ice</button><button data-p="blood">bld</button><button data-p="ash">ash</button><button data-p="moss">moss</button>
+  </div>
+</div>
+
+<div id="screen">
+  <div class="scr deep" id="prep">
+    <h2>Choose your nature</h2>
+    <div class="natures">
+      <button class="nature on"><span class="n-glyph">◌</span><b>Drifter</b><span>No bargain. The spirit as it has always been.</span><em>won at grave 0</em></button>
+      <button class="nature"><span class="n-glyph">≈</span><b>Wisp</b><span>Your spirit moves 15% faster. Husks fade 0.8 s sooner.</span></button>
+      <button class="nature"><span class="n-glyph">⊸</span><b>Tether</b><span>Start in a Rat with +1 HP that never rots. You can't swap: you change bodies only when yours dies.</span></button>
+      <div class="nature locked"><span class="n-glyph dim">⚰</span><b>— sealed —</b><span>Massacre: Kill 4 enemies yourself in one multi-kill. (2/4)</span></div>
+    </div>
+    <h2>Choose your grave</h2>
+    <div class="sub dim">tiers stack: each includes all before it</div>
+    <div class="tiers">
+      <button class="tier"><b>GRAVE 0</b><span>The standard descent.<br>best floor 12 · 4810 pts · 3 wins · 21:14</span></button>
+      <button class="tier on"><b>GRAVE 1</b><span>Elites appear in act I.<br>best floor 9 · 2950 pts</span></button>
+      <button class="tier"><b>GRAVE 2</b><span>Rot works 25% faster.</span></button>
+      <button class="tier locked" disabled><b>GRAVE 3</b><span>— sealed —</span></button>
+      <button class="tier locked" disabled><b>GRAVE 4</b><span>— sealed —</span></button>
+      <button class="tier locked" disabled><b>GRAVE 5</b><span>— sealed —</span></button>
+    </div>
+    <div class="menu"><button class="btn go">Descend<span class="key"></span></button><button class="btn ghost">Back</button></div>
+  </div>
+</div>
+
+<script>
+  const prep = document.getElementById('prep');
+  const pick = document.getElementById('pick');
+  function setV(v) {
+    prep.classList.remove('v-a', 'v-b', 'v-c', 'v-d');
+    prep.classList.add('v-' + v);
+    pick.querySelectorAll('[data-v]').forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+  }
+  pick.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-v]'); if (b) setV(b.dataset.v);
+    const p = ev.target.closest('[data-p]'); if (p) document.body.className = 'pal-' + p.dataset.p;
+  });
+  document.getElementById('kbd').addEventListener('change', (ev) => {
+    document.querySelector('.btn.go .key').textContent = ev.target.checked ? ' [Enter]' : '';
+  });
+  addEventListener('keydown', (ev) => { if ('1234'.includes(ev.key)) setV('abcd'['1234'.indexOf(ev.key)]); });
+  // selecting cards, like the real screen
+  prep.addEventListener('click', (ev) => {
+    const n = ev.target.closest('.nature:not(.locked)');
+    if (n) prep.querySelectorAll('.nature').forEach((el) => el.classList.toggle('on', el === n));
+    const t = ev.target.closest('.tier:not(.locked)');
+    if (t) prep.querySelectorAll('.tier').forEach((el) => el.classList.toggle('on', el === t));
+  });
+  setV('a');
+</script>
+</body>
+</html>

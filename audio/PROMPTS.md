@@ -37,7 +37,7 @@ After the test round we'll know whether Ludo gets the sound right. Then the rest
 | `tension` | 60 s | on | A quiet layer of rising danger, meant to sit under other music. Low tremolo strings, softly dissonant, a muffled distant thud every two seconds. Tense but restrained. **Drums allowed.** |
 | `dread` | 60 s | on | The bell has tolled and the shades are coming. A dissonant low choir cluster, a deep bell tolling slowly every four seconds, cold wind. Ominous and mournful. |
 | `boss1` | 180 s | on | A boss fight in an ossuary against a monstrous mother of the dead. A massive low choir, slow pounding frame drums, scraping strings. Grotesque and relentless, but slow. **Drums allowed.** |
-| `boss2` | 180 s | on | A boss fight against two twin spirits bound in opposite time: one hunts you whenever you move, the other creeps closer in the dark only while you stand still. Two choirs answering each other back and forth, a slow ticking like a broken clock, sharp bowed strings, sudden moments of near silence. Uncanny and tense. **Drums allowed.** |
+| `boss2` | 180 s | on | A boss fight against twin knights who move in opposite time. Two choirs answering each other, ticking clock-like percussion, sharp bowed strings. Uncanny and tense. **Drums allowed.** |
 | `boss3` | 180 s | on | The final boss, the Bone King on his throne. A huge pipe organ, a full dark choir chanting, heavy war drums and bells. Majestic and terrifying, building in intensity. **Drums allowed.** |
 | `death` | 10 s | **off** | A short death sting: one low choir chord with a distant bell, fading to silence. |
 | `victory` | 10 s | **off** | The King falls: a choir chord that resolves from A minor into A major and rises into light, with bells. |

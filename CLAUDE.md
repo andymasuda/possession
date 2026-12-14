@@ -44,4 +44,8 @@ determinism mismatch, invariant errors or a crash. Its environment knobs:
   (crop with `blitIn`), dashed strokes outside `emulateDashes`, paths wider than a quarter of the view, text
   re-rasterized every frame, and zero-length arcs or round-capped lines. Run the `firefox-perf-reviewer` agent
   on changes to `src/render/`, `src/anim/` or other canvas code.
+- **Chrome at 165 FPS too.** The user also checks Chrome. Its slow paths are different: readbacks
+  (`getImageData`), `willReadFrequently` canvases redrawn and blitted each frame, canvases resized or snapshotted
+  every frame, `shadowBlur`/`filter`, per-frame garbage. Run the `chrome-perf-reviewer` agent alongside the Firefox
+  one.
 - New mechanics, bosses and perks get a scripted scenario file in `test/` (the `new-scenario` skill).

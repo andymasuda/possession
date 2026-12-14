@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>POSSESSION · The Ossuary Mother, her entrance</title>
+<!--
+  A mockup of the Ossuary Mother's entrance (floor 4), in three takes. Her figure is a local copy of RIG.mother
+  (src/anim/rigs.js) with the inputs her entrance needs added; the rats and your brute are drawn by the game's own
+  rigs. When a take ends (and on "skip") she is handed to the REAL RIG.mother, in her fight-start idle at her real
+  spot (640, 250), facing you; your host stands at (640, 690). That is the handoff to the fight.
+
+  Rig inputs the real build would need to add to RIG.mother (none of these exist in rigs.js today):
+    - a size offset far below her attack range (she lies at size -0.75 under the heap, the mound swells from -0.5):
+      today T.size only spans about -0.15..+0.2, from her attack states
+    - eyes shut (0..1), apart from the blink and the parry squint (the squint only closes them to about a third)
+    - a per-spike crown target (spike i hidden / risen / folded short), so the crown can break the surface one spike
+      at a time and lie folded while she sleeps; today every spike shares one T.spk. A spike shorter than its base
+      should not be drawn (today it would draw an inverted sliver)
+    - a per-flank heave and split (left and right apart), up to about twice the brood tell's 0..1, driven directly
+      by the cinematic rather than from e.summonT / e.broodN (the brood timer)
+    - a slow, deep sleeping breath (her breath is a fixed 1.5%)
+    - a way for the cinematic to drive all this: e.g. e.intro = { size, shut, spk[], heaveL, heaveR, openL, openR }
+      read by motherTargets ahead of her attack state, or the cinematic writing targets onto a.mo
+  Her attack poses (ring wind-up and slam, blast draw-in and burst, the scream) come from a copy of motherTargets
+  fed fake e.state / e.atk / e.st / e.stunT values, so they match the fight's poses.
+-->
+<style>
+  body { background: #111; color: #e8e0cc; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 18px 24px; }
+  h1 { letter-spacing: .3em; font-size: 15px; margin: 0 0 4px; }
+  .note { opacity: .7; font-size: 12px; margin: 0 0 10px; max-width: 960px; }
+  a { color: #e8e0cc; }
+  .pick a { margin-right: 14px; opacity: .55; }
+  .pick a.on { opacity: 1; text-decoration: none; border-bottom: 1px solid; }
+  .ctl { margin: 8px 0 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .ctl button { background: none; border: 1px solid #3a3833; color: #e8e0cc; font: inherit; font-size: 12px; padding: 4px 10px; cursor: pointer; opacity: .6; }
+  .ctl button.on { opacity: 1; border-color: #e8e0cc; }
+  .ctl .sep { width: 14px; }
+  .stage { position: relative; width: 100%; max-width: 960px; container-type: inline-size; border: 1px solid #333; }
+  canvas { display: block; width: 100%; height: auto; background: #1a1a1a; cursor: pointer; filter: url(#duo); }
+  .title { position: absolute; left: 0; right: 0; top: 17%; text-align: center; pointer-events: none; opacity: 0; color: #e8e0cc; will-change: opacity, transform; }
+  .title b { display: block; font-size: 38px; font-size: 4cqw; letter-spacing: .34em; font-weight: 700; }
+  .title span { display: block; font-size: 15px; font-size: 1.6cqw; letter-spacing: .22em; opacity: .75; margin-top: 4px; margin-top: .5cqw; }
+  .cue { position: absolute; left: 0; right: 0; bottom: 12.5%; text-align: center; pointer-events: none; opacity: 0; color: #bdb6a4; font-size: 13px; font-size: 1.45cqw; font-style: italic; letter-spacing: .08em; }
+  .keys { opacity: .45; font-size: 11px; margin-top: 6px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><filter id="duo" color-interpolation-filters="sRGB">
+  <feColorMatrix type="matrix" values="0.8078 0 0 0 0.102  0.7765 0 0 0 0.102  0.698 0 0 0 0.102  0 0 0 1 0"/>
+</filter></svg>
+<h1>THE OSSUARY MOTHER · HER ENTRANCE</h1>
+<p class="note">A mockup of the cinematic that opens her fight on floor 4. Each take loops: letterbox bars, the camera, the beats, then the fight-start pose (her real idle at her real spot, drawn by the game's own rig, with your brute at the door). "Repeat" starts the clock later, for the second time you meet her, and "third+" later still. Click the picture to restart.</p>
+<div class="pick" id="pick"></div>
+<div class="ctl" id="ctl"></div>
+<div class="stage" id="stage">
+  <canvas id="cv" width="960" height="600"></canvas>
+  <div class="title" id="title"><b>THE OSSUARY MOTHER</b><span>she births the dead</span></div>
+  <div class="cue" id="cue"></div>
+</div>
+<p class="note" id="desc" style="margin-top:10px"></p>
+<div class="keys">keys: 1 2 3 (or a b c) take · r first / repeat / third+ · s skip to the fight · space restart</div>
+
+<script src="../src/vec.js"></script>
+<script src="../src/data/bodies.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script>
+(function () {
+  const TAU = Math.PI * 2, PI = Math.PI;
+  const B = PZ.BODIES, G = PZ.Rigs.G, V = PZ.V;
+  const qs = new URLSearchParams(location.search);
+  const RATE = qs.get('slow') === '1' ? 0.5 : 1;
+  const ONLY = /^[abc]$/.test(qs.get('only') || '') ? qs.get('only') : null;
+  const STILL = qs.get('still') === '1';
+  const link = (o) => { const p = new URLSearchParams(location.search); for (const k in o) { if (o[k] === null) p.delete(k); else p.set(k, o[k]); } return '?' + p.toString(); };
+  document.getElementById('pick').innerHTML =
+    `<a href="${link({ slow: null })}" class="${RATE === 1 ? 'on' : ''}">full speed</a><a href="${link({ slow: 1 })}" class="${RATE !== 1 ? 'on' : ''}">half speed</a>` +
+    ` &nbsp; · &nbsp; ` + [null, 'a', 'b', 'c'].map((k) => `<a href="${link({ only: k })}" class="${(ONLY || null) === k ? 'on' : ''}">${k ? 'only (' + k + ')' : 'all three'}</a>`).join('');
+
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, k) => a + (b - a) * k;
+  const smooth = (u) => u * u * (3 - 2 * u), easeOut = (u) => 1 - (1 - u) * (1 - u);
+  const seg = (T, a, b) => clamp((T - a) / (b - a), 0, 1);
+  const pulse = (T, t0, w) => Math.exp(-Math.pow((T - t0) / (w || 0.07), 2));
+  const circle = (ctx, x, y, rr) => { ctx.moveTo(x + rr, y); ctx.arc(x, y, rr, 0, TAU); };
+  const ellipse = (ctx, x, y, rx, ry, rot) => { ctx.moveTo(x + rx * Math.cos(rot), y + rx * Math.sin(rot)); ctx.ellipse(x, y, rx, ry, rot, 0, TAU); };
+  const paint = (ctx, P) => { if (P.fill) { ctx.fillStyle = P.fill; ctx.fill(); } if (P.outline) { ctx.strokeStyle = P.outline; ctx.lineWidth = P.lw; ctx.stroke(); } };
+  function spring(ch, key, target, f, z, dt) {
+    let s = ch[key]; if (!s) s = ch[key] = { x: target, v: 0 };
+    const w = TAU * f, n = Math.ceil(dt * 240), h = n ? dt / n : 0;
+    for (let i = 0; i < n; i++) { s.v += (w * w * (target - s.x) - 2 * z * w * s.v) * h; s.x += s.v * h; }
+    return s.x;
+  }
+  const rng = (seed) => { let s = seed; return () => ((s = (s * 16807) % 2147483647) / 2147483647); };
+  const mkCv = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+
+  const ENEMY = { fill: G(1), detail: G(0), outline: null, lw: 2 };
+  const PLAYER = { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 };
+
+  // the hall (bosses.js, act I): 1280 x 800, she at (640, 250) facing you, your host at the door (640, 690)
+  const PW = 960, PH = 600, BASE = 0.72; // zoom 1 = the game's view of the whole hall
+  const MX = 640, MY = 250, HX = 640, HY = 690, MR = B.mother.r, FACE = PI / 2;
+  const FIGHT_CAM = [640, 400 + (HY - 400) * 0.1, 1]; // scene.js: the fight's camera with you at the door
+
+  // =====================================================================================================
+  // HER (a copy of RIG.mother from rigs.js; the additions are marked NEW). Local space: facing +x.
+  // =====================================================================================================
+  const MO_N = 11;
+  const RANK = []; [5, 4, 6, 3, 7, 2, 8, 1, 9, 0, 10].forEach((k, j) => { RANK[k] = j; }); // the crown rises from its middle out
+  function stateProgress(e) {
+    if (!e.atk || e.state === 'move') return 0;
+    if (e.state === 'windup') return clamp(e.st / (e.atk.windup * (e.wmul || 1)), 0, 1);
+    if (e.state === 'strike') return clamp(e.st / Math.max(0.01, e.atk.strike), 0, 1);
+    return clamp(e.st / Math.max(0.01, e.atk.recover), 0, 1);
+  }
+  // motherTargets, as in rigs.js (her brood heave is left to the takes)
+  function moTargets(e, o) {
+    const T = { size: 0, spk: 0, fan: 0, rib: 0, eye: 0, maw: 0, shake: 0, lunge: 0, str: 0, heave: 0, f: 2.6, z: 0.7 };
+    const reel = e.stunT > 0 && e.state === 'move';
+    if (reel && o.scream) { T.size = 0.07; T.spk = 0.35; T.fan = 0.2; T.maw = 1; T.shake = 1; T.eye = 0.5; T.rib = 0.4; T.f = 5; T.z = 0.5; return T; }
+    if (reel) { T.size = -0.03; T.spk = -0.25; T.fan = -0.06; T.eye = -0.8; T.f = 3; T.z = 0.45; return T; }
+    const st = e.state;
+    if (st === 'move' || !e.atk) return T;
+    const k = stateProgress(e), ep = V.ease.outCubic(k), late = st === 'windup' && k > 0.82 ? 1 : 0;
+    if (e.atk.kind === 'blast') {
+      if (st === 'windup') { T.size = -0.15 * ep; T.spk = -0.4 * ep; T.fan = -0.1 * ep; T.rib = -0.6 * ep; T.eye = 0.5 * ep; T.shake = late; T.f = 7; T.z = 0.9; }
+      else if (st === 'strike') { T.size = 0.2; T.spk = 0.5; T.fan = 0.12; T.rib = 0.9; T.maw = 1; T.eye = 0.7; T.f = 14; T.z = 0.6; }
+      else { T.maw = 0.4 * (1 - k); T.f = 3.4; T.z = 0.35; }
+    } else if (e.atk.kind === 'ring') {
+      if (st === 'windup') { T.size = 0.1 * ep; T.spk = -0.35 * ep; T.fan = -0.12 * ep; T.rib = 0.3 * ep; T.eye = 0.4 * ep; T.shake = late; T.f = 7; T.z = 0.9; }
+      else if (st === 'strike') { T.size = -0.08; T.spk = -0.3; T.fan = -0.12; T.rib = -0.3; T.maw = 0.7; T.f = 16; T.z = 0.6; }
+      else { T.f = 3.4; T.z = 0.65; }
+    }
+    return T;
+  }
+  const IDLE = { state: 'move', atk: null, st: 0, stunT: 0, wmul: 1, summonT: 9 };
+  const SCREAM_E = { state: 'move', atk: null, st: 0, stunT: 1, wmul: 1, summonT: 9 };
+  function atkE(T, t0, atk) {
+    const u = T - t0;
+    if (u < 0) return IDLE;
+    const e = { state: 'move', atk, st: 0, stunT: 0, wmul: 1, summonT: 9 };
+    if (u < atk.windup) { e.state = 'windup'; e.st = u; }
+    else if (u < atk.windup + atk.strike) { e.state = 'strike'; e.st = u - atk.windup; }
+    else if (u < atk.windup + atk.strike + atk.recover) { e.state = 'recover'; e.st = u - atk.windup - atk.strike; }
+    else return IDLE;
+    return e;
+  }
+  const NOADD = {};
+  // her springs, from the take's spec o: { e (fake attack state), scream, add: {...offsets}, shut, oL, oR, mask(i), spkF }
+  function solveMo(R, o, dt) {
+    const mo = R.mo, ch = mo.ch, e = o.e || IDLE, A = o.add || NOADD;
+    const T = moTargets(e, o);
+    const snap = e.state === 'strike' && mo.was !== 'strike' && e.atk && (e.atk.kind === 'blast' || e.atk.kind === 'ring');
+    mo.was = e.state;
+    const S = (key, v, f, z) => { if (snap && ch[key]) { ch[key].x = v; ch[key].v = 0; } return spring(ch, key, v, f || T.f, z || T.z, dt); };
+    const M = mo.M;
+    M.size = Math.max(0.05, 1 + S('size', T.size + (A.size || 0), A.sf, A.sz));
+    M.fan = S('fan', T.fan + (A.fan || 0)); M.rib = S('rib', T.rib + (A.rib || 0)); M.eye = S('eye', T.eye + (A.eye || 0));
+    M.maw = Math.max(0, S('maw', T.maw + (A.maw || 0))); M.shake = S('shake', T.shake + (A.shake || 0), 8, 1);
+    M.lunge = S('lunge', T.lunge); M.str = S('str', T.str);
+    M.hL = Math.max(0, S('hL', T.heave + (A.hL || 0), 4, 0.6)); M.hR = Math.max(0, S('hR', T.heave + (A.hR || 0), 4, 0.6)); // NEW: per flank
+    M.shut = clamp(S('shut', o.shut || 0, 7, 1), 0, 1); // NEW
+    M.oL = o.oL || 0; M.oR = o.oR || 0; // NEW: per flank, up to ~2
+    for (let i = 0; i < MO_N; i++) {
+      const m = o.mask ? o.mask(i) : 1; // NEW: per spike
+      M.spk[i] = Math.max(0, S('k' + i, (1 + T.spk + (A.spk || 0)) * m, T.f * (0.75 + 0.12 * (i % 3)) * (o.spkF || 1), T.z * 0.75));
+    }
+    return M;
+  }
+  const SACK = new Float64Array(60);
+  function drawMo(ctx, r, P, M, t) {
+    const ink = P.detail;
+    const jx = Math.sin(t * 91) * 0.035 * r * M.shake, jy = Math.cos(t * 77) * 0.035 * r * M.shake;
+    ctx.save();
+    ctx.translate(M.lunge * r + jx, jy);
+    ctx.scale(M.size * (1 + M.str), M.size * (1 - 0.5 * M.str));
+    const N = 30, br = 0.015 * Math.sin(t * 1.6), Q = SACK;
+    ctx.beginPath();
+    if (M.hL < 0.002 && M.hR < 0.002) circle(ctx, 0, 0, r * (1 + br));
+    else {
+      for (let i = 0; i < N; i++) {
+        const th = (i / N) * TAU, d1 = V.angDiff(th, 1.1) / 0.36, d2 = V.angDiff(th, -1.1) / 0.36;
+        const R = r * (1 + br + 0.18 * (M.hL * Math.exp(-d1 * d1) + M.hR * Math.exp(-d2 * d2)));
+        Q[2 * i] = Math.cos(th) * R; Q[2 * i + 1] = Math.sin(th) * R;
+      }
+      ctx.moveTo((Q[2 * N - 2] + Q[0]) / 2, (Q[2 * N - 1] + Q[1]) / 2);
+      for (let i = 0; i < N; i++) { const j = (i + 1) % N; ctx.quadraticCurveTo(Q[2 * i], Q[2 * i + 1], (Q[2 * i] + Q[2 * j]) / 2, (Q[2 * i + 1] + Q[2 * j + 1]) / 2); }
+      ctx.closePath();
+    }
+    paint(ctx, P);
+    // the crown (NEW: a spike shorter than its base is under the surface, and isn't drawn)
+    ctx.beginPath();
+    const fanH = clamp(0.7 + M.fan, 0.3, 0.94) * PI, b = 0.92 * r;
+    let anySpike = false;
+    for (let i = 0; i < MO_N; i++) {
+      const an = PI + (i / (MO_N - 1) - 0.5) * 2 * fanH;
+      const L = (1.38 + 0.06 * Math.sin(t * 3 + i)) * M.spk[i] * r;
+      if (L < b + 0.06 * r) continue;
+      ctx.moveTo(Math.cos(an - 0.09) * b, Math.sin(an - 0.09) * b);
+      ctx.lineTo(Math.cos(an) * L, Math.sin(an) * L);
+      ctx.lineTo(Math.cos(an + 0.09) * b, Math.sin(an + 0.09) * b);
+      anySpike = true;
+    }
+    if (anySpike) paint(ctx, P);
+    // ribs
+    ctx.strokeStyle = ink; ctx.lineWidth = 0.07 * r; ctx.lineCap = 'round';
+    ctx.beginPath();
+    const bow = 0.14 * r * (1 + 0.9 * M.rib), gap = 0.22 * r * (1 + 0.15 * M.rib + br * 2);
+    for (let i = -2; i <= 2; i++) { const yy = i * gap; ctx.moveTo(-0.55 * r, yy); ctx.quadraticCurveTo(0, yy + bow * Math.sign(i || 1), 0.55 * r, yy); }
+    ctx.moveTo(-0.62 * r, 0); ctx.lineTo(0.62 * r, 0);
+    ctx.stroke();
+    ctx.fillStyle = ink; ctx.beginPath();
+    // the flank slits (NEW: each side apart, and opening past the brood tell's width and length)
+    const cx = Math.cos(1.1) * 0.84 * r, cy = Math.sin(1.1) * 0.84 * r;
+    if (M.oL > 0.1) ellipse(ctx, cx, cy, 0.06 * r * M.oL + 0.025 * r, 0.21 * r * (1 + 0.3 * Math.max(0, M.oL - 1)), 1.1);
+    if (M.oR > 0.1) ellipse(ctx, cx, -cy, 0.06 * r * M.oR + 0.025 * r, 0.21 * r * (1 + 0.3 * Math.max(0, M.oR - 1)), -1.1);
+    // eyes (NEW: shut)
+    const bp = t % 3.7, blink = M.eye < 0.25 && bp < 0.16 ? Math.sin((PI * bp) / 0.16) : 0;
+    const er = 0.12 * r * (1 + 0.45 * Math.max(0, M.eye));
+    const ery = er * (1 - 0.9 * blink) * (M.eye < 0 ? Math.max(0, 1 + M.eye * 0.85) : 1) * (1 - M.shut);
+    if (ery < 0.04 * r) { ctx.rect(0.62 * r - er, -0.375 * r, 2 * er, 0.03 * r); ctx.rect(0.62 * r - er, 0.345 * r, 2 * er, 0.03 * r); }
+    else { ellipse(ctx, 0.62 * r, -0.36 * r, er, ery, 0); ellipse(ctx, 0.62 * r, 0.36 * r, er, ery, 0); }
+    if (M.maw > 0.12) ellipse(ctx, 0.8 * r, 0, 0.11 * r * (0.6 + 0.4 * M.maw), 0.24 * r * M.maw, 0);
+    ctx.fill();
+    ctx.restore();
+  }
+  // the scream's flash: a white burst behind her with her ink inverted (no 'difference' blend: an
+  // unsupported composite can drop Firefox's canvas to the CPU)
+  const INV_T = 0.45, INVERTED = { fill: G(0), detail: G(1), outline: G(1), lw: 2 };
+  function drawMother(ctx, R) {
+    if (R.inv > 0) { const u = 1 - R.inv / INV_T, rr = 130 * (0.6 + 0.4 * easeOut(u)); ctx.globalAlpha = 1 - u; ctx.drawImage(DISC, MX - rr, MY - rr, 2 * rr, 2 * rr); ctx.globalAlpha = 1; }
+    ctx.save(); ctx.translate(MX, MY); ctx.rotate(FACE); ctx.lineJoin = 'round';
+    drawMo(ctx, MR, R.inv > INV_T * 0.4 ? INVERTED : ENEMY, R.M, R.mt);
+    ctx.restore();
+  }
+  // where a flank slit is in the hall (sg 1: her left, the brood's +1.1 side; -1: her right)
+  const slitAt = (sg, size) => { const d = 0.84 * MR * size; return [MX - sg * Math.sin(1.1) * d, MY + Math.cos(1.1) * d]; };
+
+  // =====================================================================================================
+  // THE BONE HEAP: a low dark mound with about 30 of the game's bones lying on it (long bones, ribs, three
+  // skulls), back ones dimmer than front ones. Laid out once at load; each loop only moves them. Every bone
+  // is a pre-rendered sprite drawn as a rotated quad, so a shivering heap is never new path geometry.
+  // =====================================================================================================
+  function bonePath(ctx, x, y, a, L, w) {
+    const c = Math.cos(a), s = Math.sin(a), hx = c * L / 2, hy = s * L / 2, nx = -s * w * 0.32, ny = c * w * 0.32, kr = w * 0.42;
+    ctx.moveTo(x - hx + nx, y - hy + ny); ctx.lineTo(x + hx + nx, y + hy + ny); ctx.lineTo(x + hx - nx, y + hy - ny); ctx.lineTo(x - hx - nx, y - hy - ny); ctx.closePath();
+    const ox = -s * w * 0.3, oy = c * w * 0.3;
+    for (let k = -1; k <= 1; k += 2) { const ex = x + hx * k, ey = y + hy * k; circle(ctx, ex + ox, ey + oy, kr); circle(ctx, ex - ox, ey - oy, kr); }
+  }
+  const HEAP_RX = 56, HEAP_RY = 42, BSS = 3; // the mound's radii (world px); sprites at 3x
+  const HEAP_GRAY = [0.58, 0.74, 0.9]; // back, middle, top of the heap
+  function boneSprite(w, h, draw) {
+    const c = mkCv(Math.ceil(w * BSS), Math.ceil(h * BSS)), x = c.getContext('2d');
+    x.setTransform(BSS, 0, 0, BSS, (w * BSS) / 2, (h * BSS) / 2); x.lineJoin = 'round'; x.lineCap = 'round';
+    draw(x);
+    return { c, w, h };
+  }
+  // (each shape is stroked wide in ink and then filled, so it has a thin outline outside only and overlaps separate)
+  const BONE_SPR = HEAP_GRAY.map((g) => ({
+    long: boneSprite(30, 11, (x) => {
+      x.beginPath(); bonePath(x, 0, 0, 0, 22, 4.8);
+      x.strokeStyle = G(0.05); x.lineWidth = 2.4; x.stroke(); x.fillStyle = G(g); x.fill();
+      x.strokeStyle = G(g * 0.62); x.lineWidth = 0.7; x.beginPath(); x.moveTo(-6.5, 0.5); x.lineTo(6.5, 0.5); x.stroke();
+    }),
+    rib: boneSprite(26, 13, (x) => {
+      x.beginPath(); x.arc(0, 9, 11, -PI / 2 - 0.85, -PI / 2 + 0.85);
+      x.strokeStyle = G(0.05); x.lineWidth = 4.6; x.stroke(); x.strokeStyle = G(g); x.lineWidth = 2.4; x.stroke();
+    }),
+    skull: boneSprite(22, 20, (x) => {
+      x.beginPath(); circle(x, -1.2, 0, 6.6); ellipse(x, 3.6, 0, 3.4, 3.9, 0);
+      x.strokeStyle = G(0.05); x.lineWidth = 2.4; x.stroke(); x.fillStyle = G(g); x.fill();
+      x.fillStyle = G(0.06); x.beginPath(); circle(x, 2.6, -2.2, 1.6); circle(x, 2.6, 2.2, 1.6);
+      x.moveTo(5.4, 0); x.lineTo(4.2, -0.8); x.lineTo(4.2, 0.8); x.closePath(); x.fill();
+      x.strokeStyle = G(g * 0.6); x.lineWidth = 0.6; x.beginPath(); x.moveTo(-6, 0); x.lineTo(-1.5, 0); x.stroke(); // the cranium's seam
+    }),
+  }));
+  const MOUND = (() => {
+    const S = 256, c = mkCv(S, S), x = c.getContext('2d'), g = x.createRadialGradient(128, 128, 0, 128, 128, 128), rnd = rng(3);
+    g.addColorStop(0, 'rgba(62,62,62,1)'); g.addColorStop(0.62, 'rgba(48,48,48,1)'); g.addColorStop(0.85, 'rgba(34,34,34,0.8)'); g.addColorStop(1, 'rgba(26,26,26,0)');
+    x.fillStyle = g; x.fillRect(0, 0, S, S);
+    x.fillStyle = G(0.3); // grit: bone chips on the mound
+    for (let i = 0; i < 70; i++) { const a = rnd() * TAU, rr = Math.sqrt(rnd()) * 100, s = 1.5 + rnd() * 2.5; x.fillRect(128 + Math.cos(a) * rr, 128 + Math.sin(a) * rr, s, s * 0.6); }
+    return c;
+  })();
+  // [kind, layer, ring (x the mound's radii), how many]: back ring first (drawn under), skulls on the top
+  const HEAP = (() => {
+    const rnd = rng(11), out = [];
+    const put = (kind, layer, ring, n) => {
+      for (let i = 0; i < n; i++) {
+        const an = (i / n) * TAU + rnd() * (TAU / n) * 0.8, rr = ring * (0.85 + 0.25 * rnd());
+        const x0 = Math.cos(an) * rr * HEAP_RX, y0 = Math.sin(an) * rr * HEAP_RY;
+        out.push({ kind, layer, x0, y0, dx: Math.cos(an), dy: Math.sin(an),
+          a0: kind === 'skull' ? an + (rnd() - 0.5) * 1.2 : an + PI / 2 + (rnd() - 0.5) * 0.7, // lying along the mound's curve
+          s: kind === 'skull' ? 0.95 + rnd() * 0.15 : 0.8 + rnd() * 0.4, ph: rnd() * TAU,
+          spin: (rnd() < 0.5 ? -1 : 1) * (1 + rnd() * 2.2) * (kind === 'skull' ? 1.8 : 1), // a skull rolls
+          far: 40 + rnd() * 62 + (2 - layer) * 10, ts: 1.9 + [0.22, 0.1, 0][layer] + rnd() * 0.16 }); // the top slides first
+      }
+    };
+    put('long', 0, 0.84, 11); put('rib', 0, 0.92, 4);
+    put('long', 1, 0.52, 6); put('rib', 1, 0.58, 3);
+    put('long', 2, 0.2, 3); put('skull', 2, 0.3, 3);
+    return out; // 30
+  })();
+  const makeBones = () => HEAP.map((h) => ({ h, x: MX + h.x0, y: MY + h.y0, a: h.a0, sc: 1, gone: false }));
+  // the mound under the heap (it spreads and fades as she comes up through it)
+  function drawMound(ctx, R) {
+    const m = R.mound; if (!m || m.alpha <= 0.01) return;
+    const rx = HEAP_RX * 1.3 * m.scale, ry = HEAP_RY * 1.3 * m.scale;
+    ctx.globalAlpha = m.alpha; ctx.drawImage(MOUND, MX - rx, MY - ry + 2, 2 * rx, 2 * ry); ctx.globalAlpha = 1;
+  }
+  function drawBones(ctx, R) {
+    const bones = R.bones, alpha = R.boneAlpha, V3 = R.view;
+    if (!bones.length || alpha <= 0.01) return;
+    ctx.globalAlpha = alpha;
+    for (const b of bones) {
+      if (b.gone) continue;
+      const spr = BONE_SPR[b.h.layer][b.h.kind], s = b.h.s * b.sc, c = Math.cos(b.a) * s * V3.k, sn = Math.sin(b.a) * s * V3.k;
+      ctx.setTransform(c, sn, -sn, c, V3.ox + V3.k * b.x, V3.oy + V3.k * b.y);
+      ctx.drawImage(spr.c, -spr.w / 2, -spr.h / 2, spr.w, spr.h);
+    }
+    ctx.setTransform(V3.k, 0, 0, V3.k, V3.ox, V3.oy); ctx.globalAlpha = 1;
+  }
+
+  // =====================================================================================================
+  // EFFECTS: particles (squares and turned rectangles), small stroked rings, and the big ones as images
+  // =====================================================================================================
+  const fxNew = () => ({ p: [], rings: [], big: [] });
+  function burst(F, x, y, n, sp, life, size, opt) {
+    opt = opt || {};
+    for (let i = 0; i < n; i++) {
+      const an = opt.ang !== undefined ? opt.ang + (Math.random() - 0.5) * (opt.spread || 1) : Math.random() * TAU, v = sp * (0.3 + 0.7 * Math.random());
+      const l = life * (0.6 + 0.4 * Math.random()), r0 = opt.r0 ? opt.r0 * (0.7 + 0.3 * Math.random()) : 0;
+      F.p.push({ x: x + Math.cos(an) * r0, y: y + Math.sin(an) * r0, vx: Math.cos(an) * v, vy: Math.sin(an) * v - (opt.up || 0), life: l, max: l, size: size * (0.6 + 0.6 * Math.random()), drag: opt.drag === undefined ? 2 : opt.drag, col: opt.col === undefined ? 1 : opt.col, shard: !!opt.shard, rot: Math.random() * TAU, grow: opt.grow || 0 });
+    }
+  }
+  const ring = (F, x, y, r0, r1, life, lw, col) => F.rings.push({ x, y, r0, r1, life, max: life, lw, col: col === undefined ? 1 : col });
+  const big = (F, kind, x, y, r0, r1, life, alpha) => F.big.push({ kind, x, y, r0, r1, life, max: life, alpha: alpha === undefined ? 1 : alpha });
+  function stepFx(F, dt) {
+    for (const p of F.p) { p.life -= dt; const d = Math.exp(-p.drag * dt); p.vx *= d; p.vy *= d; p.x += p.vx * dt; p.y += p.vy * dt; p.size += p.grow * dt; p.rot += dt * 6; }
+    F.p = F.p.filter((p) => p.life > 0);
+    for (const g of F.rings) g.life -= dt; F.rings = F.rings.filter((g) => g.life > 0);
+    for (const g of F.big) g.life -= dt; F.big = F.big.filter((g) => g.life > 0);
+  }
+  const LV = 8;
+  function drawFx(ctx, F, V3) {
+    // the big ones: images, never a path wider than a quarter of the view
+    for (const g of F.big) {
+      const u = 1 - g.life / g.max;
+      if (g.kind === 'band') {
+        const s = g.r1 * (0.97 + 0.03 * easeOut(u)); ctx.globalAlpha = g.alpha * Math.pow(1 - u, 1.6);
+        ctx.drawImage(BAND, g.x - s, g.y - s, 2 * s, 2 * s);
+      } else if (g.kind === 'wave') {
+        const rr = lerp(g.r0, g.r1, easeOut(u)), s = rr * 128 / RING_R; ctx.globalAlpha = g.alpha * (1 - u);
+        ctx.drawImage(RING, g.x - s, g.y - s, 2 * s, 2 * s);
+      } else if (g.kind === 'disc') {
+        const rr = lerp(g.r0, g.r1, easeOut(Math.min(1, u * 2.2))); ctx.globalAlpha = g.alpha * (1 - u);
+        ctx.drawImage(DISC, g.x - rr, g.y - rr, 2 * rr, 2 * rr);
+      }
+    }
+    ctx.globalAlpha = 1;
+    // particles: no paths at all (a particle's shape changes every frame, so a path would miss Firefox's cache):
+    // dust as squares, a fill colour per shade; shards as rectangles under a turned transform
+    for (const p of F.p) p.lv = Math.ceil(clamp(p.col * (p.life / p.max) * (p.shard ? 1.5 : 1), 0, 1) * LV);
+    const minR = 0.7 / V3.k;
+    for (let lv = 1; lv <= LV; lv++) {
+      let set = false;
+      for (const p of F.p) if (p.lv === lv && !p.shard) {
+        if (!set) { ctx.fillStyle = G(lv / LV); set = true; }
+        const rr = Math.max(minR, p.size * (p.grow ? 1 : 0.4 + 0.6 * p.life / p.max) * 0.89);
+        ctx.fillRect(p.x - rr, p.y - rr, 2 * rr, 2 * rr);
+      }
+    }
+    let turned = false;
+    for (const p of F.p) if (p.shard && p.lv > 0) {
+      const c = Math.cos(p.rot) * V3.k, sn = Math.sin(p.rot) * V3.k, hw = Math.max(minR, p.size), hh = Math.max(minR, p.size * 0.35);
+      ctx.setTransform(c, sn, -sn, c, V3.ox + V3.k * p.x, V3.oy + V3.k * p.y); turned = true;
+      ctx.fillStyle = G(p.lv / LV); ctx.fillRect(-hw, -hh, 2 * hw, 2 * hh);
+    }
+    if (turned) ctx.setTransform(V3.k, 0, 0, V3.k, V3.ox, V3.oy);
+    // small rings (all under 100 px): strokes
+    for (const g of F.rings) {
+      const u = 1 - g.life / g.max; ctx.strokeStyle = G(g.col * (1 - u)); ctx.lineWidth = g.lw * (1 - u * 0.6);
+      ctx.beginPath(); circle(ctx, g.x, g.y, lerp(g.r0, g.r1, easeOut(u))); ctx.stroke();
+    }
+  }
+
+  // pre-rendered once: the hall's floor, a soft light, a soft disc, her ring band, a thin ring, the vignette
+  const FM = 120, FS = 1.5;
+  const FLOOR = (() => {
+    const c = mkCv((1280 + 2 * FM) * FS, (800 + 2 * FM) * FS), x = c.getContext('2d'), rnd = rng(5);
+    x.setTransform(FS, 0, 0, FS, FM * FS, FM * FS);
+    x.fillStyle = G(0.03); x.fillRect(-FM, -FM, 1280 + 2 * FM, 800 + 2 * FM);
+    x.fillStyle = G(0.1); x.fillRect(0, 0, 1280, 800);
+    x.strokeStyle = G(0.145); x.lineWidth = 1; x.beginPath();
+    for (let gx = 80; gx < 1280; gx += 80) { x.moveTo(gx, 0); x.lineTo(gx, 800); }
+    for (let gy = 80; gy < 800; gy += 80) { x.moveTo(0, gy); x.lineTo(1280, gy); }
+    x.stroke();
+    x.fillStyle = G(0.16);
+    for (let i = 0; i < 160; i++) { const s = 1 + rnd() * 2.2; x.fillRect(rnd() * 1270, rnd() * 790, s * 1.8, s * 0.8); }
+    x.fillStyle = G(0.2); x.beginPath();
+    for (let i = 0; i < 26; i++) { const bx = 40 + rnd() * 1200, by = 40 + rnd() * 720; if (Math.hypot(bx - MX, by - MY) < 300 || Math.hypot(bx - HX, by - HY) < 90) continue; bonePath(x, bx, by, rnd() * PI, 9 + rnd() * 8, 3); }
+    x.fill();
+    x.strokeStyle = G(0.32); x.lineWidth = 8; x.strokeRect(-4, -4, 1288, 808);
+    return c;
+  })();
+  const LIGHT = (() => { const c = mkCv(128, 128), x = c.getContext('2d'), g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128); return c; })();
+  const DISC = (() => { const c = mkCv(256, 256), x = c.getContext('2d'), g = x.createRadialGradient(128, 128, 0, 128, 128, 128); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.75, 'rgba(255,255,255,0.85)'); g.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = g; x.fillRect(0, 0, 256, 256); return c; })();
+  const BAND = (() => {
+    const c = mkCv(512, 512), x = c.getContext('2d'), ri = 256 * 105 / 280, g = x.createRadialGradient(256, 256, ri, 256, 256, 256);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.1, 'rgba(255,255,255,0.6)'); g.addColorStop(0.8, 'rgba(255,255,255,0.38)'); g.addColorStop(0.96, 'rgba(255,255,255,0.95)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g; x.beginPath(); x.arc(256, 256, 256, 0, TAU); x.moveTo(256 + ri, 256); x.arc(256, 256, ri, 0, TAU, true); x.fill();
+    return c;
+  })();
+  const RING_R = 118;
+  const RING = (() => { const c = mkCv(256, 256), x = c.getContext('2d'); x.strokeStyle = '#fff'; x.lineWidth = 4; x.beginPath(); x.arc(128, 128, RING_R, 0, TAU); x.stroke(); return c; })();
+  const VIG = (() => { const c = mkCv(PW, PH), x = c.getContext('2d'), g = x.createRadialGradient(PW / 2, PH / 2, PW * 0.3, PW / 2, PH / 2, PW * 0.72); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,0.7)'); x.fillStyle = g; x.fillRect(0, 0, PW, PH); return c; })();
+
+  // =====================================================================================================
+  // ACTORS: the game's own rats and brute
+  // =====================================================================================================
+  function ent(body, x, y, facing) {
+    const e = { id: Math.random(), body, r: B[body].r, speed: B[body].speed, def: B[body], x, y, vx: 0, vy: 0, facing, adir: facing, state: 'move', st: 0, atk: null, dist: 0 };
+    return { e, a: PZ.Rigs.createAnim(e), P: { fill: G(1), detail: G(0), outline: null, lw: 2, scale: 1 }, alpha: 1, gone: false, hidden: false };
+  }
+  function moveRat(d, x, y, dt, face) {
+    const e = d.e, dx = x - e.x, dy = y - e.y;
+    e.vx = dt > 0 ? dx / dt : 0; e.vy = dt > 0 ? dy / dt : 0;
+    const sp = Math.hypot(e.vx, e.vy); if (sp > 1400) { e.vx *= 1400 / sp; e.vy *= 1400 / sp; }
+    e.dist += Math.hypot(dx, dy); e.x = x; e.y = y;
+    if (face !== undefined) e.facing = face; else if (sp > 25) e.facing = Math.atan2(e.vy, e.vx);
+    PZ.Rigs.updateAnim(d.a, e, x, y, dt);
+  }
+  function shatter(R, x, y, n) {
+    burst(R.F, x, y, n || 10, 230, 0.65, 3.6, { shard: true, drag: 3, col: 0.9 });
+    burst(R.F, x, y, 8, 140, 0.5, 2.2, { drag: 3, col: 0.6 });
+    ring(R.F, x, y, 4, 28, 0.35, 2, 0.8);
+  }
+  function camKeys(C, T) {
+    let i = 0; while (i < C.length - 2 && C[i + 1][0] <= T) i++;
+    const a = C[i], b = C[i + 1], u = smooth(seg(T, a[0], b[0]));
+    return [lerp(a[1], b[1], u), lerp(a[2], b[2], u), lerp(a[3], b[3], u)];
+  }
+
+  // =====================================================================================================
+  // THE TAKES
+  // =====================================================================================================
+  const TAKES = [];
+
+  // (A) OUT OF THE OSSUARY: a heap of bones; her brood bursts out; she heaves up through it and slams her ring
+  const RING_A = { kind: 'ring', r0: 105, r1: 280, windup: 0.6, strike: 0.12, recover: 0.6 };
+  // [world angle, distance, survives]: the two inside her ring's safe middle stand where her brood rises (75 px out, either flank)
+  const A_RATS = [[FACE + 1.1, 75, true], [FACE - 1.1, 75, true], [-0.35, 124, false], [PI + 0.35, 132, false], [FACE + 0.18, 141, false], [-2.0, 118, false]];
+  TAKES.push({
+    key: 'a', name: 'A · OUT OF THE OSSUARY (recommended)', len: 5.2, starts: [0, 1.9, 3.0], barsOut: [4.6, 5.2], title: 3.62,
+    desc: 'A heap of bones at the head of the hall, and a low rumble. The camera drifts up to it; the bones shiver. Six rats burst out and scatter, then stop and turn back. Her crown breaks the surface spike by spike and the bones slide off her; she heaves up, her flanks swelling and splitting open (her brood tell, overdone), and her eyes snap open. She rears into her ring wind-up, trembling, and SLAMS: the ring covers her real band (105 to 280 px). The four rats in the band shatter; the two in its safe middle live, and creep back into her flank slits. She settles into her idle, and the camera comes back to you. Repeat sightings start as the crown breaks the surface (1.9 s), the third at the rear-up (3.0 s).',
+    beats: [[0, 'a heap of bones'], [0.4, 'the bones shiver'], [1.3, 'her brood scatters'], [1.9, 'her crown breaks the surface'], [2.4, 'she heaves up'], [3.0, 'she rears'], [3.6, 'SLAM'], [3.85, 'the brood comes home'], [4.6, 'back to you']],
+    cues: [[0, 1.6, '[ a low rumble ]'], [1.3, 1.9, '[ squealing ]'], [2.4, 3.0, '[ bone grinding on bone ]'], [3.6, 4.2, '[ SLAM ]']],
+    cam: (T) => camKeys([[0, ...FIGHT_CAM], [0.4, ...FIGHT_CAM], [1.4, 640, 220, 1.35], [1.9, 640, 222, 1.4], [2.4, 640, 232, 1.42], [3.0, 640, 242, 1.3], [3.6, 640, 250, 1.25], [4.6, 640, 250, 1.2], [5.2, ...FIGHT_CAM]], T),
+    init(R) {
+      R.rats = A_RATS.map((sp, i) => Object.assign(ent('rat', MX, MY, sp[0]), { i, spec: sp, hidden: true }));
+      R.bones = makeBones();
+    },
+    events: [
+      [1.3, (R) => { burst(R.F, MX, MY, 18, 160, 0.7, 2.4, { col: 0.55, drag: 2.5 }); ring(R.F, MX, MY, 12, 60, 0.4, 2, 0.7); R.shake = Math.max(R.shake, 0.22); }],
+      [1.9, (R) => { burst(R.F, MX, MY, 16, 260, 0.6, 3, { shard: true, drag: 3.5, col: 0.85 }); R.shake = Math.max(R.shake, 0.2); }],
+      [2.4, (R) => {
+        burst(R.F, MX, MY, 26, 380, 0.7, 3.2, { shard: true, drag: 3, col: 0.9, r0: 30 }); burst(R.F, MX, MY, 22, 200, 0.9, 2.6, { drag: 2.5, col: 0.5, r0: 40 });
+        ring(R.F, MX, MY, 40, 96, 0.45, 3, 0.9); R.shake = Math.max(R.shake, 0.5); R.punch = 0.1; R.flash = 1;
+      }],
+      [3.6, (R) => {
+        big(R.F, 'band', MX, MY, 105, 280, 0.42, 0.95); big(R.F, 'wave', MX, MY, 110, 280, 0.6, 0.9);
+        burst(R.F, MX, MY, 40, 120, 0.8, 2.6, { col: 0.55, drag: 2.5, r0: 190 });
+        R.shake = 0.8; R.punch = 0.06; R.flash = 1.2;
+        for (const d of R.rats) if (!d.spec[2] && !d.gone) { d.gone = true; shatter(R, d.e.x, d.e.y); }
+        for (const b of R.bones) if (!b.gone && Math.hypot(b.x - MX, b.y - MY) > 100) { b.gone = true; burst(R.F, b.x, b.y, 4, 180, 0.5, 3, { shard: true, drag: 3, col: 0.85 }); }
+      }],
+    ],
+    step(T, R, dt) {
+      // the heap: it breathes with her under it, shivers (a pixel or two, never a jitter), then its bones slide
+      // and tumble down the mound's slope as she comes up through it
+      const breath = 1 + 0.014 * Math.sin(TAU * T * 0.42 - PI / 2) + 0.02 * smooth(seg(T, 1.6, 1.95));
+      const amp = 0.3 + 0.8 * seg(T, 0.4, 1.4) + 1.2 * pulse(T, 1.33, 0.12) + 0.5 * seg(T, 1.6, 1.9);
+      for (const b of R.bones) {
+        if (b.gone) continue;
+        const h = b.h, u = seg(T, h.ts, h.ts + 0.62), j = amp * (1 - u);
+        const e = 0.5 * smooth(u) + 0.5 * (1 - Math.pow(1 - u, 3)); // eases off the top, runs down, stops
+        b.x = MX + h.x0 * breath + Math.sin(T * 8.3 + h.ph) * 0.6 * j + h.dx * h.far * e;
+        b.y = MY + h.y0 * breath + Math.cos(T * 6.7 + h.ph * 1.7) * 0.5 * j + h.dy * h.far * e * 0.85;
+        b.a = h.a0 + Math.sin(T * 7.1 + h.ph) * 0.02 * j + h.spin * e;
+        b.sc = 1 + 0.12 * Math.sin(PI * u); // lifting as it tumbles
+      }
+      R.boneAlpha = 1 - seg(T, 3.9, 4.6);
+      R.mound = { alpha: 1 - seg(T, 1.95, 2.7), scale: breath * (1 + 0.25 * seg(T, 1.9, 2.7)) };
+      // her brood: out of the heap, scattered, turned back to her; they crouch as she rears; two go home
+      for (const d of R.rats) {
+        if (d.gone) continue;
+        const an = d.spec[0], dist = d.spec[1], surv = d.spec[2], tb = 1.3 + d.i * 0.035;
+        if (T < tb) { d.hidden = true; continue; }
+        d.hidden = false;
+        const u = seg(T, tb, tb + 0.42), c = Math.cos(an), s = Math.sin(an), side = d.i % 2 ? 1 : -1;
+        let rr = 8 + (dist - 8) * easeOut(u), wob = Math.sin(PI * u) * 14 * side, face = u < 1 ? an + side * 0.4 * Math.sin(PI * u) : an + PI;
+        d.P.scale = 1; d.alpha = 1;
+        if (surv) {
+          const t0 = 3.85 + d.i * 0.08, u2 = seg(T, t0, t0 + 0.6);
+          if (u2 >= 1) { d.gone = true; burst(R.F, d.e.x, d.e.y, 5, 50, 0.35, 1.8, { col: 0.5 }); continue; }
+          if (u2 > 0) { const sl = slitAt(d.i === 0 ? 1 : -1, R.M.size), ds = Math.hypot(sl[0] - MX, sl[1] - MY); rr = lerp(dist, ds, smooth(u2)); wob = 0; face = an + PI; d.P.scale = 1 - 0.5 * clamp((u2 - 0.45) / 0.55, 0, 1); d.alpha = 1 - clamp((u2 - 0.6) / 0.4, 0, 1); }
+        }
+        const e = d.e, tc = 3.0 + d.i * 0.03;
+        if (T >= tc && T < 3.6) { e.state = 'windup'; e.atk = B.rat.attack; e.adir = an + PI; e.st = T - tc; } else { e.state = 'move'; e.atk = null; e.st = 0; }
+        moveRat(d, MX + c * rr - s * wob, MY + s * rr + c * wob, dt, face);
+      }
+      // her
+      const o = { e: IDLE, add: {}, shut: 0, show: true, layer: T < 1.95 ? 'under' : 'mid' };
+      if (T < 2.4) {
+        o.add.size = -0.75 + 0.22 * smooth(seg(T, 1.9, 2.35));
+        o.shut = 1; o.add.fan = -0.15; o.spkF = 1.5;
+        o.mask = (i) => (T >= 1.9 + RANK[i] * 0.045 ? 1 : 0);
+        o.add.shake = 0.5 * seg(T, 1.85, 2.0);
+      } else if (T < 3.0) {
+        o.add.sf = 3.0; o.add.sz = 0.3; // up past her size, and back
+        const h = seg(T, 2.4, 2.52) * (1 - seg(T, 2.7, 3.0));
+        o.add.hL = o.add.hR = 1.7 * h;
+        o.oL = o.oR = 2.0 * Math.sin(PI * seg(T, 2.44, 3.0));
+        o.shut = T < 2.46 ? 1 : 0;
+        o.add.maw = 0.6 * seg(T, 2.45, 2.55) * (1 - seg(T, 2.7, 2.95)); o.add.eye = 0.4 * pulse(T, 2.55, 0.12);
+      } else {
+        o.e = atkE(T, 3.0, RING_A);
+        if (T >= 3.8 && T < 4.6) o.oL = o.oR = 0.9 * Math.sin(PI * seg(T, 3.8, 4.6)); // her slits part to take the two back
+      }
+      return o;
+    },
+  });
+
+  // (B) THE BROOD COMES HOME: the hall's dead rats rise, stream to the head of the hall and swell into her
+  TAKES.push({
+    key: 'b', name: 'B · THE BROOD COMES HOME', len: 5.5, starts: [0, 2.2, 3.3], barsOut: [4.9, 5.5], title: 3.65,
+    desc: 'The hall, wide, with fourteen dim rat corpses about it. A low bell. The corpses twitch, get up and stream to the head of the hall, where they pile into a writhing mound. The mound swells into her body and heaves; her crown fans out and her eyes open. She SCREAMS (her phase-turn pose: maw open, shaking), with an inverting flash, a shockwave and roar lines, as the camera pushes in. Then it pulls back to you. Repeat sightings start as the mound swells (2.2 s), the third just before the scream (3.3 s).',
+    beats: [[0, 'the hall, and its dead'], [0.6, 'a low bell'], [1.0, 'the dead twitch'], [1.3, 'they come home'], [2.2, 'the mound swells into her'], [3.0, 'her crown, her eyes'], [3.6, 'SHE SCREAMS'], [4.8, 'back to you']],
+    cues: [[0.6, 1.5, '[ a low bell ]'], [1.2, 2.2, '[ scrabbling claws ]'], [2.3, 3.0, '[ a wet heave ]'], [3.6, 4.5, '[ a scream ]']],
+    cam: (T) => camKeys([[0, 640, 405, 0.95], [0.7, 640, 405, 0.95], [1.6, 640, 340, 1.0], [2.3, 640, 268, 1.25], [3.6, 640, 258, 1.32], [3.9, 640, 250, 1.5], [4.8, 640, 250, 1.45], [5.5, ...FIGHT_CAM]], T),
+    init(R) {
+      const rnd = rng(23), C = [];
+      while (C.length < 14) {
+        const x = 90 + rnd() * 1100, y = 100 + rnd() * 530;
+        if (Math.hypot(x - HX, y - HY) < 150 || Math.hypot(x - MX, y - MY) < 120 || C.some((c) => Math.hypot(c.x0 - x, c.y0 - y) < 80)) continue;
+        C.push({ x0: x, y0: y });
+      }
+      R.rats = C.map((c, i) => {
+        const sa = (i / 14) * TAU + rnd() * 0.3, rad = 10 + rnd() * 24;
+        c.sx = MX + Math.cos(sa) * rad; c.sy = MY + Math.sin(sa) * rad * 0.8; c.sa = sa;
+        const L = Math.hypot(c.sx - c.x0, c.sy - c.y0);
+        c.dur = clamp(L / 520, 0.45, 1.2); c.tS = Math.max(1.0, 2.15 - c.dur - rnd() * 0.35);
+        c.nx = -(c.sy - c.y0) / L; c.ny = (c.sx - c.x0) / L; c.bend = (rnd() - 0.5) * 60;
+        c.f0 = rnd() * TAU; c.dir = Math.atan2(c.sy - c.y0, c.sx - c.x0);
+        const d = Object.assign(ent('rat', c.x0, c.y0, c.f0), { i, c });
+        d.P.fill = G(0.58); d.P.scale = 0.92;
+        return d;
+      });
+      R.bones = [];
+    },
+    events: [
+      [0.6, (R) => { big(R.F, 'wave', MX, MY, 30, 260, 1.4, 0.3); }],
+      [2.2, (R) => { burst(R.F, MX, MY, 16, 150, 0.8, 2.4, { col: 0.5, drag: 2.5, r0: 20 }); R.shake = Math.max(R.shake, 0.2); }],
+      [2.45, (R) => { ring(R.F, MX, MY, 30, 70, 0.4, 2, 0.6); }],
+      [3.0, (R) => { ring(R.F, MX, MY, 40, 90, 0.45, 2.5, 0.8); R.flash = 0.6; }],
+      [3.6, (R) => {
+        R.inv = INV_T; big(R.F, 'wave', MX, MY, 60, 280, 0.65, 0.9);
+        burst(R.F, MX, MY, 30, 330, 0.8, 2.4, { drag: 2.5, col: 0.8, r0: 50 });
+        R.shake = 0.85; R.punch = 0.08; R.flash = 1.2;
+      }],
+      [3.95, (R) => { big(R.F, 'wave', MX, MY, 60, 240, 0.6, 0.45); }],
+    ],
+    step(T, R, dt) {
+      for (const d of R.rats) {
+        if (d.gone) continue;
+        const c = d.c;
+        let x, y, face, dead = 1, scale = 0.92;
+        if (T < c.tS) {
+          x = c.x0; y = c.y0; face = c.f0;
+          if (T >= 0.6) { const tw = Math.max(0, Math.sin(T * 2.6 + d.i * 1.9)); face += 0.35 * Math.sin(T * 19 + d.i) * tw * seg(T, 0.6, 0.9); }
+          const tR = c.tS - 0.2;
+          if (T >= tR) { const u = seg(T, tR, c.tS); dead = 1 - u; scale = lerp(0.92, 1, u); face = c.f0 + V.angDiff(c.f0, c.dir) * u; }
+        } else if (T < c.tS + c.dur) {
+          const s = smooth(seg(T, c.tS, c.tS + c.dur)), w = Math.sin(PI * s) * c.bend;
+          x = lerp(c.x0, c.sx, s) + c.nx * w; y = lerp(c.y0, c.sy, s) + c.ny * w; dead = 0; scale = 1;
+        } else {
+          x = c.sx + Math.cos(T * 9 + d.i) * 3; y = c.sy + Math.sin(T * 11 + d.i * 2) * 3; dead = 0; scale = 1;
+          face = c.sa + PI / 2 + Math.sin(T * 5 + d.i) * 0.9; // writhing round the mound
+        }
+        const ua = seg(T, 2.25 + d.i * 0.03, 2.8 + d.i * 0.03);
+        if (ua >= 1) { d.gone = true; continue; }
+        if (ua > 0) { x = lerp(x, MX, ua * 0.75); y = lerp(y, MY, ua * 0.75); scale *= Math.max(0.5, 1 - ua); }
+        d.alpha = 1 - clamp((ua - 0.4) / 0.6, 0, 1);
+        d.P.fill = G(1 - 0.42 * dead); d.P.scale = scale;
+        moveRat(d, x, y, dt, face);
+      }
+      const o = { e: IDLE, add: {}, shut: 1, show: T >= 2.15, layer: 'top' };
+      if (T < 3.0) {
+        const hp = pulse(T, 2.45, 0.1) + pulse(T, 2.8, 0.1);
+        o.add.size = -0.5 + 0.5 * smooth(seg(T, 2.2, 2.95)) + 0.06 * hp;
+        o.add.hL = o.add.hR = 1.4 * hp;
+        o.add.shake = 0.6 * seg(T, 2.15, 2.4) * (1 - seg(T, 2.85, 3.0));
+        o.add.fan = -0.3; o.mask = () => 0;
+      } else if (T < 3.6) {
+        o.mask = (i) => (T >= 3.0 + RANK[i] * 0.028 ? 1 : 0); o.spkF = 1.6;
+        o.add.fan = 0.2 * Math.sin(PI * seg(T, 3.0, 3.5));
+        o.shut = T < 3.18 ? 1 : 0; o.add.eye = 0.4 * pulse(T, 3.3, 0.12);
+      } else if (T < 4.7) { o.e = SCREAM_E; o.scream = true; o.shut = 0; }
+      else o.shut = 0;
+      return o;
+    },
+  });
+
+  // (C) LABOR: she sleeps; two heaves; one rat squirms out and runs to you; a scream; she bursts and it crumbles
+  const BLAST_C = { kind: 'blast', R: 150, windup: 0.5, strike: 0.1, recover: 0.6 };
+  const C_AN = FACE + 1.1, C_SL = slitAt(1, 1), C_P1 = [C_SL[0] + Math.cos(C_AN) * 26, C_SL[1] + Math.sin(C_AN) * 26];
+  const C_FEET = [HX - 6, HY - B.brute.r - B.rat.r - 7], C_CTL = [500, 470];
+  TAKES.push({
+    key: 'c', name: 'C · LABOR', len: 5.4, starts: [0, 1.7, 3.35], barsOut: [4.8, 5.4], title: 4.1,
+    desc: 'Tight on her: curled up asleep, crown folded, eyes shut, one slow, huge breath. A heave, and a groan; a bigger one, and one flank splits and a single rat squirms out. The camera follows it down the hall to your host, where it sniffs at your feet. A scream from off-screen: the camera whips back. She draws in and bursts, a ring at her real blast radius (150 px), and at your feet the rat crumbles to bone. Repeat sightings start just before the second heave (1.7 s), the third at the scream (3.35 s).',
+    beats: [[0, 'she sleeps'], [1.0, 'a heave'], [1.9, 'a bigger one: a flank splits'], [2.35, 'one rat, down the hall'], [3.3, 'it sniffs at you'], [3.45, 'a scream'], [3.6, 'she draws in'], [4.1, 'she bursts'], [4.6, 'back to you']],
+    cues: [[0, 0.9, '[ slow breathing ]'], [1.0, 1.7, '[ a groan ]'], [1.9, 2.6, '[ a deeper groan, a wet tear ]'], [3.25, 3.45, '[ sniff, sniff ]'], [3.45, 4.1, '[ a scream, off-screen ]']],
+    cam(T, R) {
+      const k = camKeys([[0, 640, 262, 2.0], [1.9, 640, 262, 2.1], [2.3, 640, 380, 1.25], [3.8, 640, 380, 1.25], [4.5, 640, 380, 1.22], [5.2, ...FIGHT_CAM]], T);
+      const w = smooth(seg(T, 1.98, 2.3)) * (1 - smooth(seg(T, 3.5, 3.75)));
+      if (w <= 0 || !R.ratPos) return k;
+      const f = [R.ratPos[0], R.ratPos[1] - 24, lerp(2.1, 1.1, smooth(seg(T, 2.3, 3.3)))];
+      return [lerp(k[0], f[0], w), lerp(k[1], f[1], w), lerp(k[2], f[2], w)];
+    },
+    init(R) {
+      const d = Object.assign(ent('rat', C_SL[0], C_SL[1], C_AN), { i: 0, hidden: true });
+      R.rats = [d]; R.bones = []; R.ratPos = null;
+    },
+    events: [
+      [1.05, (R) => { burst(R.F, MX, MY + 20, 8, 60, 0.8, 2, { col: 0.35, drag: 2 }); }],
+      [1.95, (R) => { ring(R.F, C_SL[0], C_SL[1], 6, 34, 0.4, 2, 0.8); R.shake = Math.max(R.shake, 0.25); }],
+      [2.0, (R) => { burst(R.F, C_SL[0], C_SL[1], 12, 110, 0.5, 2, { ang: C_AN, spread: 1.6, drag: 3, col: 0.7 }); }],
+      [3.45, (R) => { R.shake = Math.max(R.shake, 0.3); }],
+      [4.1, (R) => {
+        big(R.F, 'disc', MX, MY, 40, 150, 0.3, 0.9); big(R.F, 'wave', MX, MY, 150, 150, 0.45, 1); big(R.F, 'wave', MX, MY, 150, 280, 0.7, 0.4);
+        burst(R.F, MX, MY, 28, 340, 0.7, 3, { shard: true, drag: 3, col: 0.85, r0: 40 });
+        R.shake = 0.75; R.punch = 0.08; R.flash = 1.2;
+      }],
+      [4.25, (R) => { const d = R.rats[0]; if (!d.gone) { d.gone = true; shatter(R, d.e.x, d.e.y, 14); } }],
+    ],
+    step(T, R, dt) {
+      const d = R.rats[0];
+      if (!d.gone) {
+        if (T < 1.98) d.hidden = true;
+        else {
+          d.hidden = false;
+          let x, y, face, scale = 1;
+          if (T < 2.35) { // squirming out of the slit
+            const u = easeOut(seg(T, 1.98, 2.35));
+            x = lerp(C_SL[0], C_P1[0], u); y = lerp(C_SL[1], C_P1[1], u); face = C_AN + Math.sin(T * 30) * 0.55 * (1 - u); scale = lerp(0.35, 1, u);
+          } else if (T < 3.3) { // down the hall to you
+            const s = smooth(seg(T, 2.35, 3.3)), v = 1 - s;
+            x = v * v * C_P1[0] + 2 * v * s * C_CTL[0] + s * s * C_FEET[0]; y = v * v * C_P1[1] + 2 * v * s * C_CTL[1] + s * s * C_FEET[1];
+          } else { // sniffing at your feet
+            const ah = Math.atan2(HY - C_FEET[1], HX - C_FEET[0]), k = Math.sin(T * 14) * 2.5;
+            x = C_FEET[0] + Math.cos(ah) * k; y = C_FEET[1] + Math.sin(ah) * k; face = ah + Math.sin(T * 21) * 0.3;
+          }
+          d.P.scale = scale;
+          moveRat(d, x, y, dt, face);
+        }
+        R.ratPos = d.hidden ? null : [d.e.x, d.e.y];
+      }
+      const o = { e: IDLE, add: {}, shut: 0, show: true, layer: 'mid' };
+      if (T < 3.4) {
+        o.shut = 1; o.add.fan = -0.35; o.mask = () => 0.72; // curled up: the crown folded
+        const br = 0.06 * Math.sin((TAU * T) / 3.2 - PI / 2), h1 = pulse(T, 1.08, 0.16), h2 = pulse(T, 1.95, 0.18);
+        o.add.size = br + 0.07 * h1 + 0.13 * h2;
+        o.add.hL = 1.2 * h1 + 2.6 * h2; o.add.hR = 1.2 * h1 + 1.2 * h2;
+        o.add.shake = 0.5 * h1 + 1.0 * h2; o.add.maw = 0.25 * h1 + 0.4 * h2;
+        o.oL = 2.0 * seg(T, 1.9, 2.02) * (1 - seg(T, 2.4, 3.0));
+      } else if (T < 3.6) { o.e = SCREAM_E; o.scream = true; }
+      else o.e = atkE(T, 3.6, BLAST_C);
+      return o;
+    },
+  });
+
+  // =====================================================================================================
+  // THE PLAYER: one canvas, a take at a time
+  // =====================================================================================================
+  const cv = document.getElementById('cv'), titleEl = document.getElementById('title'), cueEl = document.getElementById('cue'), descEl = document.getElementById('desc');
+  const SEEN = ['first sighting', 'repeat (short)', 'third+'];
+  const R = { ctx: cv.getContext('2d'), take: null, seen: clamp(Number(qs.get('seen')) || 0, 0, 2), T: 0, T0: 0, clock: 0, hold: 0.8 };
+  const takeBtns = [], seenBtns = [];
+  const ctl = document.getElementById('ctl');
+  const button = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; ctl.appendChild(b); return b; };
+  const gap = () => { const s = document.createElement('span'); s.className = 'sep'; ctl.appendChild(s); };
+  for (const take of TAKES) if (!ONLY || ONLY === take.key) takeBtns.push([take, button(take.name, () => pick(take))]);
+  gap();
+  SEEN.forEach((s, i) => seenBtns.push(button(s, () => { R.seen = i; restart(); })));
+  gap();
+  button('skip to the fight', () => skip());
+  button('restart', () => restart());
+  cv.addEventListener('click', () => restart());
+  if (document.addEventListener) document.addEventListener('keydown', (ev) => { // (guarded: the headless check stubs no document events)
+    const k = ev.key;
+    const i = '123'.indexOf(k) >= 0 ? '123'.indexOf(k) : 'abc'.indexOf(k);
+    if (k.length === 1 && i >= 0 && TAKES[i] && (!ONLY || ONLY === TAKES[i].key)) pick(TAKES[i]);
+    else if (k === 'r') { R.seen = (R.seen + 1) % 3; restart(); }
+    else if (k === 's') skip();
+    else if (k === ' ') { restart(); if (ev.preventDefault) ev.preventDefault(); }
+  });
+  function syncUi() {
+    for (const [t, b] of takeBtns) b.className = t === R.take ? 'on' : '';
+    seenBtns.forEach((b, i) => { b.className = i === R.seen ? 'on' : ''; });
+    descEl.textContent = R.take.desc;
+  }
+  function pick(take) { R.take = take; restart(); }
+  function restart() {
+    const take = R.take;
+    R.T0 = take.starts[R.seen] || 0; R.T = R.T0; R.hold = 0.8; R.skipped = false;
+    R.events = take.events.slice().sort((a, b) => a[0] - b[0]); R.ei = 0;
+    while (R.ei < R.events.length && R.events[R.ei][0] < R.T0) R.ei++;
+    R.F = fxNew(); R.mo = { ch: {}, was: 'move', M: { spk: [] } }; R.mt = 3.1;
+    R.shake = 0; R.punch = 0; R.flash = 0; R.inv = 0; R.fight = false; R.real = null; R.boneAlpha = 1; R.mound = null; R.view = { k: BASE, ox: 0, oy: 0 };
+    R.host = ent('brute', HX, HY, -PI / 2);
+    R.rats = []; R.bones = [];
+    take.init(R);
+    R.o = take.step(R.T, R, 0); R.M = solveMo(R, R.o, 0); R.cam = take.cam(R.T, R);
+    syncUi();
+  }
+  // the handoff: from here on she is the game's own RIG.mother, as the fight starts her
+  function enterFight() {
+    R.fight = true;
+    const e = { id: 0, body: 'mother', def: B.mother, r: MR, speed: B.mother.speed, x: MX, y: MY, vx: 0, vy: 0, facing: FACE, adir: FACE, state: 'move', st: 0, atk: null, stunT: 0, phase: 1, summonT: 2.5, broodN: 0, dist: 0, angry: false };
+    const a = PZ.Rigs.createAnim(e); a.t = R.mt;
+    R.real = { e, a }; R.rats = []; R.bones = [];
+  }
+  function skip() {
+    const take = R.take;
+    R.T = take.len; R.ei = R.events.length; R.F = fxNew(); R.hold = 2.0; R.skipped = true; R.shake = 0; R.punch = 0; R.flash = 0; R.inv = 0;
+    enterFight(); R.cam = take.cam(take.len, R);
+  }
+
+  function step(dt) {
+    const take = R.take;
+    R.T += dt; R.clock += dt;
+    if (R.T > take.len + R.hold) restart();
+    const T = R.T;
+    R.mt += dt;
+    while (R.ei < R.events.length && R.events[R.ei][0] <= T) { R.events[R.ei][1](R); R.ei++; }
+    if (T < take.len) { R.o = take.step(T, R, dt); R.M = solveMo(R, R.o, dt); }
+    else { if (!R.fight) enterFight(); PZ.Rigs.updateAnim(R.real.a, R.real.e, MX, MY, dt); }
+    PZ.Rigs.updateAnim(R.host.a, R.host.e, HX, HY, dt);
+    R.cam = take.cam(Math.min(T, take.len), R);
+    stepFx(R.F, dt);
+    R.shake = Math.max(0, R.shake - dt * 1.7); R.punch *= Math.exp(-dt * 7); R.flash *= Math.exp(-dt * 4); R.inv = Math.max(0, R.inv - dt);
+  }
+
+  // DOM text over the canvas: the title card and the sound cues (never canvas text redrawn per frame)
+  const domState = { title: -1, ty: -1, cue: null, cueOp: -1 };
+  function syncDom() {
+    const take = R.take, T = R.T, tt = take.title;
+    let op = R.skipped ? 0 : seg(T, tt, tt + 0.3) * (1 - seg(T, tt + 1.4, tt + 1.9));
+    op = Math.round(op * 50) / 50;
+    if (op !== domState.title) { domState.title = op; titleEl.style.opacity = String(op); }
+    const ty = Math.round((1 - easeOut(seg(T, tt, tt + 0.5))) * 12);
+    if (ty !== domState.ty) { domState.ty = ty; titleEl.style.transform = 'translateY(' + ty + 'px)'; }
+    let cue = null, cop = 0;
+    if (!R.skipped && T < take.len) for (const c of take.cues) if (T >= c[0] && T < c[1]) { cue = c[2]; cop = seg(T, c[0], c[0] + 0.15) * (1 - seg(T, c[1] - 0.25, c[1])); }
+    if (cue !== domState.cue) { domState.cue = cue; cueEl.textContent = cue || ''; }
+    cop = Math.round(cop * 50) / 50;
+    if (cop !== domState.cueOp) { domState.cueOp = cop; cueEl.style.opacity = String(cop); }
+  }
+
+  // roar lines: each a rotated rectangle (a fillRect under a turned transform: no path geometry)
+  function roar(ctx, T, V3) {
+    const u = T - 3.6, fade = 1 - seg(T, 4.25, 4.6);
+    if (u < 0 || fade <= 0) return;
+    for (let w = 0; w < 2; w++) {
+      const ph = (u * 1.7 + w * 0.5) % 1, r0 = 72 + ph * 128, len = 8 + 16 * (1 - ph);
+      ctx.fillStyle = G(0.92 * (1 - ph) * fade);
+      for (let i = 0; i < 16; i++) {
+        const an = (i / 16) * TAU + w * 0.2 + Math.sin(i * 7.1) * 0.08, c = Math.cos(an) * V3.k, sn = Math.sin(an) * V3.k;
+        ctx.setTransform(c, sn, -sn, c, V3.ox + V3.k * MX, V3.oy + V3.k * MY); ctx.fillRect(r0, -1.25, len, 2.5);
+      }
+    }
+    ctx.setTransform(V3.k, 0, 0, V3.k, V3.ox, V3.oy);
+  }
+  // a rat: faded (not shrunk to nothing) as it goes, its tail hidden while it is small or fading
+  function drawRat(ctx, d) {
+    if (d.gone || d.hidden || d.alpha < 0.03) return;
+    const ch = d.a.chain, hide = d.P.scale < 0.8 || d.alpha < 1;
+    if (hide) d.a.chain = null;
+    if (d.alpha < 1) ctx.globalAlpha = d.alpha;
+    PZ.Rigs.draw(ctx, d.a, d.e, d.P, 1);
+    ctx.globalAlpha = 1; d.a.chain = ch;
+  }
+
+  function render() {
+    const ctx = R.ctx, take = R.take, T = R.T, c = R.cam;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, PW, PH);
+    const sh = R.shake * R.shake * 14, sx = sh * PZ.noise1(R.clock * 26), sy = sh * PZ.noise1(R.clock * 26 + 91.7);
+    const k = BASE * c[2] * (1 + R.punch);
+    const V3 = R.view; V3.k = k; V3.ox = PW / 2 - (c[0] + sx) * k; V3.oy = PH / 2 - (c[1] + sy) * k;
+    ctx.setTransform(k, 0, 0, k, V3.ox, V3.oy);
+    ctx.drawImage(FLOOR, -FM, -FM, 1280 + 2 * FM, 800 + 2 * FM);
+    // a pool of light at the head of the hall
+    ctx.globalAlpha = clamp(0.09 + 0.22 * R.flash, 0, 0.4); ctx.drawImage(LIGHT, MX - 260, MY - 260, 520, 520); ctx.globalAlpha = 1;
+    if (R.fight) PZ.Rigs.draw(ctx, R.real.a, R.real.e, ENEMY, 1);
+    else {
+      const o = R.o, rats = () => { for (const d of R.rats) drawRat(ctx, d); };
+      drawMound(ctx, R);
+      if (o.layer === 'under') { if (o.show) drawMother(ctx, R); drawBones(ctx, R); rats(); }
+      else if (o.layer === 'top') { drawBones(ctx, R); rats(); if (o.show) drawMother(ctx, R); }
+      else { drawBones(ctx, R); if (o.show) drawMother(ctx, R); rats(); }
+    }
+    PZ.Rigs.draw(ctx, R.host.a, R.host.e, PLAYER, 1);
+    if (take.key === 'b' && !R.fight) roar(ctx, T, V3);
+    drawFx(ctx, R.F, V3);
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
+    ctx.drawImage(VIG, 0, 0);
+    // the letterbox
+    const bin = R.skipped ? 0 : seg(T - R.T0, 0, 0.5), bout = 1 - seg(T, take.barsOut[0], take.barsOut[1]);
+    const bh = Math.round(62 * smooth(Math.min(bin, bout)));
+    if (bh > 0) { ctx.fillStyle = '#0a0a0a'; ctx.fillRect(0, 0, PW, bh); ctx.fillRect(0, PH - bh, PW, bh); }
+    // the one line of canvas text: the beat and the time
+    let beat = take.beats[0][1];
+    for (const b of take.beats) if (T >= b[0]) beat = b[1];
+    if (T >= take.len) beat = R.skipped ? 'skipped: the fight begins' : 'the fight begins';
+    ctx.font = '12px Consolas, monospace'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = 'rgba(232,224,204,0.6)';
+    ctx.fillText(take.key.toUpperCase() + '  ·  ' + beat + '  ·  ' + T.toFixed(1) + ' s', 14, PH - 18);
+  }
+
+  let last = 0;
+  function frame(now) {
+    const dt = (last ? Math.min(0.05, (now - last) / 1000) : 1 / 60) * RATE; last = now;
+    step(dt); render(); syncDom();
+    if (!STILL) requestAnimationFrame(frame);
+  }
+  const first = TAKES.find((t) => t.key === (ONLY || qs.get('take'))) || TAKES[0];
+  pick(first);
+  if (STILL) {
+    // headless: run the take(s) to ?t= seconds (every take when no ?only=), skipping if ?skip=1
+    const t0 = Number(qs.get('t') || 3), list = ONLY ? [first] : TAKES;
+    for (const take of list) {
+      pick(take); last = 0;
+      for (let i = 0; i < t0 * 60; i++) { frame(i * (1000 / 60)); if (i === 30 && qs.get('skip') === '1') skip(); }
+    }
+  } else requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
