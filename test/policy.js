@@ -12,7 +12,7 @@ const PRIOR = {
   gore: 1.2, momentum: 1.2, shrapnel: 1.1, bulwark: 1.1, grudge: 0.9, bloom: 0.9, pain: 0.9, chain: 0.85,
   cleave: 0.8, quick: 0.8, lightstep: 0.5, entrance: 0.7, overkill: 0.7, tithe: 0.6, concussion: 0.5, carto: 0.45,
   vamp: 0.4, executioner: 0.4, retaliate: 0.35, robber: 0.35, legion: 0, skewer: 0.2, ricochet: 0.3,
-  volley: 0.4, knell: 0.5, standfast: 1.0, masque: 0.5, misdirect: 0.75, counter: 0.7, spite: 0.2, payload: 0.1,
+  volley: 0.4, knell: 0.5, standfast: 1.0, masque: 0.5, misdirect: 0.75, spite: 0.8, payload: 0.1,
   // the bot never eats a husk, leaps to one or sells a perk: these are worth little to it
   carrion: 0.3, leap: 0.3,
   // curses, softened (2026-12): all mild for the bot now; kept negative, so a bargain is still weighed as a cost

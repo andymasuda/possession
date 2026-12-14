@@ -462,9 +462,9 @@
     s.parryCd = 0;
     const host = p.body !== 'spirit';
     const m = s.mods;
+    if (m.spite) s.spiteReady = true; // En Garde (id spite): your next strike, in this body or the next one, deals +2
     if (host) {
       p.cd = 0; p.reaperReady = false; // the counter: your next attack is ready now
-      if (m.counter) p.counterReady = true;
       if (m.standFast) { p.rot = 0; ev(s, 'heal', { id: p.id, x: p.x, y: p.y }); }
     }
     // consecutive parries climb (world time: standing still keeps the streak)
@@ -490,7 +490,6 @@
       if (!src.def.unkillable) src.provokeT = (m.misdirect ? 6 : 3) + stun;
       if (m.misdirect) src.misdirected = true;
     } else if (!src.noReel) bossReel(s, src); // (the risen King does not reel from one parried blow: his poise does)
-    if (!host && m.spite && !src.def.unkillable && !src.painMark) { src.painMark = true; ev(s, 'mark', { id: src.id, x: src.x, y: src.y }); }
     if (!src.def.heavy) { src.kx += Math.cos(a) * 340; src.ky += Math.sin(a) * 340; src.knockT = 0.22; }
     const dmg = host ? b.parryHostDamage : b.parryDamage;
     if (dmg > 0) damage(s, src, dmg, p, Math.cos(a), Math.sin(a), 0, { cause: 'a parry' });
@@ -646,7 +645,7 @@
     e.momentumHit = false;
     e.strikeBonus = 0;
     if (e.retaliateReady) { e.strikeBonus = 2; e.retaliateReady = false; }
-    if (e.counterReady) { e.strikeBonus += 2; e.counterReady = false; } // Counter: the strike a parry readied
+    if (e.isPlayer && s.spiteReady) { e.strikeBonus += 2; s.spiteReady = false; } // En Garde (id spite): the strike any parry readied (it took in Counter)
     if (e.isPlayer && s.mods.momentum) {
       const sp = Math.sqrt(e.vx * e.vx + e.vy * e.vy);
       e.momentumHit = sp >= e.speed * 0.8;

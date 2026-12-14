@@ -45,7 +45,7 @@
     { id: 'afterimage', name: 'Afterimage', tag: 'wraith', rarity: 'common', desc: 'Ejection grace lasts 2 s.', apply: (m) => { m.ejectInvuln = Math.max(m.ejectInvuln || 0, 2); } },
     { id: 'ward', name: 'Ward', tag: 'wraith', rarity: 'rare', desc: 'The first hit on your spirit this run is blocked.', apply: (m) => { m.ward = true; } },
     { id: 'calm', name: 'Calm Dead', tag: 'wraith', rarity: 'rare', desc: 'Against your spirit, enemy wind-ups are 40% longer.', apply: (m) => { m.calmDead = true; } },
-    { id: 'spite', name: 'Spite', tag: 'wraith', parry: true, rarity: 'common', desc: 'A parry as a spirit marks the attacker: your next hit on it deals +2 damage.', apply: (m) => { m.spite = true; } },
+    { id: 'spite', name: 'En Garde', tag: 'wraith', parry: true, rarity: 'common', desc: 'After you parry, your next strike deals +2 damage.', apply: (m) => { m.spite = true; } },
     { id: 'clock', name: 'Stopped Clock', tag: 'wraith', rarity: 'common', parry: true, desc: 'Your parries stay open 60% longer.', apply: (m) => { m.parryWindowMul *= 1.6; } },
     { id: 'pain', name: 'Phantom Pain', tag: 'wraith', rarity: 'common', desc: 'Enemies your spirit passes through are marked: your next hit on each deals +2 damage.', apply: (m) => { m.phantomPain = true; } },
     // ---- Carnage: kills that cause kills ----
@@ -56,7 +56,6 @@
     { id: 'lightstep', name: 'Light Step', tag: 'carnage', rarity: 'common', desc: 'Hosts move 15% faster.', apply: (m) => { m.hostSpeedMul *= 1.15; } },
     { id: 'concussion', name: 'Concussion', tag: 'carnage', rarity: 'common', desc: 'Every stun you cause lasts 1 s longer.', apply: (m) => { m.concussion = true; } },
     { id: 'executioner', name: 'Executioner', tag: 'carnage', rarity: 'common', desc: 'Your hits deal +1 damage to enemies below half HP.', apply: (m) => { m.executioner = true; } },
-    { id: 'counter', name: 'Counter', tag: 'carnage', parry: true, rarity: 'common', desc: 'After your host parries, its next strike deals +2 damage.', apply: (m) => { m.counter = true; } },
     { id: 'pyre', name: 'Pyre', tag: 'carnage', rarity: 'common', desc: 'A husk that fades unworn bursts, dealing 1 damage around it.', apply: (m) => { m.pyre = true; } },
     { id: 'throes', name: 'Death Throes', tag: 'carnage', rarity: 'rare', desc: 'When your host dies, it makes one last attack toward your aim, at full damage.', apply: (m) => { m.deathThroes = true; } },
     { id: 'overkill', name: 'Overkill', tag: 'carnage', rarity: 'rare', desc: 'Excess damage from your killing blows leaps to the nearest enemy.', apply: (m) => { m.overkill = true; } },
@@ -122,7 +121,7 @@
       rangeMul: 1, cdMul: 1, dmgMul: 1, doorsAdd: 0, hostSpeedMul: 1, maxHpAdd: 0, extraElites: 0, hunger: false,
       swapCdMul: 1, swapCdFlat: 0,
       noSwap: false, ownHuskAdd: 0, foreignHuskSub: 0, // natures
-      masque: false, standFast: false, misdirect: false, spite: false, counter: false, payload: false, // Masquerade, parry perks, blast form
+      masque: false, standFast: false, misdirect: false, spite: false, payload: false, // Masquerade, parry perks, blast form
       lantern: false, blackTongue: false, ejectGraceMul: 1, hollowBones: false, parryWindowMul: 1, parryCdMul: 1,
       swiftPossess: false, freshStart: false, entrance: false, freshBlood: false,
       grudge: false, bulwark: false, secondSkin: false, ossify: false, retaliate: false,

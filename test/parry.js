@@ -271,8 +271,7 @@ function parryBrute(body, ids) {
   return { s, br, evs, p: s.player };
 }
 {
-  const r = parryBrute('rat', ['counter']);
-  check('Counter: a host parry readies a strike worth +2', r.p.counterReady === true, 'counterReady=' + r.p.counterReady);
+  check('Counter is folded into En Garde (id spite)', !PZ.PERK_BY_ID.counter);
 }
 {
   const s = setup('brute'); grant(s, 'standfast');
@@ -405,7 +404,12 @@ function masqueScene(perk, opts) {
 }
 {
   const r = parryBrute('spirit', ['spite']);
-  check('Spite: a spirit parry marks the attacker', r.br.painMark === true);
+  check('En Garde: a spirit parry readies +2 on your next strike', r.s.spiteReady === true && !r.br.painMark, 'ready=' + r.s.spiteReady);
+  const h = parryBrute('rat', ['spite']);
+  G.beginAttack(h.s, h.p, 0);
+  check('  so does a host parry, and the next strike carries it (once)', h.p.strikeBonus === 2 && !h.s.spiteReady, 'bonus=' + h.p.strikeBonus);
+  const n = parryBrute('rat', []);
+  check('  without En Garde, a parry readies nothing', !n.s.spiteReady);
 }
 {
   const r = parryBrute('rat', ['misdirect']);
