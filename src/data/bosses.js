@@ -38,6 +38,11 @@
         if (e.phase === 2 && extra && e.atk.kind === 'blast') {
           for (let i = 0; i < 10; i++) G.spawnProj(s, e.x, e.y, (i / 10) * V.TAU + s.t, 300, 7, 1, 'enemy', e.id, 90);
         }
+        // the moment a lurch ends she charges her next attack: never a second lurch, but her blast close in, else her ring
+        if (e.pattern === 'lurch' && e.alive && s.player.alive && !(e.stunT > 0)) {
+          const near = V.dist(s.player.x, s.player.y, e.x, e.y) < 165;
+          bossBegin(s, e, near ? e.blastAtk : e.ringAtk, near ? 'blast' : 'ring');
+        }
       };
       s.bossUnits.push(m);
     } else if (s.act === 2) {

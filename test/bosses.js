@@ -68,6 +68,25 @@ function firstStrike(s, m, dist) {
   check('circling her closely, she soon lurches at you', firstLurchAt >= 0 && blastsBefore <= 4, 'blasts before the lurch=' + blastsBefore);
   check('  and the lurch leads its aim along your orbit', leadOk, 'aim ahead by ' + leadBy.toFixed(2) + ' rad');
 }
+{
+  // the moment a lurch ends she charges her next attack, and it is never a second lurch
+  const s = bossFloor(4); const m = s.bossUnits[0];
+  m.phase = 2; m.angry = true; m.cd = 0; m.summonT = 1e9;
+  const px = m.x, py = Math.min(s.arena.H - 30, m.y + 420);
+  const log = []; let last = '';
+  run(s, () => {
+    s.player.invuln = 1; s.player.x = px; s.player.y = py;
+    const k = m.state + ':' + m.pattern;
+    if (k !== last) { log.push({ t: s.t, state: m.state, pattern: m.pattern }); last = k; }
+    return { wait: true };
+  }, () => s.t > 14, 9000);
+  const ends = [];
+  for (let i = 0; i + 1 < log.length; i++) if (log[i].state === 'strike' && log[i].pattern === 'lurch') ends.push([log[i], log[i + 1]]);
+  const windups = log.filter((e) => e.state === 'windup').map((e) => e.pattern);
+  const twice = windups.some((w, i) => i > 0 && w === 'lurch' && windups[i - 1] === 'lurch');
+  check('after a lurch she charges her next attack at once', ends.length >= 1 && ends.every(([a, b]) => b.state === 'windup' && b.t - a.t < 0.5), ends.map(([a, b]) => b.state + ':' + b.pattern + ' +' + (b.t - a.t).toFixed(2) + 's').join(' '));
+  check('  and never a lurch twice in a row', ends.length >= 1 && ends.every(([, b]) => b.pattern !== 'lurch') && !twice, 'windups: ' + windups.join(','));
+}
 // ---------------------------------------------------------------- phase turns for the other bosses
 {
   const s = bossFloor(8); const [wk, st] = s.bossUnits;
@@ -118,6 +137,26 @@ const stunned = (r) => has(r.evs, 'deflect') && !r.hurt && r.stun >= 0.9 && r.st
   m.phase = 2; m.angry = true; m.summonT = 99; // no rats nipping at you
   const r = parryFirstBlow(s, m, 330);
   check('parrying her lurch stops it dead and stuns her', stunned(r) && r.seen[0] === 'lurch' && m.state !== 'strike', 'stun=' + r.stun.toFixed(2) + ' ' + r.seen);
+}
+{
+  // a parried lurch is not followed up: she reels, and once she recovers she may lurch again
+  const s = bossFloor(4); const m = s.bossUnits[0];
+  m.phase = 2; m.angry = true; m.cd = 0; m.summonT = 1e9;
+  let parriedAt = -1, nextAt = -1, nextPat = null;
+  run(s, () => {
+    const p = s.player;
+    p.invuln = 1;
+    if (parriedAt < 0) {
+      p.x = p.px = m.x; p.y = p.py = Math.min(s.arena.H - 30, m.y + 330); p.vx = p.vy = 0;
+      if (m.pattern === 'lurch' && m.state === 'strike') { m.state = 'move'; m.st = 0; m.stunT = s.bal.parryBossStagger; parriedAt = s.t; } // as a parry does to a boss (game.js bossReel)
+    } else {
+      p.x = m.x; p.y = Math.min(s.arena.H - 30, m.y + 420); // far off: a lurch is her pick
+      if (nextAt < 0 && m.state === 'windup') { nextAt = s.t; nextPat = m.pattern; }
+    }
+    return { wait: true };
+  }, () => nextAt >= 0 || s.t > 20, 8000);
+  check('a parried lurch is not followed up at once', parriedAt >= 0 && nextAt - parriedAt >= 0.9, 'next windup ' + (nextAt - parriedAt).toFixed(2) + ' s after the parry');
+  check('  and once she recovers she can lurch again', nextPat === 'lurch', 'next=' + nextPat);
 }
 {
   const s = bossFloor(8); const wk = s.bossUnits[0];
