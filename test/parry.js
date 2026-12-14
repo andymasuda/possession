@@ -403,6 +403,20 @@ function masqueScene(perk, opts) {
   check('  with Hunger, it wakes whole', mh.hp === mh.max && mh.max === PZ.BODIES.brute.hp, mh.hp + '/' + mh.max);
 }
 {
+  // Wraith Touch kills 1-HP enemies on touch; with Poltergeist (the wraith resonance), 2-HP ones, in one touch
+  const touch = (polter, hp) => {
+    const s = setup('spirit'); grant(s, 'wraith'); if (polter) s.mods.poltergeist = true;
+    const e = enemy(s, 'hound', 20, 0); e.speed = 0; e.cd = 99; e.hp = hp;
+    s.player.invuln = 5; run(s, () => ({ mx: 0, my: 0 }), null, 2);
+    return e;
+  };
+  check('Wraith Touch: one touch kills a 1-HP enemy', !touch(false, 1).alive);
+  check('  but not a 2-HP one', touch(false, 2).alive);
+  check('  with Poltergeist, one touch kills a 2-HP enemy', !touch(true, 2).alive);
+  const e3 = touch(true, 3);
+  check('  a 3-HP one only takes Poltergeist\'s 1', e3.alive && e3.hp === 2, 'hp=' + e3.hp);
+}
+{
   const r = parryBrute('spirit', ['spite']);
   check('En Garde: a spirit parry readies +2 on your next strike', r.s.spiteReady === true && !r.br.painMark, 'ready=' + r.s.spiteReady);
   const h = parryBrute('rat', ['spite']);
@@ -551,9 +565,9 @@ function masqueScene(perk, opts) {
 }
 
 {
-  // Stopped Clock: a parry 0.17 s before impact is too early without it, in time with it
-  const at = 0.17;
-  const tryIt = (relic) => {
+  // Stopped Clock: a parry 0.17 s before impact is too early without it, in time with it; and it doubles the
+  // window (0.125 -> 0.25 s), so even 0.23 s early is caught (it was 0.2 s at x1.6)
+  const tryIt = (relic, at) => {
     const s = setup('spirit'); if (relic) grant(s, 'clock');
     const b = enemy(s, 'bomber', 55, 0);
     G.beginAttack(s, b, Math.PI);
@@ -561,7 +575,8 @@ function masqueScene(perk, opts) {
     const evs = run(s, () => { if (!pressed && b.state === 'windup' && remaining(b) <= at) { pressed = true; return { parry: true }; } }, () => !b.alive && s.t > 1.8, 900);
     return !s.outcome && has(evs, 'deflect');
   };
-  check('Stopped Clock: a parry 0.17 s early is caught with it, and too early without', tryIt(true) && !tryIt(false));
+  check('Stopped Clock: a parry 0.17 s early is caught with it, and too early without', tryIt(true, 0.17) && !tryIt(false, 0.17));
+  check('  it doubles the window: 0.23 s early is caught too', tryIt(true, 0.23));
 }
 {
   // Leaden Hand: a whiffed parry takes twice as long to come back

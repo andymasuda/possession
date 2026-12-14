@@ -40,13 +40,13 @@
     { id: 'misdirect', name: 'Misdirect', tag: 'puppeteer', parry: true, rarity: 'common', desc: 'Enemies you parry attack other enemies for 6 s, with +1 damage.', apply: (m) => { m.misdirect = true; } },
     { id: 'ventriloquy', name: 'Ventriloquy', tag: 'puppeteer', rarity: 'rare', desc: 'Enemies killed by other enemies give +1 essence, and their husks last twice as long.', apply: (m) => { m.ventriloquy = true; } },
     // ---- Wraith: thrive as a bare spirit ----
-    { id: 'wraith', name: 'Wraith Touch', tag: 'wraith', rarity: 'rare', desc: 'Your spirit kills 1-HP enemies on touch.', apply: (m) => { m.wraithTouch = true; } },
+    { id: 'wraith', name: 'Wraith Touch', tag: 'wraith', rarity: 'rare', desc: 'Your spirit kills 1-HP enemies on touch (2-HP with Poltergeist).', apply: (m) => { m.wraithTouch = true; } },
     { id: 'ecto', name: 'Ectoplasm', tag: 'wraith', rarity: 'common', desc: 'Your spirit moves 25% faster.', apply: (m) => { m.spiritSpeedMul *= 1.25; } },
     { id: 'afterimage', name: 'Afterimage', tag: 'wraith', rarity: 'common', desc: 'Ejection grace lasts 2 s.', apply: (m) => { m.ejectInvuln = Math.max(m.ejectInvuln || 0, 2); } },
     { id: 'ward', name: 'Ward', tag: 'wraith', rarity: 'rare', desc: 'The first hit on your spirit this run is blocked.', apply: (m) => { m.ward = true; } },
     { id: 'calm', name: 'Calm Dead', tag: 'wraith', rarity: 'rare', desc: 'Against your spirit, enemy wind-ups are 40% longer.', apply: (m) => { m.calmDead = true; } },
     { id: 'spite', name: 'En Garde', tag: 'wraith', parry: true, rarity: 'common', desc: 'After you parry, your next strike deals +2 damage.', apply: (m) => { m.spite = true; } },
-    { id: 'clock', name: 'Stopped Clock', tag: 'wraith', rarity: 'common', parry: true, desc: 'Your parries stay open 60% longer.', apply: (m) => { m.parryWindowMul *= 1.6; } },
+    { id: 'clock', name: 'Stopped Clock', tag: 'wraith', rarity: 'common', parry: true, desc: 'Your parries stay open twice as long.', apply: (m) => { m.parryWindowMul *= 2; } },
     { id: 'pain', name: 'Phantom Pain', tag: 'wraith', rarity: 'common', desc: 'Enemies your spirit passes through are marked: your next hit on each deals +2 damage.', apply: (m) => { m.phantomPain = true; } },
     // ---- Carnage: kills that cause kills ----
     { id: 'reach', name: 'Long Reach', tag: 'carnage', rarity: 'common', desc: 'Host attacks reach 20% further.', apply: (m) => { m.rangeMul *= 1.2; } },

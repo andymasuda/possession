@@ -1374,7 +1374,7 @@
         if (V.dist(e.x, e.y, p.x, p.y) >= e.r + p.r + 2) continue;
         const a = Math.atan2(e.y - p.y, e.x - p.x);
         if (m.phantomPain && !e.painMark && !e.def.boss) { e.painMark = true; ev(s, 'mark', { id: e.id, x: e.x, y: e.y }); }
-        if (m.wraithTouch && e.hp <= 1 && !e.def.boss) damage(s, e, 1, p, Math.cos(a), Math.sin(a), 120);
+        if (m.wraithTouch && e.hp <= (m.poltergeist ? 2 : 1) && !e.def.boss) damage(s, e, e.hp, p, Math.cos(a), Math.sin(a), 120); // (with Poltergeist: 2-HP enemies too, in one touch)
         else if (m.poltergeist && e.polterT <= 0) { e.polterT = 1.5; damage(s, e, 1, p, Math.cos(a), Math.sin(a), 150, { cause: 'a poltergeist' }); }
       }
     }
