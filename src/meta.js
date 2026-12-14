@@ -6,14 +6,14 @@
   // reward kinds: nature | relic | palette (no reward = a mark in the codex)
   const DEEDS = [
     { id: 'crowded', name: 'Crowded House', hint: 'Possess 4 different bodies on one floor', goal: 4, reward: { kind: 'nature', id: 'wisp' } },
-    { id: 'grudge', name: 'Old Grudge', hint: 'Carry one host through a whole floor and out the other side', goal: 2, reward: { kind: 'nature', id: 'tether' } },
+    { id: 'grudge', name: 'Old Grudge', hint: 'Carry one host through a whole floor', goal: 2, reward: { kind: 'nature', id: 'tether' } },
     { id: 'massacre', name: 'Massacre', hint: 'Kill 4 enemies yourself in one multi-kill', goal: 4, reward: { kind: 'nature', id: 'gravebound' } },
-    { id: 'mother', name: 'Broken Mother', hint: 'Slay the Ossuary Mother', goal: 1, reward: { kind: 'relic', id: 'echo' } },
-    { id: 'lances', name: 'Opposite Hours', hint: 'Slay the Reaper and the Widow', goal: 1, reward: { kind: 'relic', id: 'knell' } },
+    { id: 'mother', name: 'Broken Mother', hint: 'Defeat the Ossuary Mother', goal: 1, reward: { kind: 'relic', id: 'echo' } },
+    { id: 'lances', name: 'Opposite Hours', hint: 'Defeat the Reaper and the Widow', goal: 1, reward: { kind: 'relic', id: 'knell' } },
     { id: 'gasp', name: 'Last Gasp', hint: 'Possess a husk with under 0.25 s left', goal: 1, reward: { kind: 'palette', id: 'ash' } },
-    { id: 'ascend', name: 'Ascension', hint: 'Defeat the Bone King', goal: 1, reward: { kind: 'palette', id: 'moss' } },
+    { id: 'ascend', name: 'Ascension', hint: 'Defeat the final boss', goal: 1, reward: { kind: 'palette', id: 'moss' } },
     { id: 'skewer', name: 'Skewered', hint: 'Kill 3 enemies with one dash', goal: 3 },
-    { id: 'feast', name: "Puppeteer's Feast", hint: 'Have 8 enemies slain by other enemies on one floor', goal: 8 },
+    { id: 'feast', name: "Puppeteer's Feast", hint: 'Have 8 enemies killed by other enemies on one floor', goal: 8 },
     { id: 'untouched', name: 'Untouched', hint: 'Clear an elite floor without your host being hit', goal: 1 },
   ];
   const DEED_BY_ID = {};

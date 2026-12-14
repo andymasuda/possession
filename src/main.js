@@ -8,7 +8,7 @@
   let PERF = /[?&]perf=1/.test(location.search); // the frame breakdown (F3 toggles it)
   // playtest tuning: ?parryWindow=0.18&parryStagger=1.2 overrides any parry* balance number
   for (const [k, v] of new URLSearchParams(location.search)) {
-    if (/^parry[A-Za-z]+$/.test(k) && k in PZ.BALANCE_BASE) PZ.BALANCE_BASE[k] = v === 'true' ? true : v === 'false' ? false : parseFloat(v);
+    if ((/^parry[A-Za-z]+$/.test(k) || k === 'actLen') && k in PZ.BALANCE_BASE) PZ.BALANCE_BASE[k] = v === 'true' ? true : v === 'false' ? false : parseFloat(v);
     if (k === 'finalBoss') PZ.BALANCE_BASE.finalBoss = v; // ?finalBoss=king: the Bone King's old fight instead of the Necromancer
   }
 
@@ -88,7 +88,9 @@
     input.parryBuf = Math.max(0, input.parryBuf - STEP);
     input.attackBuf = Math.max(0, input.attackBuf - STEP);
     input.altBuf = Math.max(0, input.altBuf - STEP);
-    input.possessBuf = Math.max(0, input.possessBuf - STEP);
+    // an E pressed mid-swing waits for the swing to end (a swap can cut the recovery short, not the blow)
+    const p = s.player;
+    if (!(p && p.alive && (p.state === 'windup' || p.state === 'strike'))) input.possessBuf = Math.max(0, input.possessBuf - STEP);
   }
 
   // ------------------------------------------------------------------ app
@@ -208,7 +210,7 @@
     },
     makeDemo() {
       const run = PZ.Run.newRun('title-' + (Date.now() % 1e6), 0);
-      run.floor = 1 + Math.floor(Math.random() * 3) * 4 + 1;
+      run.floor = 1 + Math.floor(Math.random() * 3) * run.bal.actLen + 1;
       const s = PZ.Run.beginFloor(run);
       s.entities = s.entities.filter((e) => e.isPlayer);
       s.husks.length = 0;
@@ -339,8 +341,11 @@
           const ids = PZ.Run.makeDraft(run, r);
           ids.forEach((id) => this.codexPerk(id));
           if (!ids.length) { this.showDoors(); return; }
-          UI.draft(this, ids, r, (id) => { PZ.Run.takePerk(run, id); this.codexPerk(id); this.transition(() => this.showDoors(), 0.25, 0.35); },
-            () => { run.essence += run.bal.skipDraftEssence; this.transition(() => this.showDoors(), 0.25, 0.35); });
+          const pick = (id) => { PZ.Run.takePerk(run, id); this.codexPerk(id); this.transition(() => this.showDoors(), 0.25, 0.35); };
+          const skip = () => { run.essence += run.bal.skipDraftEssence; this.transition(() => this.showDoors(), 0.25, 0.35); };
+          // Second Look: one free reroll of a perk draft
+          const reroll = () => { const fresh = PZ.Run.makeDraft(run, r, 1); fresh.forEach((id) => this.codexPerk(id)); UI.draft(this, fresh, r, pick, skip, null); };
+          UI.draft(this, ids, r, pick, skip, r !== 'relic' && run.mods.secondLook ? reroll : null);
         } else if (r === 'ossuary') {
           UI.ossuary(this, (choice) => { PZ.Run.ossuaryClaim(run, choice); this.transition(() => this.showDoors(), 0.25, 0.35); });
         } else this.showDoors();
@@ -377,7 +382,7 @@
       const st = this.store;
       const rec = st.records[run.tier] || (st.records[run.tier] = { best: 0, wins: 0, fastest: 0, score: 0 });
       const prev = Object.assign({}, rec);
-      const floor = run.outcome === 'victory' ? 12 : run.deathFloor;
+      const floor = run.outcome === 'victory' ? run.bal.floors : run.deathFloor;
       rec.best = Math.max(rec.best || 0, floor);
       PZ.Meta.recordBodies(st.meta, run);
       const ghost = PZ.Meta.makeRevenant(run, st.runs);

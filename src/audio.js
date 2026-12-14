@@ -143,6 +143,7 @@
       const k = ghost ? 0.4 : 1;
       if (kind === 'arc') { this.noise(0.12, 'bandpass', 500, 2800, 2.2, 0.22 * k, null); this.tone(this.jit(240), 120, 0.08, 'triangle', 0.05 * k, null); }
       else if (kind === 'dash') { this.noise(0.22, 'bandpass', 260, 2000, 1.6, 0.26 * k, null); this.tone(180, 520, 0.18, 'sine', 0.08 * k, null); }
+      else if (kind === 'hook') { this.noise(0.2, 'bandpass', 1800, 700, 2.5, 0.16 * k, null); this.tone(this.jit(520), 260, 0.12, 'triangle', 0.07 * k, null); } // a chain paying out
       else if (kind === 'shot') { this.tone(this.jit(1500), 420, 0.08, 'triangle', 0.16 * k, null); this.noise(0.03, 'highpass', 4000, 4000, 0.7, 0.12 * k, null); }
       else if (kind === 'summon') { this.tone(300, 900, 0.25, 'sine', 0.08, null); this.noise(0.25, 'bandpass', 400, 1600, 3, 0.08, null); }
     },

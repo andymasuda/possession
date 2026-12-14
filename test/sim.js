@@ -18,6 +18,8 @@ const POLICY = require('./policy');
 for (const k in process.env) if (k.startsWith('BAL_') && k.slice(4) in PZ.BALANCE_BASE) PZ.BALANCE_BASE[k.slice(4)] = JSON.parse(process.env[k]);
 // KING_<key>=<json> overrides the Bone King's numbers (KING_crawl='{"speed":140,"revive":0.3}')
 for (const k in process.env) if (k.startsWith('KING_') && k.slice(5) in PZ.Bosses.KING) PZ.Bosses.KING[k.slice(5)] = JSON.parse(process.env[k]);
+// NECRO_<key>=<json> overrides the Necromancer's numbers (NECRO_knightHp=12)
+for (const k in process.env) if (k.startsWith('NECRO_') && k.slice(6) in PZ.Necro.NECRO) PZ.Necro.NECRO[k.slice(6)] = JSON.parse(process.env[k]);
 // WATCH_<key>=<json> overrides the Still's watching rule (WATCH_pace=0.5)
 for (const k in process.env) if (k.startsWith('WATCH_') && k.slice(6) in PZ.Bosses.WATCH) PZ.Bosses.WATCH[k.slice(6)] = JSON.parse(process.env[k]);
 // same overrides as the ?parry...= URL params, from the environment (parryHost=false node test/sim.js)
@@ -27,6 +29,7 @@ const RUNS = parseInt(process.argv[2] || '150', 10);
 const TIER = parseInt(process.argv[3] || '0', 10);
 const STEP = PZ.BALANCE_BASE.step;
 const FLOOR_LIMIT = 240; // world seconds before we call the bot stuck
+const L = PZ.BALANCE_BASE.actLen, FLOORS = 3 * L; // floors per act (BAL_actLen=5 to try longer acts)
 
 // ------------------------------------------------------------------ bot (test/bot.js)
 const { makeBot } = require('./bot');
@@ -71,7 +74,9 @@ function playRun(seed, tier, opts) {
   // between-floor decisions: smart by default, BOTPICK=random for coin flips. DOORPREF=<type>: always take it.
   const pol = process.env.BOTPICK === 'random' ? POLICY.randomPolicy(rng) : POLICY.smart;
   const takeDraft = (kind) => {
-    const d = PZ.Run.makeDraft(run, kind);
+    let d = PZ.Run.makeDraft(run, kind);
+    // Second Look: a weak hand is rerolled once
+    if (kind !== 'relic' && run.mods.secondLook && d.length && Math.max(...d.map((id) => POLICY.value(run, id))) < 1.0) d = PZ.Run.makeDraft(run, kind, 1);
     if (!d.length) return;
     const id = pol.draft(run, d, kind);
     if (id) PZ.Run.takePerk(run, id); else run.essence += run.bal.skipDraftEssence;
@@ -94,7 +99,7 @@ function playRun(seed, tier, opts) {
   let guard = 0;
   while (!run.outcome && guard++ < 40) {
     // what a build looks like when it walks into each act (perks, relics)
-    if ((run.floor === 5 || run.floor === 9) && !log['in' + run.floor]) { log['in' + run.floor] = 1; const B = BUILDIN[run.floor] || (BUILDIN[run.floor] = { n: 0, perks: 0, relics: 0, res: 0 }); B.n++; B.perks += run.perks.length; B.relics += run.relics.length; B.res += Object.keys(PZ.buildMods(run.perks, run.relics, run.curses, run.nature).resonant).length; }
+    if ((run.floor === L + 1 || run.floor === 2 * L + 1 || run.floor === FLOORS) && !log['in' + run.floor]) { log['in' + run.floor] = 1; const B = BUILDIN[run.floor] || (BUILDIN[run.floor] = { n: 0, perks: 0, rares: 0, relics: 0, res: 0 }); B.n++; B.perks += run.perks.length; B.rares += run.perks.filter((id) => PZ.PERK_BY_ID[id].rarity === 'rare').length; B.relics += run.relics.length; B.res += Object.keys(PZ.buildMods(run.perks, run.relics, run.curses, run.nature).resonant).length; }
     const type = PZ.Run.isBossFloor(run.floor) ? 'boss' : run.nextType;
     if (type === 'shrine') {
       pol.shrine(run, PZ.Run.makeShrine(run));
@@ -121,6 +126,14 @@ function playRun(seed, tier, opts) {
           if (ev.type !== 'grab') continue;
           const st = s.bossUnits[1], k = (ev.torn ? 'torn' : 'miss') + (st.unseen ? '-unseen' : '-seen') + (s.timeScale < 0.3 ? '-still' : '-moving');
           STILLC[k] = (STILLC[k] || 0) + 1;
+        }
+        // NECROSTAT=1: when each of his phases begins (real s), and the damage you take in each
+        if (s.necro && process.env.NECROSTAT) {
+          const ns = s.nst || (s.nst = { at: { 1: 0 }, dmg: {} }), ph = Math.floor(s.necro.phase);
+          for (const ev of s.events) {
+            if (ev.type === 'bossphase' && !(ev.phase in ns.at)) { ns.at[ev.phase] = s.realT; if (ev.phase === 2) ns.reraised = s.necro.reraised || 0; }
+            if (ev.type === 'hit' && ev.player) ns.dmg[ph] = (ns.dmg[ph] || 0) + ev.amount;
+          }
         }
         for (const ev of s.events) {
           if (ev.type === 'eject') {
@@ -173,6 +186,13 @@ function playRun(seed, tier, opts) {
       if (s.necro && process.env.NECROSTAT) {
         const k = (s.deathCause === 'TIMEOUT' ? 'timeout' : s.outcome === 'dead' ? 'died' : 'won') + ' in ' + Math.floor(s.necro.phase);
         NST[k] = (NST[k] || 0) + 1; NST.t = (NST.t || []).concat(s.t);
+        const ns = s.nst, P = NST.ph || (NST.ph = { 1: [], 2: [], 3: [], 4: [], dmg: { 1: 0, 2: 0, 3: 0, 4: 0 }, n: 0, reraised: [] });
+        if (ns) {
+          P.n++;
+          for (let ph = 1; ph <= 4; ph++) if (ns.at[ph + 1] !== undefined || (ph === 4 && s.outcome === 'exit')) P[ph].push((ns.at[ph + 1] !== undefined ? ns.at[ph + 1] : s.realT) - ns.at[ph]);
+          for (const ph in ns.dmg) if (P.dmg[ph] !== undefined) P.dmg[ph] += ns.dmg[ph];
+          if (ns.reraised !== undefined) P.reraised.push(ns.reraised);
+        }
         if (s.deathCause === 'TIMEOUT') console.log('NECRO TIMEOUT phase', s.necro.phase, 'carriers', PZ.Necro.carriersAlive(s.necro), 'champ', s.necro.champ && s.necro.champ.body, s.necro.champ && s.necro.champ.hp, 'necro hp', s.necro.unit.hp, 'player', s.player.body, s.player.x | 0, s.player.y | 0, 'necro at', s.necro.unit.x | 0, s.necro.unit.y | 0);
       }
       const r = PZ.Run.endFloor(run, s);
@@ -216,7 +236,7 @@ if (process.env.PERKTEST) {
   const measure = (grant) => {
     let floors = 0, wins = 0;
     for (let i = 0; i < K; i++) {
-      try { const r = playRun('perk-' + i, TIER, { grant }).run; floors += r.outcome === 'victory' ? 13 : r.deathFloor; if (r.outcome === 'victory') wins++; }
+      try { const r = playRun('perk-' + i, TIER, { grant }).run; floors += r.outcome === 'victory' ? FLOORS + 1 : r.deathFloor; if (r.outcome === 'victory') wins++; }
       catch (err) { console.log('CRASH', grant.join(','), err.stack.split('\n').slice(0, 3).join(' | ')); process.exitCode = 1; }
     }
     return { floor: floors / K, win: (100 * wins) / K };
@@ -249,8 +269,8 @@ for (let i = 0; i < RUNS; i++) {
   for (const e of errors) { errCount++; errSamples.add(e); }
   // per act: runs that entered it, and runs that beat its boss (acts skipped by STARTFLOOR don't count)
   for (let a = 1; a <= 3; a++) {
-    if (4 * a < parseInt(process.env.STARTFLOOR || '1', 10)) continue;
-    if (run.outcome === 'victory' || run.deathFloor >= 4 * a - 3) { ACTS[a].reach++; if (run.outcome === 'victory' || run.deathFloor > 4 * a) ACTS[a].clear++; }
+    if (L * a < parseInt(process.env.STARTFLOOR || '1', 10)) continue;
+    if (run.outcome === 'victory' || run.deathFloor >= L * a - L + 1) { ACTS[a].reach++; if (run.outcome === 'victory' || run.deathFloor > L * a) ACTS[a].clear++; }
   }
   if (run.outcome === 'victory') {
     wins++;
@@ -269,10 +289,10 @@ const secs = ((Date.now() - t0) / 1000).toFixed(1);
 console.log(`\n${RUNS} runs at Grave ${TIER}${process.env.NATURE ? ' as ' + process.env.NATURE : ''} in ${secs}s`);
 console.log('wins:', wins, `(${(100 * wins / RUNS).toFixed(1)}%)`, ' timeouts:', timeouts);
 console.log('per act (cleared / entered):', [1, 2, 3].filter((a) => ACTS[a].reach).map((a) => `act ${a} ${ACTS[a].clear}/${ACTS[a].reach} (${(100 * ACTS[a].clear / ACTS[a].reach).toFixed(1)}%)`).join('  '));
-for (const f in BUILDIN) { const B = BUILDIN[f]; console.log(`  build entering floor ${f}: ${(B.perks / B.n).toFixed(1)} perks, ${(B.relics / B.n).toFixed(1)} relics, ${(B.res / B.n).toFixed(2)} resonances (${B.n} runs)`); }
+for (const f in BUILDIN) { const B = BUILDIN[f]; console.log(`  build entering floor ${f}: ${(B.perks / B.n).toFixed(1)} perks (${((B.perks - B.rares) / B.n).toFixed(1)} common, ${(B.rares / B.n).toFixed(1)} rare), ${(B.relics / B.n).toFixed(1)} relics, ${(B.res / B.n).toFixed(2)} resonances (${B.n} runs)`); }
 console.log('ACTS ' + JSON.stringify({ ACTS, BUILDIN, wins, runs: RUNS }));
 console.log('death floor histogram:');
-for (let f = 1; f <= 12; f++) if (deaths[f]) console.log(`  floor ${String(f).padStart(2)}: ${'#'.repeat(Math.ceil(deaths[f] * 60 / RUNS))} ${deaths[f]}`);
+for (let f = 1; f <= FLOORS; f++) if (deaths[f]) console.log(`  floor ${String(f).padStart(2)}: ${'#'.repeat(Math.ceil(deaths[f] * 60 / RUNS))} ${deaths[f]}`);
 const avgFloor = Object.entries(deaths).reduce((a, [f, n]) => a + f * n, 0) / Math.max(1, RUNS - wins);
 console.log('avg death floor:', avgFloor.toFixed(2));
 console.log('causes:', Object.entries(causes).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}:${v}`).join('  '));
@@ -280,11 +300,19 @@ console.log('per run: possessions', (possessions / RUNS).toFixed(1), ' ejections
 console.log('avg floor world-time:', (floorTime / Math.max(1, floorsPlayed)).toFixed(1) + 's', ' rooms:', JSON.stringify(byType));
 console.log(`ejections: ${EJ.n}  avg nearest husk ${(EJ.nearSum / Math.max(1, EJ.n)).toFixed(0)}  none-nearby ${EJ.none}  recovered ${EJ.rec} (avg ${(EJ.recSum / Math.max(1, EJ.rec)).toFixed(2)}s)  spirit deaths ${EJ.deaths}  hits taken ${EJ.hitsTaken}  rot ticks ${EJ.rot}`);
 console.log('per floor: n  time  ejections  dmg  kills  tolled%');
-for (let f = 1; f <= 12; f++) { const x = FS[f]; if (!x) continue; console.log(`  ${String(f).padStart(2)}: ${String(x.n).padStart(3)}  ${(x.t / x.n).toFixed(1).padStart(5)}s  ${(x.ej / x.n).toFixed(2)}  ${(x.dmg / x.n).toFixed(1)}  ${(x.kills / x.n).toFixed(1)}  ${(100 * x.toll / x.n).toFixed(0)}%`); }
+for (let f = 1; f <= FLOORS; f++) { const x = FS[f]; if (!x) continue; console.log(`  ${String(f).padStart(2)}: ${String(x.n).padStart(3)}  ${(x.t / x.n).toFixed(1).padStart(5)}s  ${(x.ej / x.n).toFixed(2)}  ${(x.dmg / x.n).toFixed(1)}  ${(x.kills / x.n).toFixed(1)}  ${(100 * x.toll / x.n).toFixed(0)}%`); }
 console.log('chain events:', JSON.stringify(EVC), ' best multi-kill:', maxCombo);
 console.log('doors taken:', Object.entries(DOORC).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + v).join('  '), ' policy:', process.env.BOTPICK === 'random' ? 'random' : 'smart');
 console.log('deeds (runs completing):', PZ.DEEDS.map((d) => `${d.id}:${DEEDC[d.id] || 0}`).join('  '));
-if (process.env.NECROSTAT) console.log('necro:', JSON.stringify(Object.assign({}, NST, { t: undefined })), ' avg fight', (NST.t || []).reduce((a, b) => a + b, 0) / Math.max(1, (NST.t || []).length));
+if (process.env.NECROSTAT) {
+  console.log('necro:', JSON.stringify(Object.assign({}, NST, { t: undefined, ph: undefined })), ' avg fight', (NST.t || []).reduce((a, b) => a + b, 0) / Math.max(1, (NST.t || []).length));
+  const P = NST.ph;
+  if (P) {
+    const q = (a, f) => { if (!a.length) return '-'; const b = a.slice().sort((x, y) => x - y); return b[Math.min(b.length - 1, Math.floor(f * b.length))].toFixed(1); };
+    for (let ph = 1; ph <= 4; ph++) console.log(`  phase ${ph}: real s median ${q(P[ph], 0.5)}  p90 ${q(P[ph], 0.9)}  (${P[ph].length} cleared)  hp lost ${(P.dmg[ph] / Math.max(1, P.n)).toFixed(1)}/fight`);
+    if (P.reraised.length) console.log('  carriers re-raised in the procession:', (P.reraised.reduce((a, b) => a + b, 0) / P.reraised.length).toFixed(2), 'per fight');
+  }
+}
 if (process.env.KINGSTAT) {
   const avg = (a) => (a && a.length ? (a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) + 's (' + a.length + ')' : '-');
   console.log('king: risen at', avg(HST.p2), ' unthroned at', avg(HST.p3), ' crawls at', avg(HST.p4), ' falls at', avg(HST.end));

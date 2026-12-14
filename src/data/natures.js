@@ -16,7 +16,7 @@
     },
     {
       id: 'tether', name: 'Tether', glyph: '⊸',
-      desc: 'Begin inside a Rat with +1 HP that never rots. You cannot swap: you change bodies only when yours dies.',
+      desc: 'Start in a Rat with +1 HP that never rots. You can\'t swap: you change bodies only when yours dies.',
       apply: (m) => { m.noSwap = true; },
       start: (run) => { run.carry = { body: 'rat', hp: 2, maxHp: 2, elite: null, rot: 0, noRot: true }; run.chain.push('rat'); run.seen.rat = true; },
     },

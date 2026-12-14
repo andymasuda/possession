@@ -101,6 +101,9 @@
   function ev(s, type, o) { o = o || {}; o.type = type; s.events.push(o); return o; }
 
   // ------------------------------------------------------------------ damage
+  // Juggernaut: through a dash and its recovery, every hit on your host is parried (blasts and bolts included)
+  function dashGuard(s, t) { return !!(t.isPlayer && t.body !== 'spirit' && s.mods.juggernaut && (t.state === 'strike' || t.state === 'recover') && t.atk && t.atk.kind === 'dash'); }
+
   function damage(s, t, amount, src, dirx, diry, knock, opts) {
     opts = opts || {};
     if (!t.alive || amount <= 0) return false;
@@ -152,6 +155,7 @@
       if (m.executioner && t.hp * 2 < t.maxHp) amount += 1;
       if (m.mercies && B[src.body] && B[src.body].hp <= 2) amount += 1;
       if (t.painMark) { amount += 2; t.painMark = false; }
+      amount *= m.dmgMul; // Millstone: every bonus added, then doubled
     } else if (opts.atk && src && src.team === 'ally' && t.team === 'enemy') {
       // your summoned allies carry the attack perks that make sense for them (not the host-only ones)
       if (m.executioner && t.hp * 2 < t.maxHp) amount += 1;
@@ -161,10 +165,12 @@
 
     if (t.vulnT > 0 && (srcTeam === 'player' || srcTeam === 'ally')) amount *= 2; // a broken guard
     // Parry (spirit or host)
-    if (t.isPlayer && t.parryT > 0 && srcTeam === 'enemy' && canParry(s, t)) {
+    const guarded = dashGuard(s, t);
+    if (t.isPlayer && (t.parryT > 0 || guarded) && srcTeam === 'enemy' && canParry(s, t)) {
       deflect(s, t, src, dirx, diry, opts.cause === 'a blast' ? knock : 0);
       return false;
     }
+    if (guarded) { ev(s, 'clang', { x: t.x, y: t.y, id: t.id, ang: Math.atan2(diry, dirx) }); return false; } // (a hazard: nothing to parry)
     if (t.isPlayer && t.body === 'spirit') {
       // Ward: once per run
       if (m.ward && !s.run.wardUsed) {
@@ -188,6 +194,7 @@
       return true;
     }
 
+    if (t.isPlayer && m.hurtAdd) amount += m.hurtAdd; // Quicksilver: every hit on your host deals more
     // Second skin
     if (t.isPlayer && m.secondSkin && !s.secondSkinUsed && t.hp - amount <= 0) {
       s.secondSkinUsed = true;
@@ -202,9 +209,9 @@
     const byP = !!(src && src.isPlayer);
     const byAlly = !!(src && (src.team === 'ally' || (src.team === 'enemy' && fooled(s, src))));
     if (knock && !t.anchored) {
-      const kmul = (t.isPlayer ? 0.8 : 1) * ((byP || byAlly) && m.juggernaut ? 1.5 : 1);
+      const kmul = t.isPlayer ? 0.8 : 1;
       t.kx += dirx * knock * kmul; t.ky += diry * knock * kmul; t.knockT = 0.2;
-      t.slamSrc = src && ((src.atk && src.atk.slam) || ((byP || byAlly) && m.juggernaut)) ? src : null;
+      t.slamSrc = src && src.atk && src.atk.slam ? src : null;
     }
     if (t.isPlayer && t.body !== 'spirit' && m.retaliate) t.retaliateReady = true;
     if ((byP || byAlly) && opts.atk && m.provoke && t.team === 'enemy' && !t.def.boss && t.hp > 0) t.provokeT = 3;
@@ -302,6 +309,7 @@
         for (let i = 0; i < 8; i++) { const a = (i / 8) * V.TAU + e.facing; const pr = spawnProj(s, e.x, e.y, a, 380, 6, 1, 'player', e.id, 80); pr.life = 1.2; }
       }
       if (e.body !== 'spirit' && e.elite === 'broodladen') for (const sx of [-1, 1]) summonRat(s, e.x + sx * 26, e.y, 'ally', e); // your brood, for once
+      if (e.body !== 'spirit' && m.deathThroes && e.atk && cause !== 'its own blast') deathThroes(s, e);
       eject(s, e, cause);
       return;
     }
@@ -355,7 +363,16 @@
       }
     }
     if (e.def.boss) PZ.Bosses.onBossDeath(s, e);
-    if (e.keyholder) openPortal(s);
+    if (e.keyholder) {
+      // Headhunter: the sooner the Keyholder falls, the more it pays
+      if (byPlayer && m.headhunter) {
+        let left = 0;
+        for (const o of s.entities) if (o.alive && o.team === 'enemy' && o.body !== 'shade' && !o.def.boss && !o.summoned) left++;
+        const gain = Math.min(s.bal.headhunterMax, left);
+        if (gain) { s.stats.essence += gain; ev(s, 'essence', { x: e.x, y: e.y, amount: gain }); ev(s, 'headhunter', { x: e.x, y: e.y, amount: gain }); }
+      }
+      openPortal(s);
+    }
     if (e.revenant && s.run && s.run.revenant) {
       s.run.revenant.slain = true;
       s.stats.essence += s.bal.revenantEssence;
@@ -372,7 +389,7 @@
     if (e.elite === 'royal') t = Math.max(t, 6); // a royal body waits for you a while: the court is your key
     const h = {
       id: s.nextId++, body: e.body, elite: e.elite, x: e.x, y: e.y, facing: e.facing, r: e.r,
-      t, max: t, infinite: !!(m.mirror && fromPlayer), marked: false, born: s.t,
+      t, max: t, infinite: !!(m.mirror && fromPlayer && !s.bal.mirrorFades), kept: !!(m.mirror && fromPlayer && s.bal.mirrorFades), marked: false, born: s.t,
     };
     if (e.fellInPit) { h.overPit = true; }
     s.husks.push(h);
@@ -465,7 +482,7 @@
     if (!src || !src.alive || src.isPlayer || !B[src.body]) return;
     if (src.poise !== undefined) PZ.Bosses.parried(s, src); // a boss with poise: three parries break its guard
     const a = Math.atan2(src.y - p.y, src.x - p.x);
-    const stun = b.parryStagger;
+    const stun = b.parryStagger + stunAdd(s);
     if (!src.def.boss) {
       // reel: the swing ends, no new one until the stun is over, then it turns on its own kind
       src.state = 'move'; src.st = 0; src.cd = Math.max(src.cd, stun);
@@ -489,17 +506,21 @@
     for (let i = 0, n = s.entities.length; i < n; i++) {
       const o = s.entities[i];
       if (!o.alive || o.team !== 'enemy' || o.def.boss || V.dist(o.x, o.y, p.x, p.y) > b.knellRadius + o.r) continue;
-      o.state = 'move'; o.st = 0; o.cd = Math.max(o.cd, b.knellStun);
-      o.stunT = Math.max(o.stunT || 0, b.knellStun);
+      const stun = b.knellStun + stunAdd(s);
+      o.state = 'move'; o.st = 0; o.cd = Math.max(o.cd, stun);
+      o.stunT = Math.max(o.stunT || 0, stun);
       if (!o.def.unkillable && !o.painMark) { o.painMark = true; ev(s, 'mark', { id: o.id, x: o.x, y: o.y }); } // and your next hit on it deals +2
     }
     ev(s, 'knell', { x: p.x, y: p.y, r: b.knellRadius });
   }
 
+  // Concussion: every stun you cause lasts longer
+  function stunAdd(s) { return s.mods.concussion ? s.bal.concussionStun : 0; }
+
   // A boss reels from a parried blow too: the blow ends, and so does whatever it would have chained next
   function bossReel(s, e) {
     if (e.state !== 'move') { e.state = 'move'; e.st = 0; }
-    e.stunT = Math.max(e.stunT || 0, s.bal.parryBossStagger);
+    e.stunT = Math.max(e.stunT || 0, s.bal.parryBossStagger + stunAdd(s));
     if (e.still) { e.grabT = 0; e.blink = null; }
   }
 
@@ -518,6 +539,40 @@
     }
   }
 
+  // Pallbearer: the host you swap out of stands up at your side a while, then crumbles (Haunt goes off then)
+  function pallbearer(s, old) {
+    const a = makeEntity(s, old.body, old.x, old.y, 'ally', { facing: old.facing });
+    a.maxHp = old.maxHp; a.hp = old.hp; a.summoned = true; a.pallT = s.bal.pallbearerTime; a.cd = 0.4;
+    a.px = old.px; a.py = old.py;
+    computeAtk(s, a);
+    ev(s, 'pallrise', { x: a.x, y: a.y, id: a.id, from: old.id, body: a.body });
+  }
+  function pallCrumble(s, a) {
+    a.alive = false;
+    ev(s, 'crumble', { x: a.x, y: a.y, id: a.id, body: a.body, facing: a.facing, r: a.r });
+    if (s.mods.haunt) blast(s, a.x, a.y, 110, 2, 260, a, 'player', a.id);
+  }
+  // Carrion: a host that can't swap eats the husk instead: +1 HP, and its rot starts over
+  function devour(s, p, h) {
+    s.husks.splice(s.husks.indexOf(h), 1);
+    ev(s, 'huskfade', { x: h.x, y: h.y, body: h.body, facing: h.facing, r: h.r });
+    p.rot = 0;
+    if (p.hp < p.maxHp) p.hp++;
+    ev(s, 'heal', { id: p.id, x: p.x, y: p.y });
+    ev(s, 'devour', { x: h.x, y: h.y, id: p.id, body: h.body });
+  }
+
+  // Soul Leap's target: of the husks in leap range, the one nearest the point you aim at (the renderer marks it)
+  function leapTarget(s, p, ax, ay) {
+    let best = null, bd = 1e9;
+    for (const h of s.husks) {
+      if (h.start || V.dist(h.x, h.y, p.x, p.y) > s.bal.leapRange) continue;
+      const d = V.dist(h.x, h.y, ax, ay);
+      if (d < bd) { bd = d; best = h; }
+    }
+    return best;
+  }
+
   function huskVitality(h) {
     if (h.marked || h.infinite) return 1;
     return V.clamp(h.t / h.max, 0, 1);
@@ -531,8 +586,11 @@
       const cd = s.bal.swapCooldown * m.swapCdMul;
       s.swapCd = m.swapCdFlat ? Math.min(cd, m.swapCdFlat) : cd;
       s.prevBody = old.body;
-      if (m.haunt) blast(s, old.x, old.y, 110, 2, 260, old, 'player', old.id);
-      ev(s, 'crumble', { x: old.x, y: old.y, id: old.id, body: old.body, facing: old.facing, r: old.r });
+      if (m.pallbearer) pallbearer(s, old);
+      else {
+        if (m.haunt) blast(s, old.x, old.y, 110, 2, 260, old, 'player', old.id);
+        ev(s, 'crumble', { x: old.x, y: old.y, id: old.id, body: old.body, facing: old.facing, r: old.r });
+      }
     }
     old.alive = false;
     const e = makePlayerHost(s, husk.body, husk.x, husk.y, husk.elite, null);
@@ -665,8 +723,16 @@
         if (e.isPlayer && s.mods.echo) s.echoes.push({ t: s.t + 0.3, kind: 'shot', x: e.x + ca * (e.r + 4), y: e.y + sa * (e.r + 4), ang: e.adir, speed: a.projSpeed, r: a.projR });
         break;
       }
+      case 'hook': {
+        // a hook on a chain (the Gravedigger): it flies to its range; a catch drags (hookCatch)
+        const p = spawnProj(s, e.x + ca * (e.r + 4), e.y + sa * (e.r + 4), e.adir, a.projSpeed, a.projR, a.dmg, side, e.id, 0);
+        p.hook = true; p.life = a.range / a.projSpeed; p.srcBody = e.body; p.bounces = 0; // (Ricochet: a hook on a chain doesn't bounce)
+        if (e.isPlayer) p.atk = true;
+        e.hookOut = true; // (its hand is empty until the hook is gone: rigs.js)
+        break;
+      }
       case 'blast':
-        blast(s, e.x, e.y, a.R * (e.scale || 1), a.dmg, a.knock, e, side, e.id);
+        blast(s, e.x, e.y, a.R * (e.scale || 1), a.dmg * (e.isPlayer ? s.mods.dmgMul : 1), a.knock, e, side, e.id);
         if (e.isPlayer) {
 
           if (s.mods.echo) s.echoes.push({ t: s.t + 0.3, kind: 'blast', x: e.x, y: e.y, R: a.R });
@@ -686,7 +752,7 @@
       }
       case 'detonate':
         e.noDeathBlast = true;
-        blast(s, e.x, e.y, a.R, a.dmg, a.knock, e, side, e.id);
+        blast(s, e.x, e.y, a.R, a.dmg * (e.isPlayer ? s.mods.dmgMul : 1), a.knock, e, side, e.id); // (Millstone doubles your Bomber's blast)
         kill(s, e, e, 'its own blast');
         break;
       case 'summon': {
@@ -795,22 +861,34 @@
     pr.x = pr.px; pr.y = pr.py;
   }
 
-  // Echo relic: replay an attack as a ghost that deals 1
+  // Death Throes: a dying host's last attack, toward your aim, at full damage (drawn as an echo)
+  function deathThroes(s, e) {
+    const a = e.atk, ang = e.aim !== undefined ? e.aim : e.facing, c = Math.cos(ang), sn = Math.sin(ang);
+    const ec = { kind: a.kind, x: e.x, y: e.y, ang, dmg: a.dmg * s.mods.dmgMul, throes: true };
+    if (a.kind === 'arc') { ec.R = a.R; ec.half = a.half; }
+    else if (a.kind === 'dash') { ec.x1 = e.x + c * a.dist; ec.y1 = e.y + sn * a.dist; ec.w = e.r + (a.width || 0) * 0.3; }
+    else if (a.kind === 'shot') { ec.x = e.x + c * (e.r + 4); ec.y = e.y + sn * (e.r + 4); ec.speed = a.projSpeed; ec.r = a.projR; }
+    else if (a.kind === 'blast' || a.kind === 'detonate') { ec.kind = 'blast'; ec.R = a.R / 0.85; }
+    else return; // (a summoner has nothing to throw)
+    fireEcho(s, ec);
+  }
+
+  // Echo relic: replay an attack as a ghost that deals 1 (Death Throes: its full damage)
   function fireEcho(s, ec) {
-    const p = s.player;
-    ev(s, 'echo', { kind: ec.kind, x: ec.x, y: ec.y, x1: ec.x1, y1: ec.y1, ang: ec.ang, R: ec.R, half: ec.half, w: ec.w });
+    const p = s.player, dmg = ec.dmg || 1;
+    ev(s, 'echo', { kind: ec.kind, x: ec.x, y: ec.y, x1: ec.x1, y1: ec.y1, ang: ec.ang, R: ec.R, half: ec.half, w: ec.w, throes: !!ec.throes });
     const hitIf = (test) => {
       for (const t of s.entities.slice()) {
         if (!canHit('player', -1, t) || !test(t)) continue;
         const a = Math.atan2(t.y - ec.y, t.x - ec.x);
-        damage(s, t, 1, p, Math.cos(a), Math.sin(a), 120, { team: 'player', cause: 'an echo' });
+        damage(s, t, dmg, p, Math.cos(a), Math.sin(a), 120, { team: 'player', cause: 'an echo' });
       }
     };
     switch (ec.kind) {
       case 'arc': hitIf((t) => V.circleInArc(t.x, t.y, t.r, ec.x, ec.y, ec.R, ec.ang, ec.half)); break;
       case 'dash': hitIf((t) => V.circleInCapsule(t.x, t.y, t.r, ec.x, ec.y, ec.x1, ec.y1, ec.w)); break;
-      case 'blast': blast(s, ec.x, ec.y, ec.R * 0.85, 1, 180, p, 'player', -1, { small: true }); break;
-      case 'shot': { const pr = spawnProj(s, ec.x, ec.y, ec.ang, ec.speed, ec.r, 1, 'player', p.id, 60); pr.ghost = true; break; }
+      case 'blast': blast(s, ec.x, ec.y, ec.R * 0.85, dmg, 180, p, 'player', -1, { small: true }); break;
+      case 'shot': { const pr = spawnProj(s, ec.x, ec.y, ec.ang, ec.speed, ec.r, dmg, 'player', p.id, 60); pr.ghost = true; break; }
     }
   }
   function updateEchoes(s) {
@@ -889,7 +967,7 @@
   function createFloor(run, type, carry) {
     const bal = run.bal;
     const floor = run.floor;
-    const act = Math.min(3, Math.ceil(floor / 4));
+    const act = PZ.Run.actOf(floor);
     const rng = new PZ.RNG(PZ.hashString(run.seed + '|floor|' + floor));
     const boss = type === 'boss';
     const arena = PZ.Arena.generate(rng.fork('arena'), bal, { act, boss, type, final: bal.finalBoss });
@@ -974,7 +1052,7 @@
 
   function populate(s, rng, type) {
     const bal = s.bal, act = s.act;
-    let budget = bal.budgetBase + bal.budgetPerFloor * s.floor + (bal.budgetActAdd ? bal.budgetActAdd[act] : 0);
+    let budget = bal.budgetBase + bal.budgetPerFloor * s.floor * 4 / bal.actLen + (bal.budgetActAdd ? bal.budgetActAdd[act] : 0);
     if (type === 'elite') budget = Math.round(budget * bal.eliteBudgetMul);
     if (type === 'ossuary') budget = Math.round(budget * bal.ossuaryBudgetMul);
     const avail = PZ.ROSTER.filter((b) => B[b].act <= act);
@@ -1100,6 +1178,7 @@
         const e = list[i];
         if (!e.alive || e.isPlayer) continue;
         updateTimers(e, wdt);
+        if (e.pallT !== undefined && (e.pallT -= wdt) <= 0) { pallCrumble(s, e); continue; } // Pallbearer: its time is up
         PZ.AI.update(s, e, wdt);
         knockMove(s, e, wdt);
       }
@@ -1165,7 +1244,7 @@
       if (e.wallImpact > 140 && e.slamSrc && e.alive) {
         const src = e.slamSrc; e.slamSrc = null;
         ev(s, 'slam', { x: e.x, y: e.y, id: e.id, nx: e.colNx || 0, ny: e.colNy || 0, r: e.r });
-        damage(s, e, 1 + ((src.isPlayer || src.team === 'ally') && s.mods.juggernaut ? 1 : 0), src, e.colNx || 0, e.colNy || 0, 0);
+        damage(s, e, 1, src, e.colNx || 0, e.colNy || 0, 0);
       }
     }
   }
@@ -1258,16 +1337,25 @@
     }
     // possession
     if (!locked) {
+      // a swap may cut short the recovery after an attack (not its wind-up or the blow itself)
+      const canSwap = input.possess && (p.state === 'move' || p.state === 'recover') && s.swapCd <= 0 && !s.mods.noSwap;
+      // Soul Leap: a host swaps from afar, to the husk nearest your aim
+      if (s.mods.soulLeap && canSwap && p.body !== 'spirit') {
+        const best = leapTarget(s, p, input.ax, input.ay);
+        if (best) { s.consumed.possess = true; possess(s, best); return; }
+      }
       for (let i = 0; i < s.husks.length; i++) {
         const h = s.husks[i];
         const d = V.dist(h.x, h.y, p.x, p.y);
         const reach = h.r + p.r + 6;
         if (d > reach) continue;
-        if (p.body === 'spirit' || (input.possess && p.state === 'move' && s.swapCd <= 0 && !s.mods.noSwap)) {
+        if (p.body === 'spirit' || canSwap) {
           if (input.possess) s.consumed.possess = true;
           possess(s, h);
           return;
         }
+        // Carrion: a host that can't swap eats it instead
+        if (s.mods.carrion && input.possess && p.state === 'move' && !h.start) { s.consumed.possess = true; devour(s, p, h); return; }
       }
 
     }
@@ -1326,7 +1414,13 @@
           if (V.dist2(t.x, t.y, pr.x, pr.y) <= (t.r + pr.r) ** 2) {
             const sp = Math.sqrt(pr.vx * pr.vx + pr.vy * pr.vy) || 1;
             // a parrying spirit sends bolts back at whoever loosed them
-            if (t.isPlayer && t.parryT > 0 && pr.team === 'enemy' && canParry(s, t)) {
+            if (t.isPlayer && (t.parryT > 0 || dashGuard(s, t)) && pr.team === 'enemy' && canParry(s, t) && pr.hook) {
+              deflect(s, t, null, pr.vx / sp, pr.vy / sp);
+              hookSnap(s, pr, t);
+              dead = true;
+              break;
+            }
+            if (t.isPlayer && (t.parryT > 0 || dashGuard(s, t)) && pr.team === 'enemy' && canParry(s, t)) {
               const owner = entityById(s, pr.ownerId, true);
               const ang = owner ? Math.atan2(owner.y - pr.y, owner.x - pr.x) : Math.atan2(-pr.vy, -pr.vx);
               deflect(s, t, null, pr.vx / sp, pr.vy / sp);
@@ -1341,7 +1435,7 @@
             // a Warden's shield spits back the bolts it blocks: yours as a parry would (never a boss's), and an enemy
             // Warden's back at you, at the damage they came with. Every bolt it throws back costs the shield a block.
             const shieldFoe = t.isPlayer ? pr.team === 'enemy' : t.team === 'enemy' && (pr.team === 'player' || pr.team === 'ally');
-            if (shieldFoe && shieldUp(t) && t.state !== 'strike' && !pr.blade &&
+            if (shieldFoe && shieldUp(t) && t.state !== 'strike' && !pr.blade && !pr.hook &&
                 Math.abs(V.angDiff(t.facing, Math.atan2(pr.y - t.y, pr.x - t.x))) < t.def.shield) {
               const owner = entityById(s, pr.ownerId, true);
               if (!(owner && owner.def.boss)) {
@@ -1364,14 +1458,21 @@
 
             if (pr.pierce) { if ((pr.hits || (pr.hits = [])).indexOf(t.id) >= 0) continue; pr.hits.push(t.id); }
             const src = entityById(s, pr.ownerId) || projSrc(pr);
+            const hitOk = !(t.invuln > 0) && !dashGuard(s, t);
             damage(s, t, pr.dmg, src, pr.vx / sp, pr.vy / sp, pr.knock, { atk: !!pr.atk, lance: !!pr.lance && pr.team === 'player' });
+            if (pr.hook && hitOk) hookCatch(s, pr, t);
             if (pr.pierce) continue;
             dead = true;
             break;
           }
         }
       }
-      if (dead) pr.alive = false;
+      // your hook catches husks too: it drags them to you
+      if (!dead && pr.hook && pr.team === 'player') for (const h of s.husks) {
+        if (h.start || V.dist2(h.x, h.y, pr.x, pr.y) > (h.r + pr.r) ** 2) continue;
+        reelHusk(s, pr, h); dead = true; break;
+      }
+      if (dead) { pr.alive = false; if (pr.hook) { const o = entityById(s, pr.ownerId, true); if (o) o.hookOut = false; } }
     }
     // compact in place (no new array each step)
     let w = 0;
@@ -1379,15 +1480,63 @@
     s.projs.length = w;
   }
 
+  // ---- the Gravedigger's hook
+  // what it catches comes to its thrower; something it can't move (heavy, a boss, a carrier) drags the thrower instead
+  function hookCatch(s, pr, t) {
+    const o = entityById(s, pr.ownerId, true);
+    ev(s, 'hooked', { x: t.x, y: t.y, id: t.id, owner: pr.ownerId });
+    if (!o || !t.alive) return;
+    const d = V.dist(o.x, o.y, t.x, t.y) || 1, gap = d - o.r - t.r - 6;
+    if (gap <= 0) return;
+    const ux = (t.x - o.x) / d, uy = (t.y - o.y) / d, v = gap * 9; // knockback decays at 9/s: this carries it the gap
+    if (!o.isPlayer) o.holdT = s.bal.hookHold; // it plants its feet to haul
+    const heavy = t.def.heavy || t.def.boss || t.anchored || t.scriptMove || t.carrier !== undefined || t.def.hp >= s.bal.hookHeavyHp;
+    if (heavy) { o.kx += ux * v; o.ky += uy * v; o.knockT = Math.max(o.knockT || 0, 0.3); ev(s, 'haul', { id: o.id, to: t.id }); return; }
+    t.kx -= ux * v; t.ky -= uy * v; t.knockT = Math.max(t.knockT || 0, 0.3);
+    ev(s, 'haul', { id: t.id, to: o.id });
+    // Undertow: what your hook drags in arrives stunned
+    if (o.isPlayer && s.mods.undertow && !t.def.unkillable) {
+      const stun = s.bal.undertowStun + stunAdd(s);
+      t.state = 'move'; t.st = 0; t.cd = Math.max(t.cd, stun); t.stunT = Math.max(t.stunT || 0, stun);
+    }
+  }
+  // a parried hook snaps back: its thrower is yanked to you, and reels
+  function hookSnap(s, pr, p) {
+    const o = entityById(s, pr.ownerId, true);
+    ev(s, 'hooksnap', { x: pr.x, y: pr.y, id: pr.ownerId });
+    if (!o || o.def.boss) return;
+    const d = V.dist(o.x, o.y, p.x, p.y) || 1, gap = Math.max(0, d - o.r - p.r - 10);
+    o.kx += (p.x - o.x) / d * gap * 9; o.ky += (p.y - o.y) / d * gap * 9; o.knockT = Math.max(o.knockT || 0, 0.3);
+    const stun = s.bal.parryStagger + stunAdd(s);
+    o.state = 'move'; o.st = 0; o.cd = Math.max(o.cd, stun); o.stunT = Math.max(o.stunT || 0, stun);
+  }
+  // your hook on a husk: it slides to your feet
+  function reelHusk(s, pr, h) {
+    const o = entityById(s, pr.ownerId, true);
+    if (!o) return;
+    const d = V.dist(o.x, o.y, h.x, h.y) || 1, k = (o.r + h.r + 4) / d;
+    h.reel = { x: o.x + (h.x - o.x) * k, y: o.y + (h.y - o.y) * k };
+    ev(s, 'hooked', { x: h.x, y: h.y, husk: h.id, owner: o.id });
+  }
+
   function updateHusks(s, wdt) {
     for (let i = s.husks.length - 1; i >= 0; i--) {
       const h = s.husks[i];
+      if (h.reel) { // hooked: it slides in (fast at first)
+        const f = 1 - Math.exp(-wdt * 9);
+        h.x += (h.reel.x - h.x) * f; h.y += (h.reel.y - h.y) * f;
+        if (V.dist(h.x, h.y, h.reel.x, h.reel.y) < 2) h.reel = null;
+      }
       if (h.infinite || h.marked) continue;
       // Grave Lantern: husks within reach of you do not fade
       const pl = s.player;
       if (s.mods.lantern && pl && pl.alive && V.dist(h.x, h.y, pl.x, pl.y) < s.bal.lanternRadius) continue;
       h.t -= wdt;
-      if (h.t <= 0) { s.husks.splice(i, 1); ev(s, 'huskfade', { x: h.x, y: h.y, body: h.body, facing: h.facing, r: h.r }); }
+      if (h.t <= 0 && h.kept) { h.t = 0; continue; } // Mirror: spent, but it stays
+      if (h.t <= 0) {
+        s.husks.splice(i, 1); ev(s, 'huskfade', { x: h.x, y: h.y, body: h.body, facing: h.facing, r: h.r });
+        if (s.mods.pyre && !h.start) blast(s, h.x, h.y, s.bal.pyreRadius, 1, 170, s.player, 'player', -1, { small: true }); // Pyre: it bursts
+      }
     }
   }
 
@@ -1460,6 +1609,6 @@
   PZ.Game = {
     createFloor, step, makeEntity, computeAtk, applyElite, damage, kill, blast, beginAttack,
     updateAttack, spawnProj, summonRat, fooled, raise, landRaise, cancelRaises, pendingRaises, makeHusk, canHit, ev, openPortal, possess, huskVitality, spawnRevenant,
-    entityById, makePlayerHost,
+    entityById, makePlayerHost, stunAdd, leapTarget,
   };
 })();

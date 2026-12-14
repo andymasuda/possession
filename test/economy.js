@@ -70,7 +70,22 @@ const { PZ, G, setup, enemy, run, check, summary } = require('./harness');
   }
   check('about one draft card in ten is rare', rare / n > 0.06 && rare / n < 0.14, (100 * rare / n).toFixed(1) + '%');
   r.floor = 3;
-  check('an elite floor offers two rares to choose from', PZ.Run.makeDraft(r, 'draft-rare').length === 2);
+  let sure = 0, extra = 0, m = 0;
+  for (let i = 0; i < 300; i++) {
+    const x = PZ.Run.newRun('econ-elite-' + i, 0);
+    x.floor = 1 + (i % 11);
+    const d = PZ.Run.makeDraft(x, 'draft-rare'), rares = d.filter((id) => PZ.PERK_BY_ID[id].rarity === 'rare').length;
+    if (d.length === 3 && rares >= 1) sure++;
+    extra += rares - 1; m += d.length - 1;
+  }
+  check('an elite floor offers a full draft, one card sure to be rare', sure === 300, sure + '/300');
+  check("  its other cards are a normal draft's (mostly common)", extra / m < 0.15, (100 * extra / m).toFixed(1) + '% rare');
+  const g7 = PZ.Run.newRun('econ-elite-g7', 7);
+  const d7 = PZ.Run.makeDraft(g7, 'draft-rare');
+  check('  at Grave 7 (drafts of 2): one rare and one more', d7.length === 2 && d7.some((id) => PZ.PERK_BY_ID[id].rarity === 'rare'), d7.join(','));
+  const own = PZ.Run.newRun('econ-elite-own', 0);
+  for (const p of PZ.PERKS) if (p.rarity === 'rare') PZ.Run.takePerk(own, p.id);
+  check('  with every rare owned, it is still a full draft', PZ.Run.makeDraft(own, 'draft-rare').length === 3);
 }
 // ---------------------------------------------------------------- pacts
 {
@@ -149,5 +164,18 @@ const { PZ, G, setup, enemy, run, check, summary } = require('./harness');
   check('  the floor before a boss still offers only the boss', badBoss === 0);
   check('  the guarantee steps in only sometimes', owed > 0 && owed < walks * 3, 'owed in ' + owed + ' of ' + walks * 3 + ' acts');
 }
+
+// ---------------------------------------------------------------- Second Look: a free reroll of each perk draft
+{
+  const r = PZ.Run.newRun('econ-look', 0);
+  r.floor = 3;
+  const first = PZ.Run.makeDraft(r, 'draft'), again = PZ.Run.makeDraft(r, 'draft', 1), same = PZ.Run.makeDraft(r, 'draft', 1);
+  check('Second Look: the reroll offers a different draft', first.join() !== again.join(), first.join() + ' -> ' + again.join());
+  check('  and the same one on the same seed', again.join() === same.join());
+  check('  the first draft is unchanged by the perk existing', first.join() === PZ.Run.makeDraft(r, 'draft').join());
+  const e = PZ.Run.makeDraft(r, 'draft-rare', 1);
+  check('  an elite draft rerolled still has its sure rare', e.some((id) => PZ.PERK_BY_ID[id].rarity === 'rare'), e.join());
+}
+check('Bulwark is a common now', PZ.PERK_BY_ID.bulwark.rarity === 'common');
 
 summary('economy scenarios');

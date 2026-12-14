@@ -264,7 +264,7 @@
   const FORM_NAMES = ['', 'enthroned', 'risen', 'unthroned'];
 
   function kingAtk(s, name) {
-    const wm = s.bal.kingWindupMul, D = Math.PI / 180;
+    const wm = s.bal.kingWindupMul * (s.necro ? PZ.Necro.NECRO.champWindup : 1), D = Math.PI / 180; // (the Necromancer's champions: their own pace)
     switch (name) {
       case 'lance': return { kind: 'shot', count: 1, projSpeed: 560, projR: 13, range: 1100, windup: 0.95 * wm, strike: 0.05, recover: 0.45, cd: 1.5, dmg: 2, knock: 300, lead: 0.25, turn: 3.2 };
       case 'kneel': return { kind: 'cast', windup: 1.0 * wm, strike: 0.1, recover: 0.5, cd: 0.6 };
@@ -438,7 +438,7 @@
             // refused: a parried blow (the King reels on his throne)
             w.done = true;
             G.damage(s, p, 1, h, Math.cos(a), Math.sin(a), 0, { cause: 'the King' });
-            if (h.alive) h.stunT = Math.max(h.stunT || 0, 1.5);
+            if (h.alive) h.stunT = Math.max(h.stunT || 0, 1.5 + G.stunAdd(s));
             G.ev(s, 'refuse', { x: p.x, y: p.y, id: p.id });
           } else if (!(p.invuln > 0)) {
             w.done = true;
@@ -538,11 +538,11 @@
         for (const ob of s.arena.obstacles) if (ob.breakable && V.dist(ob.x, ob.y, h.x, h.y) < ob.r + h.r + 8) { hit = ob; break; }
         if (hit) {
           PZ.Arena.removeObstacle(s.arena, hit);
-          h.stunT = 1.5; h.dazed = true;
+          h.stunT = 1.5 + PZ.Game.stunAdd(s); h.dazed = true;
           s.hitStop = Math.max(s.hitStop, 0.18);
           G.ev(s, 'pillarbreak', { x: hit.x, y: hit.y, r: hit.r, ang: h.adir });
         } else {
-          h.stunT = 0.8; h.dazed = true;
+          h.stunT = 0.8 + PZ.Game.stunAdd(s); h.dazed = true;
           G.ev(s, 'beastdazed', { x: h.x, y: h.y, id: h.id });
         }
         break;
@@ -673,7 +673,7 @@
     if (e.poise > 0) { PZ.Game.ev(s, 'poise', { x: e.x, y: e.y, id: e.id, left: e.poise }); return; }
     e.poise = undefined; e.noReel = false;
     e.state = 'move'; e.st = 0; e.cd = Math.max(e.cd, 0.5);
-    e.stunT = 2.0; e.vulnT = 2.0;
+    e.stunT = 2.0 + PZ.Game.stunAdd(s); e.vulnT = 2.0;
     s.hitStop = Math.max(s.hitStop, 0.25);
     PZ.Game.ev(s, 'guardbreak', { x: e.x, y: e.y, id: e.id });
   }
@@ -691,7 +691,7 @@
     if (K.crawl) return 'Strike it, or reach the crown first';
     if (K.form === 1) return 'Only a royal body can wound him · kill his court and wear it · <kbd>Right-click</kbd> parry his lance home, and his wave';
     if (K.form === 2) return '<kbd>Right-click</kbd> parry his sentence · all three blows break his guard';
-    return 'Lure the beast into a pillar · the pillar breaks, and so does it, for a moment';
+    return 'Lure the beast into a pillar · the pillar breaks and stuns it';
   }
 
   function allDead(s) {

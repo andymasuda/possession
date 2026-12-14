@@ -78,7 +78,7 @@
     let tail = '';
     if (snap.husk && snap.husk.d < 4 * STEP_PX) tail = ` while reaching for ${an(bodyName(snap.husk.body))}`;
     else if (snap.portal) tail = ' with the way already open';
-    else if (snap.keyholder && snap.keyholder.hp <= 1) tail = ' one blow from the key';
+    else if (snap.keyholder && snap.keyholder.hp <= 1) tail = ' one blow from killing the Keyholder';
     return head + tail + '.';
   }
 
@@ -106,8 +106,13 @@
     return out.slice(0, 3).map((x) => x[1][0].toUpperCase() + x[1].slice(1));
   }
 
-  // After the Bone King: one line of what follows
+  // After the final boss: one line of what follows (the Necromancer's, or the Bone King's with ?finalBoss=king)
   function epilogue(run) {
+    if (run.bal.finalBoss === 'necro') return pickV(run, 'epilogue', [
+      'His last breath was yours. You walk out in the only living body down here.',
+      'The dead lie down for good. You walk out wearing the one who raised them.',
+      'No one raises the dead now. You took the hand that did.',
+    ]);
     return pickV(run, 'epilogue', [
       'The crown lies where it fell. No one kneels now.',
       'The dead got up, and did not kneel again.',

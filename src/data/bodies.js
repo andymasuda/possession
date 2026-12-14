@@ -34,7 +34,7 @@
     },
     bomber: {
       name: 'Bomber', hp: 2, r: 15, speed: 165, act: 1, cost: 2,
-      desc: 'Detonate: explode, ejecting you. Blasts everyone on death.',
+      desc: 'Explodes up close, or when killed, hurting everything nearby. As your host, exploding ejects you.',
       attack: { kind: 'detonate', R: 115, windup: 1.0, pWindup: 0.2, strike: 0.05, recover: 0, cd: 1, dmg: 3, knock: 260 },
       ai: { engage: 70, style: 'rush' },
       deathBlast: { R: 115, dmg: 3, knock: 260 },
@@ -42,21 +42,21 @@
     },
     brute: {
       name: 'Brute', hp: 5, r: 22, speed: 128, act: 1, cost: 4,
-      desc: 'Wide swing with heavy knockback. Slams into walls hurt.',
+      desc: 'A wide swing that knocks you far. Slamming into a wall hurts.',
       attack: { kind: 'arc', R: 86, half: 72 * D, windup: 0.95, pWindup: 0.2, strike: 0.12, recover: 0.35, cd: 1.7, dmg: 2, knock: 330, lunge: 14, slam: true },
       ai: { engage: 90, style: 'press' },
       spring: { f: 2.2, z: 0.35, r: 0.5 }, accel: 0.12,
     },
     lancer: {
       name: 'Lancer', hp: 3, r: 15, speed: 175, act: 2, cost: 3,
-      desc: 'Long piercing charge. Cannot turn mid-dash.',
+      desc: 'A long dash that pierces. It can\'t turn mid-dash.',
       attack: { kind: 'dash', dist: 330, windup: 0.85, pWindup: 0.12, strike: 0.22, recover: 0.4, cd: 2.0, dmg: 2, knock: 200, width: 16, pierce: true },
       ai: { engage: 320, style: 'line' },
       spring: { f: 3.2, z: 0.5, r: 1.2 }, accel: 0.08,
     },
     phantom: {
       name: 'Phantom', hp: 2, r: 14, speed: 195, act: 2, cost: 3,
-      desc: 'Drifts through pillars. Chilling touch.',
+      desc: 'Drifts through pillars. A quick swipe.',
       attack: { kind: 'arc', R: 46, half: 70 * D, windup: 0.6, pWindup: 0.1, strike: 0.1, recover: 0.2, cd: 1.1, dmg: 1, knock: 70, lunge: 16 },
       ai: { engage: 50, style: 'swarm' },
       ghost: true,
@@ -80,7 +80,7 @@
     },
     warden: {
       name: 'Warden', hp: 4, r: 19, speed: 122, act: 3, cost: 4,
-      desc: 'Shield blocks frontal hits, and throws bolts back. Bash knocks back.',
+      desc: 'Its shield blocks hits from the front and throws bolts back. Its bash knocks you back.',
       attack: { kind: 'arc', R: 64, half: 45 * D, windup: 0.8, pWindup: 0.14, strike: 0.1, recover: 0.3, cd: 1.5, dmg: 1, knock: 280, lunge: 18, slam: true },
       ai: { engage: 68, style: 'press' },
       shield: 62 * D,
@@ -88,10 +88,18 @@
     },
     caller: {
       name: 'Caller', hp: 3, r: 16, speed: 112, act: 3, cost: 4,
-      desc: 'Summons rats every few seconds.',
+      desc: 'Calls up a rat every 3 s.',
       attack: { kind: 'summon', windup: 1.0, pWindup: 0.18, strike: 0.05, recover: 0.4, cd: 3.0, count: 1, spawnDist: 50 },
       ai: { engage: 999, keep: 300, style: 'kite' },
       spring: { f: 2.8, z: 0.35, r: 1 }, accel: 0.1,
+    },
+    digger: {
+      name: 'Gravedigger', hp: 3, r: 15, speed: 150, act: 3, cost: 4,
+      desc: 'Throws a hook on a chain and drags what it catches to its feet. A heavy catch drags it instead.',
+      // the hook flies like a bolt to its range; on a catch, game.js hookCatch does the dragging
+      attack: { kind: 'hook', windup: 0.9, pWindup: 0.16, strike: 0.05, recover: 0.35, cd: 1.6, dmg: 1, projSpeed: 620, projR: 8, range: 300, knock: 0 },
+      ai: { engage: 290, keep: 150, style: 'kite' },
+      spring: { f: 3, z: 0.45, r: 1 }, accel: 0.08, aimSlow: 0.5,
     },
 
     // ---- non-roster ----
@@ -175,7 +183,7 @@
     },
   };
 
-  const ROSTER = ['rat', 'hound', 'archer', 'bomber', 'brute', 'lancer', 'phantom', 'leech', 'quillback', 'warden', 'caller'];
+  const ROSTER = ['rat', 'hound', 'archer', 'bomber', 'brute', 'lancer', 'phantom', 'leech', 'quillback', 'warden', 'caller', 'digger'];
 
   const ELITES = {
     armored: { name: 'Armored', desc: '+2 HP' },
@@ -184,7 +192,7 @@
     vengeful: { name: 'Vengeful', desc: 'Bolts burst out on death' },
     warded: { name: 'Warded', desc: 'Ignores the first hit' },
     broodladen: { name: 'Brood-laden', desc: 'Spills two rats when it dies', act: 2 },
-    fleeting: { name: 'Fleeting', desc: 'Its husk crumbles within a second' },
+    fleeting: { name: 'Fleeting', desc: 'Its husk fades within 1 s' },
     // never rolled: only the Bone King's court wears it (act 99 keeps it out of eliteKeys)
     royal: { name: 'Royal', desc: 'Of the Bone King\'s court. Its blows reach him; its husk waits for you', act: 99 },
   };

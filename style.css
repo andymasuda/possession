@@ -100,6 +100,7 @@ body { cursor: crosshair; }
 .btn[disabled] { cursor: not-allowed; border-style: dotted; transform: none; }
 .btn[disabled]:hover { background: var(--bg); color: var(--fg); }
 .menu { display: flex; flex-direction: column; gap: 12px; align-items: stretch; width: 320px; }
+.draft-btns { display: flex; gap: 12px; justify-content: center; } /* a draft's Skip, and Second Look's Reroll */
 
 /* title */
 .title-wrap { display: flex; flex-direction: column; align-items: center; gap: 40px; }

@@ -387,6 +387,22 @@ function masqueScene(perk, opts) {
   check('  and gains no extra max HP', faded.maxHp === fadedBase.maxHp && fresh.maxHp === PZ.BODIES.brute.hp, faded.maxHp + ' / ' + fresh.maxHp);
 }
 {
+  // Mirror: your kills' husks fade like any other, but never disappear; spent, they wake at 1 HP (Hunger: whole)
+  const kept = (perks) => {
+    const s = setup('brute'); for (const id of perks) grant(s, id);
+    const br = enemy(s, 'brute', 60, 0); G.kill(s, br, s.player);
+    const h = s.husks.find((x) => x.body === 'brute');
+    run(s, () => ({ wait: true }), null, Math.round((s.bal.huskTime + 1.5) / PZ.BALANCE_BASE.step));
+    const still = s.husks.indexOf(h) >= 0;
+    if (still) { s.player.alive = false; s.player = G.makePlayerHost(s, 'spirit', h.x, h.y, null, null); G.possess(s, h); }
+    return { still, hp: still ? s.player.hp : 0, max: still ? s.player.maxHp : 0, t: h.t };
+  };
+  const m = kept(['mirror']), mh = kept(['mirror', 'hunger']), none = kept([]);
+  check('Mirror: a husk of your kill fades but stays', m.still && m.t === 0 && !none.still, 'kept=' + m.still + ' t=' + m.t + ' without=' + none.still);
+  check('  spent, it wakes at 1 HP', m.hp === 1, m.hp + '/' + m.max);
+  check('  with Hunger, it wakes whole', mh.hp === mh.max && mh.max === PZ.BODIES.brute.hp, mh.hp + '/' + mh.max);
+}
+{
   const r = parryBrute('spirit', ['spite']);
   check('Spite: a spirit parry marks the attacker', r.br.painMark === true);
 }
@@ -547,6 +563,223 @@ function masqueScene(perk, opts) {
   const s = setup('spirit'); grant(s, 'leaden');
   run(s, (s, i) => (i === 40 ? { parry: true } : null), () => s.parryCd > 0, 120);
   check('Leaden Hand: the parry cooldown is doubled', Math.abs(s.parryCd - PZ.BALANCE_BASE.parryCooldown * 2) < 0.05, 'cd=' + s.parryCd.toFixed(2));
+}
+
+// ---------------------------------------------------------------- the next update's perks
+// a husk to hand: kill an enemy `dx` from you (as you, so it is yours)
+const huskAt = (s, body, dx, dy) => { const e = enemy(s, body, dx, dy || 0); G.kill(s, e, s.player); return s.husks[s.husks.length - 1]; };
+{
+  // Carrion: a host that can't swap eats the husk: +1 HP, rot starts over
+  const eat = (perks, opts) => {
+    const s = setup('brute'); grant(s, ...perks);
+    if (opts.tether) s.mods.noSwap = true;
+    const p = s.player; p.hp = 3; p.rot = 4; s.swapCd = opts.cd;
+    const h = huskAt(s, 'rat', 12);
+    const evs = run(s, (s, i) => (i === 1 ? { possess: true } : {}), null, 20);
+    return { s, p: s.player, h, evs, gone: s.husks.indexOf(h) < 0 };
+  };
+  const a = eat(['carrion'], { cd: 5 });
+  check('Carrion: swap recharging, E on a husk eats it', a.gone && a.p.body === 'brute' && has(a.evs, 'devour'), 'body=' + a.p.body + ' gone=' + a.gone);
+  check('  your host heals 1, and its rot starts over', a.p.hp === 4 && a.p.rot < 0.2, 'hp=' + a.p.hp + ' rot=' + a.p.rot.toFixed(2));
+  const b = eat(['carrion'], { cd: 0 });
+  check('  swap ready: E swaps as always', b.p.body === 'rat' && !has(b.evs, 'devour'), 'body=' + b.p.body);
+  const c = eat([], { cd: 5 });
+  check('  without it: nothing happens', !c.gone && c.p.body === 'brute' && c.p.hp === 3, 'gone=' + c.gone + ' hp=' + c.p.hp);
+  const d = eat(['carrion'], { cd: 0, tether: true });
+  check('  Tether (never swaps): it always eats', d.gone && d.p.body === 'brute' && d.p.hp === 4, 'body=' + d.p.body + ' hp=' + d.p.hp);
+}
+{
+  // Pyre: a husk that fades unworn bursts for 1
+  const burn = (perks, wear) => {
+    const s = setup('brute'); grant(s, ...perks);
+    const h = huskAt(s, 'rat', 300);
+    const br = enemy(s, 'brute', 300, 50); br.speed = 0;
+    if (wear) { s.player.x = s.player.px = h.x - 20; s.player.y = s.player.py = h.y; }
+    const evs = run(s, (s, i) => (wear && i === 1 ? { possess: true } : {}), () => s.t > s.bal.huskTime + 0.5, 2000);
+    return { br, evs, s };
+  };
+  const a = burn(['pyre']), b = burn([]), c = burn(['pyre'], true);
+  check('Pyre: a husk fades unworn and bursts: 1 to what stands by it', a.br.hp === a.br.maxHp - 1 && a.evs.some((e) => e.type === 'blast' && e.player), 'brute ' + a.br.hp + '/' + a.br.maxHp);
+  check('  without it, the husk just fades', b.br.hp === b.br.maxHp && !b.evs.some((e) => e.type === 'blast'));
+  check('  a husk you wear never bursts', c.s.player.body === 'rat' && !c.evs.some((e) => e.type === 'blast'), 'body=' + c.s.player.body);
+}
+{
+  // Soul Leap: a host swaps from afar, to the husk nearest your aim
+  const leap = (perks, dx, aimX, other) => {
+    const s = setup('brute'); grant(s, ...perks);
+    const h = huskAt(s, 'rat', dx);
+    if (other) huskAt(s, 'hound', other);
+    run(s, (s, i) => (i === 1 ? { possess: true, ax: aimX, ay: 400 } : { ax: aimX, ay: 400 }), null, 20);
+    return { s, p: s.player, h };
+  };
+  const a = leap(['leap'], 200, 840);
+  check('Soul Leap: a husk 200 px away, aimed at: you swap into it', a.p.body === 'rat' && Math.abs(a.p.x - a.h.x) < 2, 'body=' + a.p.body);
+  check('  the swap still costs its cooldown', a.s.swapCd > 0);
+  check('  250 px away: out of reach', leap(['leap'], 250, 890).p.body === 'brute');
+  check('  without it, 200 px is too far', leap([], 200, 840).p.body === 'brute');
+  const b = leap(['leap'], 180, 440, -180);
+  check('  two in reach: it takes the one you aim at', b.p.body === 'hound', 'body=' + b.p.body);
+}
+{
+  // Death Throes: your dying host strikes once more toward your aim, at full damage
+  const throes = (perks, dx) => {
+    const s = setup('brute'); grant(s, ...perks);
+    const hd = enemy(s, 'hound', dx, 0);
+    run(s, null, null, 2); // (aiming right)
+    const evs = [];
+    G.kill(s, s.player, null, 'rot');
+    for (const e of s.events) evs.push(e);
+    return { s, hd, evs };
+  };
+  const a = throes(['throes'], 60);
+  check('Death Throes: your brute rots away and swings once more: the hound (2 HP) dies', !a.hd.alive && a.evs.some((e) => e.type === 'echo' && e.throes), 'hound hp=' + a.hd.hp);
+  check('  and you are a spirit', a.s.player.body === 'spirit');
+  check('  without it, the hound lives', throes([], 60).hd.alive);
+  check('  the blow goes where you aim, not behind you', throes(['throes'], -60).hd.alive);
+}
+{
+  // Pallbearer: the host you swap out of fights at your side for 5 s, then crumbles
+  const pall = (perks) => {
+    const s = setup('brute'); grant(s, ...perks);
+    s.player.hp = 3;
+    huskAt(s, 'rat', 12);
+    const evs = run(s, (s, i) => (i === 1 ? { possess: true } : {}), () => s.player.body === 'rat', 20);
+    const ally = s.entities.find((e) => e.alive && e.team === 'ally' && e.body === 'brute');
+    const at = evs.filter((e) => e.type === 'blast').length;
+    run(s, null, () => s.t > s.bal.pallbearerTime + 0.5, 2000, evs);
+    return { s, ally, evs, at };
+  };
+  const a = pall(['pallbearer']);
+  check('Pallbearer: swap out of a brute: it stands at your side, as hurt as you left it', a.ally && a.ally.hp === 3, a.ally ? 'hp=' + a.ally.hp : 'no ally');
+  check('  after 5 s it crumbles, leaving no husk', a.ally && !a.ally.alive && !a.s.husks.some((h) => h.body === 'brute') && has(a.evs, 'crumble'));
+  check('  without it, the brute crumbles at once', !pall([]).ally);
+  const b = pall(['pallbearer', 'haunt']);
+  check('  with Haunt, it blows when it crumbles, not when you leave', b.at === 0 && b.evs.filter((e) => e.type === 'blast').length === 1, 'at swap ' + b.at + ', total ' + b.evs.filter((e) => e.type === 'blast').length);
+}
+
+{
+  // Concussion: every stun you cause lasts 1 s longer
+  const stunned = (perks) => {
+    const s = setup('spirit'); grant(s, ...perks);
+    const br = enemy(s, 'brute', 70, 0); G.beginAttack(s, br, Math.PI);
+    let pressed = false, t0 = null;
+    run(s, () => { if (!pressed && br.state === 'windup' && remaining(br) <= 0.05) { pressed = true; return { parry: true }; } },
+      () => { if (t0 === null && s.player.parryHit) t0 = s.t; return t0 !== null && !(br.stunT > 0); }, 3000);
+    return s.t - t0;
+  };
+  const a = stunned(['concussion']), b = stunned([]);
+  check('Concussion: a parried brute reels 1 s longer', Math.abs(a - b - 1) < 0.05, a.toFixed(2) + ' s vs ' + b.toFixed(2) + ' s');
+  const s = setup('brute'); grant(s, 'knell', 'concussion');
+  const rats = [0, 1, 2].map((i) => enemy(s, 'rat', 200, -60 + 60 * i)), far = enemy(s, 'hound', 120, 0);
+  for (const r of rats) G.kill(s, r, s.player);
+  check('  a Death Knell stuns 1 s longer', Math.abs(far.stunT - s.bal.knellStun - 1) < 0.01, 'stun ' + (far.stunT || 0).toFixed(2));
+}
+
+{
+  // Headhunter: the Keyholder pays 1 essence for each enemy still standing (up to 5)
+  const hunt = (perks, others) => {
+    const s = setup('brute'); grant(s, ...perks);
+    const k = enemy(s, 'rat', 40, 0); k.keyholder = true;
+    for (let i = 0; i < others; i++) enemy(s, 'rat', -200, -150 + i * 50);
+    const e0 = s.stats.essence;
+    G.kill(s, k, s.player);
+    return s.stats.essence - e0;
+  };
+  const base = hunt([], 3);
+  check('Headhunter: kill the Keyholder with 3 others standing: +3 essence', hunt(['headhunter'], 3) - base === 3, '+' + (hunt(['headhunter'], 3) - base));
+  check('  with 7 standing: +5 (its most)', hunt(['headhunter'], 7) - hunt([], 7) === 5);
+  check('  killed last: nothing extra', hunt(['headhunter'], 0) === hunt([], 0));
+}
+
+{
+  // Juggernaut (dash form): through a dash and its recovery, every hit on your host is parried, blasts included
+  const blastAt = (perks, when) => {
+    const s = setup('hound'); grant(s, ...perks);
+    const p = s.player, hp0 = p.hp;
+    let boomed = false;
+    const evs = run(s, (s, i) => {
+      if (!boomed && when(s.player)) { boomed = true; G.blast(s, s.player.x, s.player.y, 115, 3, 260, null, 'enemy', -1); }
+      return i === 1 ? { attack: true, ax: 1000, ay: 400 } : { ax: 1000, ay: 400 };
+    }, () => boomed && s.t > 0.6, 600);
+    return { s, p: s.player, hp0, evs, boomed };
+  };
+  const mid = (p) => p.state === 'strike';
+  const a = blastAt(['juggernaut'], mid);
+  check('Juggernaut: a bomb goes off on your hound mid-dash: parried, unhurt', a.boomed && a.p.body === 'hound' && a.p.hp === a.hp0 && has(a.evs, 'deflect'), a.p.body + ' ' + a.p.hp + '/' + a.hp0);
+  const b = blastAt([], mid);
+  check('  without it, the blast kills the hound', b.boomed && b.p.body === 'spirit', b.p.body);
+  const c = blastAt(['juggernaut'], (p) => p.state === 'recover');
+  check('  in the recovery after the dash: parried too', c.boomed && c.p.body === 'hound' && has(c.evs, 'deflect'), c.p.body);
+  let dashed = false;
+  const d = blastAt(['juggernaut'], (p) => { if (p.state !== 'move') dashed = true; return dashed && p.state === 'move'; });
+  check('  once the dash is over, a blast hurts again', d.boomed && d.p.body === 'spirit', d.p.body);
+  // a blow mid-dash: the attacker is stunned, and your next strike is ready at once (a parry)
+  const s = setup('lancer'); grant(s, 'juggernaut');
+  const br = enemy(s, 'brute', 0, 300);
+  let hit = false;
+  run(s, (s, i) => {
+    if (!hit && s.player.state === 'strike') { hit = true; G.damage(s, s.player, 2, br, 0, -1, 330, { atk: true }); }
+    return i === 1 ? { attack: true, ax: 1100, ay: 400 } : { ax: 1100, ay: 400 };
+  }, () => hit, 600);
+  check('  a brute\'s blow mid-dash: parried (it is stunned, your strike is ready)', s.player.hp === s.player.maxHp && br.stunT > 0 && s.player.cd === 0, 'hp ' + s.player.hp + ' stun ' + (br.stunT || 0).toFixed(2) + ' cd ' + s.player.cd);
+  const bolt = (perks) => {
+    const s = setup('lancer'); grant(s, ...perks);
+    const ar = enemy(s, 'archer', 300, 0);
+    let shot = false;
+    run(s, (s, i) => {
+      if (!shot && s.player.state === 'strike') { shot = true; const pr = G.spawnProj(s, s.player.x + 40, 400, Math.PI, 900, 6, 1, 'enemy', ar.id, 80); }
+      return i === 1 ? { attack: true, ax: 1100, ay: 400 } : { ax: 1100, ay: 400 };
+    }, () => shot && s.t > 0.5, 600);
+    return s.player;
+  };
+  const bj = bolt(['juggernaut']), bn = bolt([]);
+  check('  a bolt mid-dash: parried back, your lancer unhurt', bj.hp === bj.maxHp, bj.hp + '/' + bj.maxHp);
+  check('  without it, the bolt hurts', bn.hp < bn.maxHp, bn.hp + '/' + bn.maxHp);
+}
+
+{
+  // Millstone: your host's attacks deal double damage, bonuses added first; they recover half as fast
+  const hitFor = (perks) => {
+    const s = setup('rat'); grant(s, ...perks);
+    const br = enemy(s, 'brute', 60, 0); br.maxHp = 20; br.hp = 9; // below half: Executioner's +1 applies
+    G.damage(s, br, s.player.atk.dmg, s.player, 1, 0, 0, { atk: true });
+    return { dealt: 9 - br.hp, cd: s.player.atk.cd };
+  };
+  const plain = hitFor([]), mill = hitFor(['millstone']), both = hitFor(['millstone', 'executioner']);
+  check('Millstone: a rat\'s bite deals 2 instead of 1', plain.dealt === 1 && mill.dealt === 2, plain.dealt + ' -> ' + mill.dealt);
+  check('  bonuses are added, then doubled: (1 + Executioner 1) x 2 = 4', both.dealt === 4, 'dealt ' + both.dealt);
+  check('  its attacks recover half as fast', Math.abs(mill.cd - plain.cd * 2) < 1e-9, plain.cd + ' -> ' + mill.cd);
+  // Quicksilver: attacks recover twice as fast; every hit on your host deals 1 more damage
+  const hurt = (perks) => {
+    const s = setup('brute'); grant(s, ...perks);
+    const rat = enemy(s, 'rat', 40, 0);
+    G.damage(s, s.player, 1, rat, -1, 0, 0, { atk: true });
+    return { lost: s.player.maxHp - s.player.hp, cd: s.player.atk.cd };
+  };
+  const q = hurt(['quicksilver']), q0 = hurt([]);
+  check('Quicksilver: attacks recover twice as fast', Math.abs(q.cd - q0.cd / 2) < 1e-9, q0.cd + ' -> ' + q.cd);
+  check('  a rat\'s bite (1) costs your host 2', q.lost === 2 && q0.lost === 1, q.lost + ' vs ' + q0.lost);
+  // both in one run: double damage, the cooldowns cancel out, +1 damage taken
+  const s2 = setup('rat'); grant(s2, 'millstone', 'quicksilver');
+  const base = PZ.BODIES.rat.attack;
+  check('  Millstone and Quicksilver together: double damage at the usual pace', Math.abs(s2.player.atk.cd - base.cd) < 1e-9 && s2.mods.dmgMul === 2 && s2.mods.hurtAdd === 1, 'cd ' + s2.player.atk.cd + ' dmgMul ' + s2.mods.dmgMul);
+}
+
+{
+  // Soul Leap from the recovery after a swing (a swap may cut it short), and the target the screen marks
+  const s = setup('brute'); grant(s, 'leap');
+  const e = enemy(s, 'rat', 180, 0); G.kill(s, e, s.player);
+  const h = s.husks[s.husks.length - 1];
+  const far = enemy(s, 'hound', -170, 0); G.kill(s, far, s.player);
+  check('Soul Leap: the marked husk is the one nearest your aim, in range', G.leapTarget(s, s.player, 900, 400) === h && G.leapTarget(s, s.player, 300, 400) !== h);
+  let pressed = false, inRecover = false;
+  run(s, (s, i) => {
+    const p = s.player;
+    if (i === 1) return { attack: true, ax: 900, ay: 400 };
+    if (!pressed && p.state === 'recover') { pressed = true; inRecover = true; return { possess: true, ax: 900, ay: 400 }; }
+    return { ax: 900, ay: 400 };
+  }, () => s.player.body === 'rat' || s.t > 2, 600);
+  check('  pressed in the recovery after a swing, the leap goes through', inRecover && s.player.body === 'rat', 'body=' + s.player.body);
 }
 
 summary('parry scenarios');

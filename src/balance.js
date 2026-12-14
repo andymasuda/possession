@@ -25,6 +25,7 @@
 
     // possession / husks
     huskTime: 2.5,
+    mirrorFades: true, // Mirror: your kills' husks fade like any other but never disappear (spent, they wake at 1 HP; Hunger wakes them whole)
     ejectInvuln: 0.5,
     ejectSlowmo: 0.3, // real seconds
     possessTime: 0.35, // real seconds of choreography (world frozen-ish)
@@ -55,6 +56,14 @@
     shieldHits: 3, // a Warden's shield shatters after this many blocks...
     shieldRegrow: 4, // ...and is whole again this many world seconds after the last one (chips heal too)
     masqueTime: 2, // Masquerade: world seconds its kind ignore you after a possession
+    leapRange: 220, // Soul Leap: how far a host can swap
+    pyreRadius: 82, // Pyre: a fading husk's burst (Corpse Bloom's size)
+    pallbearerTime: 5, // Pallbearer: world seconds the host you left fights at your side
+    hookHeavyHp: 5, // a hook drags anything born with less HP to its thrower; at this or more (a boss, a carrier) it drags the thrower instead
+    hookHold: 0.4, // world seconds a Gravedigger stands still to haul in what it caught
+    undertowStun: 1, // Undertow: world seconds what your hook drags in is stunned
+    headhunterMax: 5, // Headhunter: most essence a Keyholder kill pays (1 for each enemy still standing)
+    concussionStun: 1, // Concussion: world seconds added to every stun you cause (parries, knells, a dazed beast, a broken guard)
     rotMul: 1.0,
 
     // dread
@@ -70,7 +79,7 @@
 
     // enemies
     budgetBase: 5,
-    budgetPerFloor: 2.5,
+    budgetPerFloor: 2.5, // per floor of a 4-floor act (longer acts scale it, so each act's last floor stays as full)
     budgetActAdd: [0, 0, 0, 0], // extra enemy budget by act (more enemies mostly meant more essence, not more danger)
     eliteBudgetMul: 1.35,
     ossuaryBudgetMul: 0.6,
@@ -93,7 +102,7 @@
     comboWindow: 1.2, // world seconds between kills to keep a multi-kill going
 
     // run
-    floors: 12,
+    actLen: 4, // floors in each act, its boss included (3 acts; bal.floors = 3 * actLen); ?actLen=5 to try longer acts
     startHusks: 3,
     draftSize: 3,
     doors: 2,
@@ -105,7 +114,7 @@
     shrineRareMul: 1.5, // rare perks cost this much more than commons
     skipDraftEssence: 3,
     draftRareWeight: 12, // vs 70 for commons: about one card in ten is rare
-    eliteDraftSize: 2, // an elite floor's rare draft offers this many
+    eliteRareSlots: 1, // an elite floor's draft: this many of its cards are sure to be rare (the rest are a normal draft's)
     shrineRareWeight: 0.5, // rares are stocked half as often as commons
     pactOffers: 3, // bargains on the table (one is a relic, when one is left)
     pactRefuseEssence: 3, // walking away isn't wasted
@@ -141,21 +150,22 @@
 
   const TIERS = [
     { name: 'Grave 0', desc: 'The standard descent.', apply: () => {} },
-    { name: 'Grave 1', desc: 'Elites stir in the first act.', apply: (b) => { b.eliteChanceByAct = b.eliteChanceByAct.slice(); b.eliteChanceByAct[1] = 0.1; } },
+    { name: 'Grave 1', desc: 'Elites appear in act I.', apply: (b) => { b.eliteChanceByAct = b.eliteChanceByAct.slice(); b.eliteChanceByAct[1] = 0.1; } },
     { name: 'Grave 2', desc: 'Rot works 25% faster.', apply: (b) => { b.rotMul *= 1.25; } },
     { name: 'Grave 3', desc: 'Husks last 1.8 s.', apply: (b) => { b.huskTime = 1.8; } },
     { name: 'Grave 4', desc: 'Only 2 starting husks.', apply: (b) => { b.startHusks = 2; } },
     { name: 'Grave 5', desc: 'Wind-ups are 15% shorter.', apply: (b) => { b.windupMulByAct = b.windupMulByAct.map((v) => v * 0.85); b.kingWindupMul *= 0.85; } },
-    { name: 'Grave 6', desc: 'Dread tolls at 30 s.', apply: (b) => { b.dreadDelay = 30; } },
-    { name: 'Grave 7', desc: 'Shrines cost +50%. Drafts offer 2.', apply: (b) => { b.shrinePerk = 9; b.shrineReroll = 3; b.shrineMend = 5; b.shrinePurge = 9; b.draftSize = 2; } },
+    { name: 'Grave 6', desc: 'The bell tolls at 30 s.', apply: (b) => { b.dreadDelay = 30; } },
+    { name: 'Grave 7', desc: 'Shrines cost 50% more. Drafts offer 2 perks.', apply: (b) => { b.shrinePerk = 9; b.shrineReroll = 3; b.shrineMend = 5; b.shrinePurge = 9; b.draftSize = 2; } },
     { name: 'Grave 8', desc: 'Bosses gain a new pattern.', apply: (b) => { b.bossExtraPattern = true; } },
     { name: 'Grave 9', desc: 'Ejection grace is 0.3 s.', apply: (b) => { b.ejectInvuln = 0.3; } },
-    { name: 'Grave 10', desc: '+1 elite every floor. The Bone King grows.', apply: (b) => { b.extraElites += 1; b.finalHpMul = 1.25; } },
+    { name: 'Grave 10', desc: '+1 elite on every floor. The final boss has 25% more HP.', apply: (b) => { b.extraElites += 1; b.finalHpMul = 1.25; } },
   ];
 
   function balanceFor(tier) {
     const b = JSON.parse(JSON.stringify(BASE));
     for (let i = 0; i <= tier && i < TIERS.length; i++) TIERS[i].apply(b);
+    b.floors = 3 * b.actLen;
     b.tier = tier;
     return b;
   }

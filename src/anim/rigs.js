@@ -633,6 +633,54 @@
     ctx.stroke();
   };
 
+  // A Gravedigger, the chained ghoul: broad, a bandolier of heavy chain across it, a grapnel in its fist.
+  // Its fist draws back through the wind-up and flings forward; while the grapnel flies (e.hookOut) the scene
+  // draws it and its chain (scene.js drawProjectiles), and the fist is empty.
+  // (written into one shared point, not a fresh array: it runs every frame for every Gravedigger)
+  const HAND = { x: 0, y: 0 };
+  function diggerHand(e, r) {
+    if (e.state === 'windup') { const p = V.ease.outCubic(attackProgress(e)); HAND.x = 0.5 * r - 0.9 * r * p; HAND.y = 0.85 * r + 0.15 * r * p; }
+    else if (e.state === 'strike' || e.hookOut) { HAND.x = 1.05 * r; HAND.y = 0.6 * r; }
+    else { HAND.x = 0.5 * r; HAND.y = 0.85 * r; }
+    return HAND;
+  }
+  // a heavy chain: two rails and rungs (no dashes: Firefox). Stroked in short pieces of five links each: one path
+  // as long as a throw (300 px) is wider than a quarter of the view, which Firefox rasterizes on the CPU.
+  function heavyChain(ctx, x0, y0, x1, y1, r, col) {
+    const dx = x1 - x0, dy = y1 - y0, L = Math.hypot(dx, dy);
+    if (L < 1) return;
+    const ux = dx / L, uy = dy / L, w = 0.1 * r, nx = -uy * w, ny = ux * w, link = 0.38 * r, piece = 5 * link;
+    ctx.strokeStyle = col; ctx.lineCap = 'butt'; ctx.lineWidth = 0.07 * r;
+    for (let a = 0; a < L; a += piece) {
+      const b = Math.min(L, a + piece), ax = x0 + ux * a, ay = y0 + uy * a, bx = x0 + ux * b, by = y0 + uy * b;
+      ctx.beginPath();
+      ctx.moveTo(ax + nx, ay + ny); ctx.lineTo(bx + nx, by + ny); ctx.moveTo(ax - nx, ay - ny); ctx.lineTo(bx - nx, by - ny);
+      for (let s = a + 0.3 * r; s < b && s < L - 0.2 * r; s += link) { const x = x0 + ux * s, y = y0 + uy * s; ctx.moveTo(x - nx, y - ny); ctx.lineTo(x + nx, y + ny); }
+      ctx.stroke();
+    }
+  }
+  // a grapnel at (x, y) pointing +x: a shank and three hooked prongs
+  function grapnel(ctx, x, y, r, col) {
+    ctx.strokeStyle = col; ctx.lineWidth = 0.13 * r; ctx.lineCap = 'round'; ctx.beginPath();
+    ctx.moveTo(x - 0.25 * r, y); ctx.lineTo(x + 0.3 * r, y);
+    for (let k = -1; k <= 1; k++) {
+      const an = k * 1.0, ex = x + 0.3 * r + Math.cos(an) * 0.32 * r, ey = y + Math.sin(an) * 0.32 * r, bk = an - 0.9 * (k < 0 ? -1 : 1);
+      ctx.moveTo(x + 0.3 * r, y); ctx.lineTo(ex, ey); ctx.lineTo(ex - Math.cos(bk) * 0.15 * r, ey - Math.sin(bk) * 0.15 * r);
+    }
+    ctx.stroke();
+  }
+  RIG.digger = (ctx, r, P, a, e) => {
+    const col = P.outline || P.fill;
+    ctx.beginPath(); ctx.roundRect(-0.95 * r, -0.95 * r, 1.8 * r, 1.9 * r, 0.5 * r); paint(ctx, P);
+    heavyChain(ctx, -0.75 * r, -0.85 * r, 0.35 * r, 0.9 * r, r, P.detail);
+    heavyChain(ctx, -0.95 * r, -0.2 * r, -0.15 * r, 0.95 * r, r, P.detail);
+    ctx.fillStyle = P.detail; ctx.beginPath(); circle(ctx, 0.5 * r, -0.05 * r, 0.32 * r); ctx.fill();
+    ctx.fillStyle = col; ctx.beginPath(); circle(ctx, 0.62 * r, -0.17 * r, 0.07 * r); circle(ctx, 0.62 * r, 0.07 * r, 0.07 * r); ctx.fill();
+    const h = diggerHand(e, r), hx = h.x, hy = h.y;
+    ctx.beginPath(); circle(ctx, hx, hy, 0.26 * r); paint(ctx, P);
+    if (!e.hookOut) grapnel(ctx, hx + 0.35 * r, hy, r, col);
+  };
+
   RIG.shade = (ctx, r, P, a, e) => {
     ctx.beginPath();
     const n = 9;
@@ -1177,5 +1225,5 @@
     ctx.restore();
   }
 
-  PZ.Rigs = { createAnim, updateAnim, draw, drawSoul, drawCrown, G, GRAY, attackProgress, CHAINS, flamePath };
+  PZ.Rigs = { createAnim, updateAnim, draw, drawSoul, drawCrown, G, GRAY, attackProgress, CHAINS, flamePath, heavyChain, grapnel, diggerHand };
 })();

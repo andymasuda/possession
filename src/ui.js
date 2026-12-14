@@ -97,7 +97,7 @@
     el.innerHTML = `<div class="scr deep peek-panel"><h2>Your build</h2>
       <div class="peek-host">${host}</div>
       <div class="sub dim">${facts.join(' · ')}</div>
-      ${buildHTML(run, false) || '<div class="sub dim">no gifts yet</div>'}
+      ${buildHTML(run, false) || '<div class="sub dim">no perks yet</div>'}
       ${parryLine(run)}
       <div class="sub dim">[Tab] or [Esc] to close</div></div>`;
     el.classList.remove('hidden');
@@ -114,11 +114,11 @@
   }
   const ROMAN = ['', 'I', 'II', 'III'];
   const ROOM = {
-    combat: { g: '✕', name: 'Combat', desc: 'A fight. Then a perk.' },
-    elite: { g: '✸', name: 'Elite', desc: 'A harder fight with a marked elite. A rare perk.' },
+    combat: { g: '✕', name: 'Combat', desc: 'A fight, then a perk.' },
+    elite: { g: '✸', name: 'Elite', desc: 'A harder fight, then a perk. One on offer is sure to be rare.' },
     shrine: { g: '△', name: 'Shrine', desc: 'No fight. Spend essence.' },
-    pact: { g: '☍', name: 'Pact', desc: 'No fight. Take a curse for a rare perk.' },
-    ossuary: { g: '☠', name: 'Ossuary', desc: 'Light resistance. Unknown bodies wait. Then mend or essence.' },
+    pact: { g: '☍', name: 'Pact', desc: 'No fight. Take a curse for a rare perk or a relic.' },
+    ossuary: { g: '☠', name: 'Ossuary', desc: 'A light fight among bodies you haven\'t met. Then mend your host or take essence.' },
     boss: { g: '♛', name: 'Boss', desc: '' },
   };
 
@@ -179,7 +179,7 @@
     let st;
     if (p.body === 'spirit') st = s.startPhase ? 'choose a body' : s.parryCd > 0 ? 'exposed — parry recovering' : 'exposed — right-click to parry';
     else if (s.mods.noSwap) st = 'tethered — no swapping';
-    else st = s.swapCd > 0 ? `swap in ${Math.ceil(s.swapCd)}s` : 'swap ready';
+    else st = s.swapCd > 0 ? `swap in ${Math.ceil(s.swapCd)} s` : 'swap ready';
     if (hud.status !== st) { hud.status = st; $('hud-status').textContent = st; }
     // floor
     const fl = `FLOOR ${run.floor} / ${run.bal.floors} · ACT ${ROMAN[s.act]}`;
@@ -230,7 +230,7 @@
     if (s.startPhase) hint = 'Touch a husk to possess it';
     else if (s.boss && s.act === 2 && !PZ.Bosses.allDead(s)) hint = 'The Widow moves while you stand still, or look away · keep her in sight';
     else if (s.boss && s.act === 3 && !PZ.Bosses.allDead(s)) hint = PZ.Bosses.hint(s);
-    else if (p.body === 'spirit') hint = 'One hit ends you · <kbd>Right-click</kbd> parry as it lands, on the move · reach a husk';
+    else if (p.body === 'spirit') hint = 'One hit ends you · <kbd>Right-click</kbd> parry just before a blow lands, while moving · reach a husk';
     else if (s.portalOpen) hint = 'The way is open';
     else hint = `<kbd>WASD</kbd> move · <kbd>Click</kbd> strike${s.bal.parryHost ? ' · <kbd>Right-click</kbd> parry' : ''}${s.mods.noSwap ? '' : ' · <kbd>E</kbd> swap'} · <kbd>Space</kbd> let time pass`;
     if (hud.hint !== hint) { hud.hint = hint; $('hint').innerHTML = hint; }
@@ -378,13 +378,14 @@
     </button>`;
   }
 
-  function draft(app, ids, kind, onPick, onSkip) {
+  // onReroll: Second Look's free reroll (null once it is spent, and for relics)
+  function draft(app, ids, kind, onPick, onSkip, onReroll) {
     const relic = kind === 'relic';
-    const titleTxt = relic ? 'Claim a relic' : kind === 'draft-rare' ? 'A rare gift' : 'Choose a gift';
+    const titleTxt = relic ? 'Claim a relic' : kind === 'draft-rare' ? 'Choose a perk · one is rare' : 'Choose a perk';
     setScreen(`<div class="scr"><h2>${titleTxt}</h2><div class="sub dim">${relic ? 'the boss leaves something behind' : 'perks stay with your spirit across every body'}</div>
       ${app.run.lastClean ? `<div class="sub">cleared clean · +${app.run.lastClean} ◆</div>` : ''}
-      <div class="row">${ids.map((id, i) => cardHTML(id, i, `<div class="c-key dim">[${i + 1}]${app.run.revenant && app.run.revenant.gift === id ? ' · ' + esc(app.run.revenant.name) + '\'s gift' : ''}</div>`, app.run)).join('')}</div>
-      ${relic ? '' : `<button class="btn ghost" data-a="skip">Skip · +${app.run.bal.skipDraftEssence} ◆</button>`}</div>`);
+      <div class="row">${ids.map((id, i) => cardHTML(id, i, `<div class="c-key dim">[${i + 1}]${app.run.revenant && app.run.revenant.gift === id ? ' · ' + esc(app.run.revenant.name) + '\'s perk' : ''}</div>`, app.run)).join('')}</div>
+      <div class="draft-btns">${onReroll ? '<button class="btn ghost" data-a="reroll">Reroll · free <span class="dim">[R]</span></button>' : ''}${relic ? '' : `<button class="btn ghost" data-a="skip">Skip · +${app.run.bal.skipDraftEssence} ◆</button>`}</div></div>`);
     screen().querySelectorAll('.card').forEach(tilt);
     const pick = (i) => {
       const c = screen().querySelector(`.card[data-i="${i}"]`);
@@ -395,8 +396,12 @@
     screen().onclick = (ev) => {
       const c = ev.target.closest('.card'); if (c) pick(parseInt(c.dataset.i, 10));
       if (ev.target.closest('[data-a="skip"]') && onSkip) onSkip();
+      if (ev.target.closest('[data-a="reroll"]') && onReroll) onReroll();
     };
-    keys((ev) => { const n = parseInt(ev.key, 10); if (n >= 1 && n <= ids.length) { pick(n - 1); return true; } });
+    keys((ev) => {
+      const n = parseInt(ev.key, 10); if (n >= 1 && n <= ids.length) { pick(n - 1); return true; }
+      if ((ev.key === 'r' || ev.key === 'R') && onReroll && !ev.repeat) { onReroll(); return true; }
+    });
   }
 
   function doors(app, types, onPick) {
@@ -469,9 +474,9 @@
     const run = app.run, bal = run.bal, c = run.carry;
     const canMend = PZ.Run.canOssuaryMend(run);
     const host = c && c.body !== 'spirit' ? `${B[c.body].name}: ${c.hp} / ${c.maxHp} HP → +${bal.ossuaryMend}` : 'You have no host to mend.';
-    setScreen(`<div class="scr deep"><h2>The ossuary rests</h2><div class="sub dim">the dead give one thing back</div><div class="pact">
+    setScreen(`<div class="scr deep"><h2>Ossuary</h2><div class="sub dim">the dead give one thing back</div><div class="pact">
       <button class="offer" data-a="mend" ${canMend ? '' : 'disabled'}><span class="o-glyph">✚</span><span class="o-body"><div class="o-name">Mend host</div><div class="o-desc">${esc(host)}</div></span><span class="o-cost">[1]</span></button>
-      <button class="offer" data-a="essence"><span class="o-glyph">◆</span><span class="o-body"><div class="o-name">Gather essence</div><div class="o-desc">+${PZ.Run.ossuaryEssence(run)} essence. ◆ ${run.essence} now.</div></span><span class="o-cost">[2]</span></button>
+      <button class="offer" data-a="essence"><span class="o-glyph">◆</span><span class="o-body"><div class="o-name">Gather essence</div><div class="o-desc">+${PZ.Run.ossuaryEssence(run)} essence (you have ${run.essence}).</div></span><span class="o-cost">[2]</span></button>
     </div></div>`);
     let done = false;
     const pick = (ch) => { if (done || (ch === 'mend' && !canMend)) return; done = true; onPick(ch); };
@@ -657,7 +662,7 @@
   }
 
   // Codex: four tabs. Deeds (what to chase), Bodies (with your record in each), Foes, Gifts.
-  const CODEX_TABS = [['deeds', 'Deeds'], ['bodies', 'Bodies'], ['foes', 'Foes'], ['gifts', 'Gifts']];
+  const CODEX_TABS = [['deeds', 'Deeds'], ['bodies', 'Bodies'], ['foes', 'Foes'], ['gifts', 'Perks']];
   let codexTab = 'deeds';
   function codex(app) {
     const cx = app.store.codex, meta = app.store.meta;
@@ -694,7 +699,7 @@
         total++; if (cx.foes.dread) n++;
         h += cx.foes.dread ? card(big('♪'), 'The Dread', `After ${PZ.BALANCE_BASE.dreadDelay} s the bell tolls. Unkillable Shades come for you, one more every ${PZ.BALANCE_BASE.shadeInterval} s.`, '') : unk;
         total++; if (cx.foes.revenant) n++;
-        h += cx.foes.revenant ? card(big('◌'), 'Revenants', 'Your last death walks again on a later run, wearing your last host. Lay it to rest for its gift.', '') : unk;
+        h += cx.foes.revenant ? card(big('◌'), 'Revenants', 'Your last death walks again on a later run, wearing your last host. Lay it to rest, and one of its perks joins your next draft.', '') : unk;
         for (const a of [1, 2, 3]) {
           total++;
           const m = meta.bosses[a];
@@ -754,13 +759,12 @@
   function pause(app) {
     setScreen(`<div class="scr deep"><h2>Paused</h2>
       <div class="pause-help">
-        <kbd>WASD</kbd> move — time flows only while you move<br>
-        <kbd>Mouse</kbd> aim · <kbd>Click</kbd> / <kbd>J</kbd> strike · <kbd>Right-click</kbd> / <kbd>K</kbd> parry · <kbd>Q</kbd> legion<br>
+        <kbd>WASD</kbd> move: time flows only while you move<br>
+        <kbd>Mouse</kbd> aim · <kbd>Click</kbd> / <kbd>J</kbd> strike · <kbd>Right-click</kbd> / <kbd>K</kbd> parry · <kbd>Q</kbd> Legion<br>
         <kbd>E</kbd> swap into a husk (cooldown) · <kbd>Space</kbd> let time pass<br>
-        Parry as the blow lands: its owner reels, and a host's next strike is ready at once.<br>
-        Parry only while time flows (move, or hold <kbd>Space</kbd>): a frozen world can't be parried in. Blasts still push you.<br>
-
-        Kill the crowned Keyholder to open the way. Husks fade — and weaken as they fade.
+        Parry just before a blow lands: the attacker is stunned, and your host's next strike is ready at once.<br>
+        You can parry only while time flows (move, or hold <kbd>Space</kbd>). A parried blast still pushes you.<br>
+        Kill the crowned Keyholder to open the way. Husks fade, and the more faded, the weaker they wake.
       </div>
       ${app.run ? parryLine(app.run) + buildHTML(app.run, false) : ''}
       <div class="menu"><button class="btn" data-a="resume">Resume</button><button class="btn ghost" data-a="settings">Settings</button><button class="btn ghost" data-a="abandon">Abandon run</button></div></div>`);

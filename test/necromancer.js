@@ -24,7 +24,7 @@ const ids = (evs, type, id) => evs.filter((e) => e.type === type && (id === unde
 // down to the champion: kill carriers until the palanquin falls, then wait for the ring to open
 function toPhase(s, ph) {
   const N = s.necro;
-  if (N.phase < 2) { for (const sl of N.slots.slice(0, 4)) if (sl.unit && sl.unit.alive) G.kill(s, sl.unit, s.player); }
+  if (N.phase < 2) { for (const sl of N.slots.slice(0, 6 - NC.pal.fallAt)) if (sl.unit && sl.unit.alive) G.kill(s, sl.unit, s.player); }
   run(s, safe(s), () => N.phase >= 2 && N.champ, 4000);
   if (ph >= 3) { G.damage(s, N.champ, 999, s.player, 0, -1, 0, {}); run(s, safe(s), () => N.phase >= 3 && N.champ, 4000); }
   if (ph >= 4) { G.damage(s, N.champ, 999, s.player, 0, -1, 0, {}); run(s, safe(s), () => N.phase >= 4, 2000); }
@@ -72,6 +72,10 @@ function toPhase(s, ph) {
   const c = N.slots[3].unit;
   run(s, () => { p.invuln = 1; p.x = c.x; p.y = c.y + c.r + p.r + 6; return { wait: true }; }, () => ids(evs, 'windup', c.id).length > 0 || s.t > 4, 1000, evs);
   check('a carrier swings at you as you come close', ids(evs, 'windup', c.id).length > 0);
+  // they face the way they carry him (a Warden's shield points ahead), and turn on you only to swing
+  const w = N.slots.map((sl) => sl.unit).find((e) => e && e.alive && e.body === 'warden' && e.state === 'move' && e.id !== c.id);
+  check('  carriers face the way they walk, not you', w && Math.abs(V.angDiff(w.facing, N.pal.h)) < 0.01, w ? 'off ' + V.angDiff(w.facing, N.pal.h).toFixed(2) : 'no warden');
+  check('  and turn on you to swing', ids(evs, 'windup', c.id).length > 0 && Math.abs(V.angDiff(c.adir, Math.atan2(p.y - c.y, p.x - c.x))) < 0.6);
   // kill one: a ring opens in its place a while later, and a new carrier takes it up
   p.x = 640; p.y = 760;
   G.kill(s, N.slots[0].unit, p);
@@ -81,13 +85,14 @@ function toPhase(s, ph) {
   check('  he raises a new one into its place (after ' + NC.pal.reraise + ' s)', !!N.slots[0].pend && Math.abs(s.realT - r0 - NC.pal.reraise) < 0.3, 'after ' + (s.realT - r0).toFixed(2));
   run(s, safe(s), () => N.slots[0].unit && N.slots[0].unit.alive || s.realT - r0 > 14, 3000);
   check('  and it walks under the pole', N.slots[0].unit && N.slots[0].unit.alive && N.slots[0].unit.carrier === 0);
-  // down to two: it falls
-  for (const sl of N.slots.slice(0, 4)) if (sl.unit && sl.unit.alive) G.kill(s, sl.unit, p);
+  // down to three: it falls
+  for (const sl of N.slots.slice(0, 6 - NC.pal.fallAt)) if (sl.unit && sl.unit.alive) G.kill(s, sl.unit, p);
   run(s, safe(s), () => N.phase !== 1, 50, evs);
-  check('at two carriers left, the palanquin falls', has(evs, 'palfall') && N.pal.fallen);
+  check('at ' + NC.pal.fallAt + ' carriers left, the palanquin falls', has(evs, 'palfall') && N.pal.fallen);
   const left = s.entities.filter((e) => e.alive && e.team === 'enemy' && e.body !== 'necro');
-  check('  the last two fight on, on foot', left.length === 2 && left.every((e) => !e.scriptMove && e.carrier === undefined), left.length + '');
-  run(s, safe(s), () => N.phase === 2 || s.t > 15, 4000, evs);
+  check('  the last ' + NC.pal.fallAt + ' fight on, on foot', left.length === NC.pal.fallAt && left.every((e) => !e.scriptMove && e.carrier === undefined), left.length + '');
+  const tf = s.t;
+  run(s, safe(s), () => N.phase === 2 || s.t - tf > 8, 4000, evs);
   const h = N.champ;
   check('  he kneels and raises a beast of bone from a ring', has(evs, 'champmark') && has(evs, 'champrise') && h && h.body === 'kingBeast' && N.phase === 2);
   check('  the bar follows the beast now', PZ.Bosses.bar(s)[0] === h.hp && PZ.Bosses.focus(s) === h);

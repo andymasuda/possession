@@ -27,6 +27,10 @@ function telegraphThreat(s, e, p) {
       }
       break;
     }
+    case 'hook': {
+      const ex = e.x + Math.cos(e.adir) * (a.range + 20), ey = e.y + Math.sin(e.adir) * (a.range + 20);
+      if (V.circleInCapsule(p.x, p.y, margin, e.x, e.y, ex, ey, a.projR)) return { x: e.x, y: e.y, ang: e.adir }; break;
+    }
     case 'blast': case 'detonate': if (V.dist(p.x, p.y, e.x, e.y) < a.R + margin) return { x: e.x, y: e.y }; break;
     case 'ring': if (V.circleInRing(p.x, p.y, margin, e.x, e.y, a.r0, a.r1)) return { x: e.x, y: e.y, ring: true }; break;
     case 'cleave': {
@@ -64,7 +68,7 @@ function huskOwn(s, h) { return s.mods.ownHuskAdd > 0 && h.max >= s.bal.huskTime
 // how much the bot wants husk h from (x, y) at speed v (lower is better; Infinity = can't make it)
 function huskScore(s, h, x, y, v) {
   const d = V.dist(h.x, h.y, x, y);
-  if (KN.reach && !h.infinite && !h.marked && d / v > h.t * 0.9) return Infinity;
+  if (KN.reach && !h.infinite && !h.marked && !h.kept && d / v > h.t * 0.9) return Infinity;
   return d - KN.fresh * (h.infinite || h.marked ? 1 : h.t / h.max) - KN.hp * huskHp(s, h) - (KN.own && huskOwn(s, h) ? KN.own : 0);
 }
 
@@ -132,7 +136,7 @@ function makeBot(s) {
         const d = V.dist(fightT.x, fightT.y, p.x, p.y);
         inp.ax = fightT.x; inp.ay = fightT.y;
         const a = p.atk;
-        const reach = a.kind === 'arc' ? a.R * 0.9 + fightT.r : a.kind === 'dash' ? a.dist * 0.9 : a.kind === 'shot' ? Math.min(500, (a.range || 700) * 0.8) : a.kind === 'detonate' ? (p.hp <= 1 ? a.R * 0.6 : 0) : a.kind === 'summon' ? 600 : 0;
+        const reach = a.kind === 'arc' ? a.R * 0.9 + fightT.r : a.kind === 'dash' ? a.dist * 0.9 : a.kind === 'shot' ? Math.min(500, (a.range || 700) * 0.8) : a.kind === 'hook' ? a.range * 0.9 : a.kind === 'detonate' ? (p.hp <= 1 ? a.R * 0.6 : 0) : a.kind === 'summon' ? 600 : 0;
         if (d < reach) inp.attack = true;
         // ranged bodies keep distance
         if ((a.kind === 'shot' || a.kind === 'summon') && d < 220 && !s.portalOpen) { gx = p.x - (fightT.x - p.x); gy = p.y - (fightT.y - p.y); }

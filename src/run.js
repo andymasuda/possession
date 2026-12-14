@@ -43,8 +43,9 @@
     run.mods = PZ.buildMods(run.perks, run.relics, run.curses, run.nature);
   }
 
-  function actOf(floor) { return Math.min(3, Math.ceil(floor / 4)); }
-  function isBossFloor(floor) { return floor % 4 === 0; }
+  // acts are bal.actLen floors long, the last one a boss (read from the base: no Grave tier changes it)
+  function actOf(floor) { return Math.min(3, Math.ceil(floor / PZ.BALANCE_BASE.actLen)); }
+  function isBossFloor(floor) { return floor % PZ.BALANCE_BASE.actLen === 0; }
 
   function beginFloor(run) {
     const type = isBossFloor(run.floor) ? 'boss' : run.nextType;
@@ -120,23 +121,24 @@
     return w;
   }
 
-  function makeDraft(run, kind) {
+  // An elite floor's draft is a normal one whose first eliteRareSlots cards are sure to be rare.
+  // roll: Second Look's reroll (0 = the draft as first offered)
+  function makeDraft(run, kind, roll) {
     const owned = ownedSet(run);
-    let pool;
-    if (kind === 'relic') pool = PZ.RELICS.filter((p) => !owned[p.id] && PZ.Meta.isOpen(run, p.id));
-    else if (kind === 'draft-rare') pool = PZ.PERKS.filter((p) => !owned[p.id] && p.rarity === 'rare');
-    else pool = PZ.PERKS.filter((p) => !owned[p.id]);
-    if (pool.length < 3 && kind === 'draft-rare') pool = PZ.PERKS.filter((p) => !owned[p.id]);
-    const n = kind === 'relic' ? 3 : kind === 'draft-rare' ? Math.min(run.bal.draftSize, run.bal.eliteDraftSize) : run.bal.draftSize;
+    const pool = kind === 'relic' ? PZ.RELICS.filter((p) => !owned[p.id] && PZ.Meta.isOpen(run, p.id)) : PZ.PERKS.filter((p) => !owned[p.id]);
+    const n = kind === 'relic' ? 3 : run.bal.draftSize;
+    const sure = kind === 'draft-rare' ? Math.min(n, run.bal.eliteRareSlots) : 0;
     const out = [];
     const avail = pool.slice();
     const tagN = {};
-    const rng = stream(run, 'draft|' + kind);
+    const rng = stream(run, 'draft|' + kind + (roll ? '|' + roll : ''));
     while (out.length < n && avail.length) {
+      const rareOnly = out.length < sure && avail.some((q) => q.rarity === 'rare');
       const p = rng.weighted(avail, (q) => {
         if (kind === 'relic') return 1;
+        if (rareOnly && q.rarity !== 'rare') return 0;
         if ((tagN[q.tag] || 0) >= 2) return 0.0001; // keep drafts varied
-        return (q.rarity === 'rare' && kind === 'draft' ? run.bal.draftRareWeight : 70) * synergyWeight(run, q);
+        return (q.rarity === 'rare' && !rareOnly ? run.bal.draftRareWeight : 70) * synergyWeight(run, q);
       });
       out.push(p.id);
       tagN[p.tag] = (tagN[p.tag] || 0) + 1;
@@ -144,7 +146,7 @@
     }
     // a slain revenant leaves one of its perks in your next draft
     const rv = run.revenant;
-    if (rv && rv.slain && !rv.gift && kind !== 'relic' && out.length) {
+    if (rv && rv.slain && (!rv.gift || (roll && rv.gift !== 'none')) && kind !== 'relic' && out.length) { // (a reroll keeps it)
       const gift = rv.perks.find((id) => PZ.PERK_BY_ID[id] && PZ.PERK_BY_ID[id].rarity !== 'relic' && PZ.PERK_BY_ID[id].rarity !== 'curse' && !owned[id] && out.indexOf(id) < 0);
       rv.gift = gift || 'none';
       if (gift) out[out.length - 1] = gift;
@@ -294,7 +296,7 @@
   }
 
   function score(run) {
-    const floors = run.outcome === 'victory' ? 12 : Math.max(0, run.floor - 1);
+    const floors = run.outcome === 'victory' ? run.bal.floors : Math.max(0, run.floor - 1);
     return Math.round((floors * 100 + run.stats.kills * 5 + run.stats.essence * 3 + (run.outcome === 'victory' ? 1000 : 0)) * (1 + run.tier * 0.15));
   }
 

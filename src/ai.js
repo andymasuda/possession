@@ -67,7 +67,7 @@
     if (e.colHit) ai.millT = 0; // bumped a wall: pick another spot
   }
 
-  const LOCK = { arc: 0.65, dash: 0.7, shot: 0.75, blast: 0, detonate: 0, summon: 0, ring: 0, cast: 0 };
+  const LOCK = { arc: 0.65, dash: 0.7, shot: 0.75, hook: 0.75, blast: 0, detonate: 0, summon: 0, ring: 0, cast: 0 };
 
   function inRange(e, t, d) {
     const a = e.atk;
@@ -75,6 +75,7 @@
       case 'arc': return d <= a.R * 0.85 + t.r;
       case 'dash': return d <= a.dist * 0.9 + t.r && d > e.r + t.r - 4;
       case 'shot': return d <= (e.def.ai ? e.def.ai.engage : 420);
+      case 'hook': return d <= a.range * 0.95 + t.r;
       case 'blast': return d <= a.R * 0.9 + t.r;
       case 'ring': return d <= a.r1 * 0.85 && d >= a.r0 * 0.6;
       case 'detonate': return d <= a.R * 0.55;
@@ -99,6 +100,7 @@
     if (e.kneel) { e.vx *= 0.8; e.vy *= 0.8; return; } // the King's court, kneeling at his feet until called
     if (e.scriptMove) return; // moved by its boss script (the beast crawling for its crown)
     if (e.stunT > 0) { e.stunT -= wdt; e.vx *= 0.85; e.vy *= 0.85; return; } // reeling from a parry
+    if (e.holdT > 0) { e.holdT -= wdt; e.vx *= 0.8; e.vy *= 0.8; if (e.state !== 'move') PZ.Game.updateAttack(s, e, wdt); return; } // hauling in its hook
     if (e.asleep) {
       const p = s.player;
       if (p && p.body !== 'spirit' && !s.startPhase && V.dist(p.x, p.y, e.x, e.y) < 200) e.asleep = false;
@@ -144,7 +146,7 @@
     if (e.atk && e.cd <= 0 && !e.scripted && inRange(e, t, d)) { // scripted bosses choose their own attacks
       const isToken = e.team === 'enemy' && !e.def.boss && e.body !== 'shade' && !PZ.Game.fooled(s, e); // (a fooled one fights for you: it takes no turn)
       const maxA = s.bal.maxAttackersBase + s.act;
-      const needLos = e.atk.kind === 'shot' || e.atk.kind === 'dash' || e.atk.kind === 'arc';
+      const needLos = e.atk.kind === 'shot' || e.atk.kind === 'hook' || e.atk.kind === 'dash' || e.atk.kind === 'arc';
       if ((!isToken || s.attackers < maxA) && (!needLos || hasLos(s, e, t))) {
         let ang = Math.atan2(dy, dx);
         if (e.atk.kind === 'summon') ang += e.ai.side * 1.2;

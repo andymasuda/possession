@@ -2,7 +2,7 @@
 // The only living thing down here, and the reason the dead get up. He keeps living time: his dead freeze
 // when you stop, as everything does, but he doesn't. His casts, his walk and his soul-fire run on real time.
 //  I · THE PROCESSION: six of his dead carry him round the hall on a palanquin. He can't be reached up
-//      there. Kill his carriers (he raises new ones into empty places, slowly); at two left it falls.
+//      there. Kill his carriers (he raises new ones into empty places, slowly); at three left it falls.
 //  II · THE BEAST: he kneels and raises a beast of bone (the King's beast: pounce, maul, shriek, charge).
 //  III · THE KING: when the beast falls, he raises its bones whole: the Bone King on his feet, with his
 //      sentence (three blows; parry all three to break his guard), his thrust and his blades.
@@ -16,15 +16,16 @@
   const B = PZ.BODIES;
 
   const NECRO = {
-    hp: 8, beastHp: 22, knightHp: 16, // his own HP is only for his last breath; the forms have their own
+    hp: 8, beastHp: 22, knightHp: 10, // his own HP is only for his last breath; the forms have their own
+    champWindup: 1.25, // his champions' wind-ups, on top of the Bone King's (bal.kingWindupMul): over 1 is slower
     speed: 80, keep: 260, // on foot he keeps this far from you (real time)
     pal: {
       cx: 640, cy: 420, rx: 300, ry: 140, // the loop round the hall the procession walks (world time)
       speed: 62, // px/s at the palanquin's centre with all six carriers; slower with fewer
       slots: [[-80, -78], [0, -78], [80, -78], [-80, 78], [0, 78], [80, 78]], // [ahead, beside] of its centre
       bodies: ['brute', 'warden', 'brute', 'warden', 'brute', 'warden'],
-      fallAt: 2, // carriers left when it falls
-      reraise: 7.5, reraiseAdd: 3, // real s from a carrier's death to a ring for a new one in its place (each time longer)
+      fallAt: 3, // carriers left when it falls
+      reraise: 10, reraiseAdd: 4, // real s from a carrier's death to a ring for a new one in its place (each time longer)
     },
     // soul-fire from his lantern: a fan of slow bolts that fly on living time (they don't wait for you)
     bolt: { every: [0, 3.6, 0, 0, 3.6], // (none while a champion stands: his will goes into holding it together)
@@ -81,9 +82,10 @@
   function carried(N) { return N.phase === 1; }
   function carriersAlive(N) { let k = 0; for (const sl of N.slots) if (sl.unit && sl.unit.alive) k++; return k; }
 
-  // carriers walk to their places (snap: teleport there, for setup); free ones swing at you as you pass
+  // carriers walk to their places (snap: teleport there, for setup), facing the way they carry him (a Warden's
+  // shield points ahead, so you can take one from the side); they turn on you only to swing (procession)
   function placeCarriers(s, maxStep) {
-    const N = s.necro, p = s.player;
+    const N = s.necro;
     for (const sl of N.slots) {
       const e = sl.unit;
       if (!e || !e.alive) continue;
@@ -95,9 +97,7 @@
       PZ.Physics.move(s, e, dx * k, dy * k);
       e.vx = dx * k / Math.max(1e-4, s.lastWdt || 1e-4); e.vy = dy * k / Math.max(1e-4, s.lastWdt || 1e-4);
       e.dist += d * k;
-      if (!p.alive || !e.atk) { e.facing = N.pal.h; continue; }
-      const a = Math.atan2(p.y - e.y, p.x - e.x), reach = (e.atk.R || 50) + p.r + e.r * 0.3;
-      e.facing = V.dist(p.x, p.y, e.x, e.y) < reach * 1.6 ? a : N.pal.h;
+      e.facing = N.pal.h;
     }
   }
 
@@ -135,13 +135,13 @@
     n.x = pl.x; n.y = pl.y; n.vx = n.vy = 0;
   }
 
-  // two carriers left: the palanquin goes down, and he with it
+  // three carriers left: the palanquin goes down, and he with it
   function fall(s) {
     const N = s.necro, n = N.unit, pl = N.pal;
     N.phase = 1.5;
     pl.fallen = true; pl.fallT = 0;
     for (const sl of N.slots) {
-      if (sl.unit && sl.unit.alive) { const e = sl.unit; e.scriptMove = false; e.carrier = undefined; e.cd = Math.max(e.cd, 0.8); } // the last two fight on
+      if (sl.unit && sl.unit.alive) { const e = sl.unit; e.scriptMove = false; e.carrier = undefined; e.cd = Math.max(e.cd, 0.8); } // the last three fight on
       sl.unit = null;
     }
     G().cancelRaises(s, (r) => r.opts.carrier !== undefined);
@@ -382,7 +382,7 @@
     const N = s.necro;
     if (!N) return '';
     if (N.phase < 2) return 'He can\'t be reached up there · kill his carriers · he keeps moving when you stop';
-    if (N.phase < 3) return 'Lure the beast into a pillar · his thread wards him while it stands';
+    if (N.phase < 3) return 'Lure the beast into a pillar · while it stands, he can\'t be hurt';
     if (N.phase < 4) return '<kbd>Right-click</kbd> parry the King\'s sentence · all three blows break his guard';
     return 'He is only a man · he keeps moving when you stop';
   }

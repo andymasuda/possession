@@ -719,6 +719,13 @@
             A.tink();
             fx.star(ev.x, ev.y - ev.r * 0.6, 16, Math.PI / 4, 0.14, 1);
             break;
+          case 'hooked': // the Gravedigger's grapnel bites (a body, or a husk you fish)
+            fx.burst(ev.x, ev.y, 7, 160, 0.25, 2, 0.9, { kind: 1 });
+            break;
+          case 'hooksnap': // a parried grapnel: the chain snaps back
+            fx.star(ev.x, ev.y, 24, 0, 0.16);
+            fx.burst(ev.x, ev.y, 10, 240, 0.3, 2, 1, { kind: 1 });
+            break;
           case 'reflect':
             fx.star(ev.x, ev.y, 28, ev.ang, 0.18);
             fx.ring(ev.x, ev.y, 4, 30, 0.2, 2, 1, false);
@@ -871,7 +878,7 @@
             if (ev.ward && this.time - (this.wardSaid || -99) > 4) {
               this.wardSaid = this.time;
               const N = this.lastS && this.lastS.necro;
-              this.flashText = { text: !ev.necro ? 'ONLY A ROYAL BODY CAN WOUND HIM' : N && N.phase < 2 ? 'HE IS OUT OF REACH: BRING HIM DOWN' : 'HIS CHAMPION WARDS HIM', t: 1.6 };
+              this.flashText = { text: !ev.necro ? 'ONLY A ROYAL BODY CAN WOUND HIM' : N && N.phase < 2 ? 'HE IS OUT OF REACH: BRING HIM DOWN' : 'NOT WHILE HIS CHAMPION STANDS', t: 1.6 };
             }
             break;
           case 'ward': case 'secondskin': case 'eternal':
@@ -895,7 +902,7 @@
           }
           case 'revenant':
             fx.ring(ev.x, ev.y, 10, 160, 0.7, 3, 1);
-            if (this.onBanner) this.onBanner('LAID TO REST', ev.name + ' sleeps · its gift waits in your next draft');
+            if (this.onBanner) this.onBanner('LAID TO REST', ev.name + ' sleeps · one of its perks waits in your next draft');
             break;
           case 'heal':
             A.heal();
@@ -1609,6 +1616,12 @@
 
     drawHusks(ctx, s, U) {
       const p = s.player;
+      // Soul Leap: the husk a leap would take now (aimed with the mouse, or ahead of you with keyboard aim)
+      let leap = null;
+      if (s.mods.soulLeap && !s.mods.noSwap && p.alive && p.body !== 'spirit') {
+        const ax = this.aimX !== undefined ? this.aimX : p.x + Math.cos(p.aim || p.facing) * 100, ay = this.aimY !== undefined ? this.aimY : p.y + Math.sin(p.aim || p.facing) * 100;
+        leap = PZ.Game.leapTarget(s, p, ax, ay);
+      }
       for (const h of s.husks) {
         const vit = h.marked || h.infinite ? 1 : V.clamp(h.t / h.max, 0, 1);
         const age = s.t - (h.born || 0);
@@ -1627,6 +1640,11 @@
         ctx.strokeStyle = G(0.95);
         if (!h.marked && !h.infinite) {
           if (TAU * vit * (h.r + 12) > 1.5) { ctx.beginPath(); ctx.arc(h.x, h.y, h.r + 12, -Math.PI / 2, -Math.PI / 2 + TAU * vit); ctx.stroke(); } // (no zero-length arc: see the rot ring)
+          else if (h.kept) { // Mirror: spent, but it stays (a dim, still dashed ring)
+            ctx.strokeStyle = G(0.45); ctx.setLineDash([3 * U, 6 * U]);
+            ctx.beginPath(); ctx.arc(h.x, h.y, h.r + 12, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+            ctx.strokeStyle = G(0.95);
+          }
           // hp preview pips
           const mx = PZ.BODIES[h.body].hp;
           const hp = s.mods.hunger ? mx : Math.max(1, Math.ceil(mx * vit)); // (Hunger: it wakes whole however faded)
@@ -1641,8 +1659,8 @@
           ctx.textAlign = 'center';
           ctx.fillText(PZ.BODIES[h.body].name.toUpperCase(), h.x, h.y + h.r + 36);
         }
-        // swap prompt
-        if (p.alive && p.body !== 'spirit' && V.dist(p.x, p.y, h.x, h.y) < h.r + p.r + 6) {
+        // swap prompt: over the husk you touch, or with Soul Leap over the one a leap would take
+        if (leap ? h === leap : p.alive && p.body !== 'spirit' && V.dist(p.x, p.y, h.x, h.y) < h.r + p.r + 6) {
           const ready = s.swapCd <= 0;
           ctx.strokeStyle = G(1); ctx.lineWidth = 1.5 * U;
           const bx = h.x, by = h.y - h.r - 26;
@@ -1704,6 +1722,14 @@
               ctx.setLineDash([]);
               ctx.beginPath(); ctx.moveTo(L - 14, -w - 6); ctx.lineTo(L + 4, 0); ctx.lineTo(L - 14, w + 6); ctx.stroke();
             }
+            break;
+          }
+          case 'hook': {
+            // the grapnel's one lane, to its reach
+            ctx.translate(x, y); ctx.rotate(ang);
+            ctx.fillStyle = pat;
+            ctx.fillRect(e.r, -6, (a.range - e.r) * ep, 12);
+            ctx.beginPath(); ctx.moveTo(e.r, 0); ctx.lineTo(a.range, 0); ctx.stroke();
             break;
           }
           case 'shot': {
@@ -1920,6 +1946,8 @@
           }
           ctx.stroke(); break;
         }
+        case 'hook':
+          ctx.beginPath(); ctx.moveTo(px + Math.cos(ang) * 20, py + Math.sin(ang) * 20); ctx.lineTo(px + Math.cos(ang) * Math.min(260, a.range), py + Math.sin(ang) * Math.min(260, a.range)); ctx.stroke(); break;
         case 'detonate': case 'blast':
           ctx.beginPath(); ctx.arc(px, py, a.R, 0, TAU); ctx.stroke(); break;
         case 'summon':
@@ -2187,6 +2215,17 @@
           ctx.closePath();
           ctx.fillStyle = pr.team === 'enemy' ? G(1) : '#000'; ctx.fill();
           ctx.strokeStyle = G(1); ctx.lineWidth = 2 * U; ctx.stroke();
+          continue;
+        }
+        if (pr.hook) {
+          // the Gravedigger's grapnel, its heavy chain back to the thrower's fist (yours: dimmer)
+          const col = G(pr.team === 'enemy' ? 1 : 0.75), o = PZ.Game.entityById(s, pr.ownerId, true), R = 15;
+          if (o) {
+            const ox = V.lerp(o.px, o.x, alpha), oy = V.lerp(o.py, o.y, alpha), h = PZ.Rigs.diggerHand(o, o.r), c = Math.cos(o.facing), sn = Math.sin(o.facing);
+            PZ.Rigs.heavyChain(ctx, ox + c * h.x - sn * h.y, oy + sn * h.x + c * h.y, x - ux * 0.25 * R, y - uy * 0.25 * R, R, col);
+          }
+          ctx.save(); ctx.translate(x, y); ctx.rotate(Math.atan2(uy, ux)); PZ.Rigs.grapnel(ctx, 0, 0, R, col); ctx.restore();
+          ctx.lineCap = 'round';
           continue;
         }
         if (pr.soul) {
