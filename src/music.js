@@ -11,15 +11,22 @@
   const XF = 4; // loop crossfade, seconds
 
   // gain: level trim per track (1 = as delivered). bed: one of these plays at a time.
+  // start: a boss bed begins every fight at this second of its track (not where it left off), placed so its
+  // swells meet the fight's turns (sim, BOSSTIME=1, 300 runs: real seconds from the floor's start, median)
+  //  boss1: she screams at 34, falls at 65  -> 60: the scream lands on the rise, her death in the climax (105-155)
+  //  boss2: hungers 31, stirs 61, one falls 75, both 86 -> 30: the breakdown (80-88) meets the Widow stirring,
+  //         the rebuild the twin's death, the climax (120-150) the end
+  //  boss3: procession falls 17, the King rises 43, last breath 58, falls 72 -> 5: the hush (45) and the
+  //         entrance (50) meet the King rising; the rest rides the long peak
   const TRACKS = {
     title: { bed: true, gain: 1 },
     rest: { bed: true, gain: 1 },
     act1: { bed: true, gain: 1 },
     act2: { bed: true, gain: 1 },
     act3: { bed: true, gain: 1 },
-    boss1: { bed: true, gain: 1 },
-    boss2: { bed: true, gain: 1 },
-    boss3: { bed: true, gain: 1 },
+    boss1: { bed: true, gain: 1, start: 60 },
+    boss2: { bed: true, gain: 1, start: 30 },
+    boss3: { bed: true, gain: 1, start: 5 },
     spirit: { gain: 1 },
     tension: { gain: 1 },
     dread: { gain: 1 },
@@ -164,7 +171,11 @@
       // death: everything falls away under the sting
       if (live && st.outcome === 'dead' && this.outcome !== 'dead') this.sting(T.death);
       this.outcome = live ? st.outcome || null : null;
-      if (this.bed !== bed) { if (this.bed) T[this.bed].target = 0; this.bed = bed; }
+      if (this.bed !== bed) {
+        if (this.bed) T[this.bed].target = 0;
+        this.bed = bed;
+        if (T[bed].def.start !== undefined && !T[bed].playing) T[bed].pos = T[bed].def.start; // a boss fight: from its cue, every time
+      }
       T[bed].target = bedLevel;
       for (const n in want) T[n].target = live ? want[n] : 0;
 

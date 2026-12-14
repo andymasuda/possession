@@ -27,7 +27,7 @@ determinism mismatch, invariant errors or a crash. Its environment knobs:
   the old coin-flip drafting (legacy comparisons only).
 - `PERKS=a,b` / `BUILD=<tag>` grant perks from the start; `NATURE=<id>`; `REVENANT=1`; `STARTFLOOR=<n>`.
 - `SEEDBASE=<x>` picks a different seed set; `SEEDS=a,b` runs exactly those seeds.
-- `PERKTEST=K` measures every perk's worth; `NECROSTAT`, `STILLSTAT`, `DEEDHIST`, `LISTWINS`, `TRACE` print extras.
+- `PERKTEST=K` measures every perk's worth; `BOSSTIME` (boss fight lengths and phase turns in real seconds), `NECROSTAT`, `STILLSTAT`, `DEEDHIST`, `LISTWINS`, `TRACE` print extras.
 
 ## Rules
 - **A push to `main` is a release.** GitHub Pages serves the repo root and redeploys in about 40 s. Confirm with

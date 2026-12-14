@@ -61,6 +61,7 @@ const REV = { met: 0, slain: 0, gift: 0 };
 const DOORC = {}; // doors taken
 const HST = {};
 const NST = {};
+const BT = {}; // BOSSTIME: per act, boss fight lengths and phase turns in real seconds
 let maxCombo = 0;
 // TRACE=1: a hash of the floor every 120 steps (tools/watch.html?trace=1 prints the same, to find where two engines part)
 function traceHash(s) { let h = 0; for (const e of s.entities) if (e.alive) h = (h * 31 + Math.round(e.x * 100) + Math.round(e.y * 100) * 7 + e.hp) | 0; return h; }
@@ -133,6 +134,12 @@ function playRun(seed, tier, opts) {
             if (ev.type === 'hit' && ev.player) ns.dmg[ph] = (ns.dmg[ph] || 0) + ev.amount;
           }
         }
+        // BOSSTIME=1: when each boss phase turns and when the boss falls, in real seconds from the floor's start
+        if (process.env.BOSSTIME && s.boss) {
+          const bt = s.bt || (s.bt = { ph: [], end: null });
+          for (const ev of s.events) if (ev.type === 'bossphase') bt.ph.push([ev.title, s.realT]);
+          if (bt.end === null && s.bossUnits && s.bossUnits.length && PZ.Bosses.allDead(s)) bt.end = s.realT;
+        }
         for (const ev of s.events) {
           if (ev.type === 'eject') {
             let nd = 1e9; for (const h of s.husks) nd = Math.min(nd, V.dist(h.x, h.y, ev.x, ev.y));
@@ -192,6 +199,11 @@ function playRun(seed, tier, opts) {
           if (ns.reraised !== undefined) P.reraised.push(ns.reraised);
         }
         if (s.deathCause === 'TIMEOUT') console.log('NECRO TIMEOUT phase', s.necro.phase, 'carriers', PZ.Necro.carriersAlive(s.necro), 'champ', s.necro.champ && s.necro.champ.body, s.necro.champ && s.necro.champ.hp, 'necro hp', s.necro.unit.hp, 'player', s.player.body, s.player.x | 0, s.player.y | 0, 'necro at', s.necro.unit.x | 0, s.necro.unit.y | 0);
+      }
+      if (process.env.BOSSTIME && s.boss && s.bt && s.deathCause !== 'TIMEOUT') {
+        const A = BT[s.act] || (BT[s.act] = { won: [], died: [], ph: {}, order: [] }), won = s.bt.end !== null;
+        (won ? A.won : A.died).push(won ? s.bt.end : s.realT);
+        if (won) for (const [title, t] of s.bt.ph) { if (!A.ph[title]) { A.ph[title] = []; A.order.push(title); } A.ph[title].push(t); }
       }
       const r = PZ.Run.endFloor(run, s);
       if (r === 'dead' || r === 'victory') break;
@@ -317,6 +329,14 @@ if (process.env.KINGSTAT) {
   console.log('  royal possessions', HST.royal || 0, ' ward clangs', HST.ward || 0, ' decrees', HST.decree || 0, ' KNEEL waves', HST.kneelwave || 0, ' knelt', HST.kneel || 0, ' refused', HST.refuse || 0);
   for (const f in HST.dmg || {}) console.log('  damage taken in ' + f + ':', Object.entries(HST.dmg[f]).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + v).join('  '));
   console.log('  guard breaks', HST.guardbreak || 0, ' poise cracks', HST.poise || 0, ' pillars broken', HST.pillarbreak || 0, ' wall dazes', HST.beastdazed || 0, ' crown taken', HST.crowned || 0, ' crowned again', HST.crownrise || 0, ' hits taken', HST.hits || 0);
+}
+if (process.env.BOSSTIME) {
+  const q = (a, f) => { if (!a.length) return '-'; const b = a.slice().sort((x, y) => x - y); return b[Math.min(b.length - 1, Math.floor(f * b.length))].toFixed(0); };
+  for (const act in BT) {
+    const A = BT[act];
+    console.log(`boss ${act}: won ${A.won.length}  length real s: p25 ${q(A.won, 0.25)}  median ${q(A.won, 0.5)}  p75 ${q(A.won, 0.75)}  |  died ${A.died.length}, median ${q(A.died, 0.5)}`);
+    for (const title of A.order) console.log(`    ${title.padEnd(22)} at p25 ${q(A.ph[title], 0.25)}  median ${q(A.ph[title], 0.5)}  p75 ${q(A.ph[title], 0.75)}  (${A.ph[title].length} of ${A.won.length} wins)`);
+  }
 }
 if (process.env.STILLSTAT) console.log('still grabs:', JSON.stringify(STILLC), ' ejections on the twins floor:', FS[8] ? (FS[8].ej / FS[8].n).toFixed(2) : '-');
 if (process.env.REVENANT) console.log('revenant: met', REV.met, ' slain', REV.slain, ' gift taken', REV.gift);
