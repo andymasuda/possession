@@ -58,14 +58,14 @@ const keepTime = () => ({ wait: true });
   check('stay still in its reach and its hands tear you out of your body', has(evs, 'grab') && s.player.body === 'spirit' && has(evs, 'eject'), 'body=' + s.player.body);
 }
 {
-  // move while it reaches: it freezes mid-reach
+  // move out of its reach while it reaches: it freezes mid-reach
   const s = twinsFloor();
   const st = still(s); st.wakeIn = 0; waking(s).stunT = 1e9;
   st.x = st.px = s.player.x; st.y = st.py = s.player.y - (st.r + s.player.r + 20);
   run(s, standStill, () => st.grabT > 0.2, 900);
   const g = st.grabT;
-  run(s, () => { s.player.x = s.player.px = 640; s.player.y = s.player.py = 600; return keepTime(); }, () => s.realT > 3, 900);
-  check('move while it reaches and it freezes mid-reach', Math.abs(st.grabT - g) < 1e-9 && s.player.hp === s.player.maxHp, 'grabT ' + g.toFixed(2) + ' -> ' + st.grabT.toFixed(2));
+  run(s, () => { s.player.x = s.player.px = 640; s.player.y = s.player.py = 800; return keepTime(); }, () => s.realT > 3, 900);
+  check('move out of reach while it reaches and it freezes mid-reach', Math.abs(st.grabT - g) < 1e-9 && s.player.hp === s.player.maxHp, 'grabT ' + g.toFixed(2) + ' -> ' + st.grabT.toFixed(2));
 }
 {
   // possession and ejection slow-motion don't count as standing still
@@ -104,8 +104,25 @@ const keepTime = () => ({ wait: true });
   st2.x = st2.px = s2.player.x; st2.y = st2.py = s2.player.y - (st2.r + s2.player.r + 20);
   run(s2, () => ({ wait: true, ax: s2.player.x, ay: s2.player.y + 100 }), () => st2.grabT > 0.2, 900);
   const g = st2.grabT;
-  run(s2, () => ({ wait: true, ax: st2.x, ay: st2.y }), () => s2.realT > 3, 900);
-  check('  a glance back freezes it mid-reach', Math.abs(st2.grabT - g) < 1e-9 && s2.player.hp === s2.player.maxHp, 'grabT ' + g.toFixed(2) + ' -> ' + st2.grabT.toFixed(2));
+  run(s2, () => ({ wait: true, ax: st2.x, ay: st2.y }), () => s2.realT > 3 || st2.grabT === 0, 900);
+  check('  a glance back does not save you within its reach', st2.grabT !== g && s2.player.body === 'spirit', 'body=' + s2.player.body);
+}
+{
+  // up close it never sleeps: watched, with time flowing, it still reaches and takes you
+  const s = twinsFloor();
+  const st = still(s); st.wakeIn = 0; waking(s).stunT = 1e9;
+  st.x = st.px = s.player.x; st.y = st.py = s.player.y - (st.r + s.player.r + 20);
+  const evs = [];
+  run(s, () => ({ wait: true, ax: st.x, ay: st.y }), () => has(evs, 'grab') || s.realT > 3, 900, evs);
+  check('watched up close with time flowing, it still reaches and tears you out', has(evs, 'grab') && s.player.body === 'spirit' && !st.unseen, 'body=' + s.player.body);
+  // and step out of reach while it reaches: it freezes again
+  const s2 = twinsFloor();
+  const st2 = still(s2); st2.wakeIn = 0; waking(s2).stunT = 1e9;
+  st2.x = st2.px = s2.player.x; st2.y = st2.py = s2.player.y - (st2.r + s2.player.r + 20);
+  run(s2, () => ({ wait: true, ax: st2.x, ay: st2.y }), () => st2.grabT > 0.2, 900);
+  const g = st2.grabT, x0 = st2.x, y0 = st2.y;
+  run(s2, () => { s2.player.x = s2.player.px = 640; s2.player.y = s2.player.py = 600 + 200; return { wait: true, ax: st2.x, ay: st2.y }; }, () => s2.realT > 3, 900);
+  check('  step out of its reach and it is stone again, mid-reach', Math.abs(st2.grabT - g) < 1e-9 && V.dist(x0, y0, st2.x, st2.y) < 1 && s2.player.hp === s2.player.maxHp, 'grabT ' + g.toFixed(2) + ' -> ' + st2.grabT.toFixed(2));
 }
 {
   // the Waking: sweeps close in, charges from range

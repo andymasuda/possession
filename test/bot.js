@@ -245,6 +245,11 @@ function makeBot(s) {
       if (look.unseen > REACT) look.hold = 0.35;
       if (look.hold > 0) { look.hold -= STEP; inp.ax = st.x; inp.ay = st.y; inp.attack = false; }
     }
+    // up close the Still reaches whether you watch it or not: once its reach has been seen, step out of it
+    if (st && st.alive && st.grabT >= REACT && V.dist(st.x, st.y, p.x, p.y) - p.r - st.r < PZ.Bosses.GRAB.reach + 30) {
+      const d = V.dist(st.x, st.y, p.x, p.y) || 1;
+      inp.mx = (p.x - st.x) / d; inp.my = (p.y - st.y) / d; inp.wait = false; inp.attack = false;
+    }
     const stillDanger = st && st.alive && (st.grabT > 0 || st.blink || V.dist(st.x, st.y, p.x, p.y) < 150);
     if (process.env.BOTSTILL && !dodging && !s.startPhase && !stillDanger) {
       pause.next -= STEP;

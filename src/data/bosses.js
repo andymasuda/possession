@@ -10,7 +10,7 @@
   // codex lines
   const DESCS = {
     1: 'Rats pour from her: husks for you. She blasts close and rings you from afar; wounded, she lurches.',
-    2: 'The Reaper hunts you while you move. The Widow moves while you stand still, or look away: keep her in sight.',
+    2: 'The Reaper hunts you while you move. The Widow moves while you stand still, or look away: keep her in sight, and out of reach.',
     3: 'Only his subjects may touch him: wear one. Parry his sentences. When the crown falls, reach it first.',
   };
   // act III's boss is the Necromancer unless bal.finalBoss says 'king' (doors and the codex follow the switch)
@@ -164,7 +164,8 @@
   // The Still lives in inverted time: real time scaled by how frozen the world is. When you stand still
   // it creeps toward you and reaches; the moment you move (or hold Space) it is stone. But only while you
   // watch it: look away and it moves with the world as well, and a glance turns it back to stone, even
-  // mid-reach. Called every step.
+  // mid-reach. And up close it never sleeps: within reach of its hands it reaches in world time, watched or
+  // not, moving or not; only stepping out of reach freezes it. Called every step.
   function updateStill(s, dt) {
     if (s.act !== 2 || !s.bossUnits) return;
     const st = s.bossUnits[1], p = s.player;
@@ -174,7 +175,10 @@
     // you move (keyed to the time you ask for, not the time still ramping up)
     const kStill = s.possessT > 0 || s.slowmoT > 0 || s.tsTarget > 0.2 ? 0 : Math.max(0, 1 - s.timeScale);
     st.unseen = !watched(s, st);
-    const kSeen = st.unseen ? s.timeScale : 0, k = Math.max(kStill, kSeen);
+    const kSeen = st.unseen ? s.timeScale : 0;
+    const dNear = V.dist(p.x, p.y, st.x, st.y) - p.r - st.r;
+    const kNear = dNear < GRAB.reach + 12 ? s.timeScale : 0; // within reach of its hands (its tear range)
+    const k = Math.max(kStill, kSeen, kNear);
     st.frozen = k < 0.2;
     // how much you have been standing still lately: it builds while you stop, ebbs while you move
     if (kStill <= 0) st.stillFor = Math.max(0, (st.stillFor || 0) - dt * BLINK.decay);
@@ -219,6 +223,7 @@
       G.ev(s, 'blinkwindup', { x: bx, y: by, id: st.id });
       return;
     }
+    if (kStill < 0.2 && kSeen < 0.2) return; // awake only because you are close: it reaches, it does not creep
     const step = GRAB.creep * mul * (wounded ? 1.3 : 1) * (kStill >= kSeen ? 1 : WATCH.pace) * sdt;
     PZ.Physics.move(s, st, Math.cos(a) * step, Math.sin(a) * step);
     st.dist += step;
