@@ -186,6 +186,94 @@ function toPhase(s, ph) {
   check('  never back to back, even when you keep away', gaps.length && Math.min(...gaps) >= C.gap, 'gaps ' + gaps.join(' '));
 }
 
+// ---------------------------------------------------------------- the steed's pounce: a leap you can step out of
+{
+  const s = necroFloor(), N = s.necro, p = s.player;
+  toPhase(s, 2);
+  const h = N.champ, got = {};
+  for (const name of ['pounce', 'pounce2']) {
+    h.state = 'move'; h.stunT = 0; h.x = h.px = 400; h.y = h.py = 420; h.pounces = 0; p.x = p.px = 640; p.y = p.py = 420;
+    PZ.Bosses.kingBegin(s, h, name);
+    const t0 = s.t, w = h.atk.windup * (h.wmul || 1); let lockT = null;
+    run(s, () => { p.invuln = 1; N.crowdT = N.handsT = 99; return { wait: true }; }, () => { if (lockT === null && h.locked) lockT = s.t - t0; return h.state === 'strike'; }, 600);
+    got[name] = { left: w - lockT, v: h.dashV };
+  }
+  check('the steed\'s pounce leaves you time once its aim is set', got.pounce.left >= 0.35 && got.pounce2.left >= 0.25, got.pounce.left.toFixed(2) + ' s, then ' + got.pounce2.left.toFixed(2) + ' s');
+  check('  and it leaps slower than the King\'s own beast (1500 px/s)', got.pounce.v <= 1050, got.pounce.v.toFixed(0) + ' px/s');
+}
+
+// ---------------------------------------------------------------- the King's burrow
+{
+  // the King on his feet, you far across the hall, nothing else going on: he chooses for himself
+  const kingFar = (px, py) => {
+    const s = necroFloor(), N = s.necro, p = s.player;
+    toPhase(s, 3);
+    const h = N.champ;
+    for (const e of s.entities) if (e.alive && e.team === 'enemy' && e !== h && e !== N.unit) G.kill(s, e, null, 'unmade');
+    s.raises.length = 0; s.projs.length = 0;
+    h.x = h.px = 300; h.y = h.py = 400; h.state = 'move'; h.stunT = 0; h.cd = 0; s.king.n = 0; h.pattern = null;
+    p.x = p.px = px || 950; p.y = p.py = py || 400; p.vx = p.vy = 0;
+    const quiet = (inp) => () => { p.invuln = 1; N.crowdT = N.sweepT = 99; return inp || { wait: true }; };
+    return { s, N, p, h, quiet };
+  };
+  {
+    const { s, N, p, h, quiet } = kingFar(), evs = [], B = NC.burrow;
+    run(s, quiet(), () => h.state === 'windup', 60, evs);
+    check('far from you, the King burrows: he doesn\'t dash', h.pattern === 'burrow' && h.atk.kind === 'cast', h.pattern);
+    run(s, quiet(), () => h.st > 0.3, 200, evs);
+    check('  the Necromancer stands and lifts his lantern', N.unit.pose === 'raise' && N.unit.vx === 0);
+    const hp0 = h.hp; strike(s, h, 1);
+    check('  as he sinks you can still strike him', h.hp === hp0 - 1 && h.pattern === 'burrow');
+    run(s, quiet(), () => h.under, 400, evs);
+    const down = ids(evs, 'burrowdown')[0], t0 = s.t, d = V.dist(down.ex, down.ey, p.x, p.y) - p.r - h.r;
+    check('  a ring opens close by you, not on you', Math.abs(d - B.gap) < 1, 'gap ' + d.toFixed(0) + ' px');
+    const hp1 = h.hp; strike(s, h, 5); G.blast(s, h.x, h.y, 200, 5, 0, p, 'player', p.id);
+    const pr = G.spawnProj(s, h.x - 80, h.y, 0, 500, 8, 3, 'player', p.id, 0);
+    run(s, quiet(), () => s.t > t0 + 0.35, 200, evs);
+    check('  under the floor nothing touches him, nor stops a bolt', h.under && h.hp === hp1 && pr.alive && pr.x > h.x + 40, 'hp ' + h.hp + '/' + hp1 + ' bolt x ' + pr.x.toFixed(0));
+    // stand still: the world stops, and so does he
+    const st = h.st; run(s, quiet({ wait: false }), () => false, 90, evs);
+    check('  stand still and he waits down there', h.under && h.st - st < 0.1, 'moved on ' + (h.st - st).toFixed(3) + ' s');
+    // walk off: he comes up where the ring is, not where you went
+    p.x = p.px = 950; p.y = p.py = 640;
+    run(s, quiet(), () => !h.under, 400, evs);
+    check('  he climbs out where the ring was, though you moved', V.dist(h.x, h.y, down.ex, down.ey) < 2 && has(evs, 'burrowup'), 'd=' + V.dist(h.x, h.y, down.ex, down.ey).toFixed(1));
+    const hp2 = h.hp; strike(s, h, 1);
+    check('  and out of the floor he can be struck again', h.hp === hp2 - 1);
+    run(s, quiet(), () => h.pattern !== 'burrow', 200, evs);
+    check('  out of reach by then: his crown of blades, not a second burrow', h.pattern === 'blades', h.pattern);
+  }
+  {
+    const { s, p, h, quiet } = kingFar(), evs = [];
+    run(s, quiet(), () => h.pattern === 'burrow' && h.state === 'recover', 600, evs);
+    const t0 = s.t;
+    run(s, quiet(), () => h.pattern !== 'burrow', 200, evs);
+    check('stay by the ring and he goes straight into his sentence', h.pattern === 'cut' && h.state === 'windup' && h.poise === 3 && s.t - t0 < NC.burrow.rise + 0.05, h.pattern + ' after ' + (s.t - t0).toFixed(2) + ' s');
+    check('  with its whole wind-up to parry', h.atk.windup * h.wmul - h.st > 0.8, (h.atk.windup * h.wmul).toFixed(2) + ' s');
+  }
+  {
+    // wherever you stand, he comes up on open floor
+    let bad = 0, n = 0, worst = 0;
+    const { s, p, h } = kingFar();
+    for (let x = 30; x < s.arena.W; x += 60) for (let y = 30; y < s.arena.H; y += 60) {
+      if (s.arena.obstacles.some((ob) => V.pointInObstacle(ob, x, y, p.r))) continue;
+      p.x = x; p.y = y; h.x = 300; h.y = 400;
+      PZ.Necro.goUnder(s, h); PZ.Necro.surface(s, h); n++;
+      const x0 = h.x, y0 = h.y; PZ.Physics.move(s, h, 0, 0);
+      worst = Math.max(worst, V.dist(x0, y0, p.x, p.y));
+      if (V.dist(x0, y0, h.x, h.y) > 0.5 || (x0 === 300 && y0 === 400)) bad++;
+    }
+    check('anywhere in the hall, he comes up on open floor beside you', n > 100 && bad === 0 && worst < 160, n + ' places, ' + bad + ' bad, farthest ' + worst.toFixed(0) + ' px');
+  }
+  {
+    // while the Necromancer is busy with an art of his own, the King has no lantern to go by
+    const { s, N, h, quiet } = kingFar();
+    N.beam = { a0: 0, a: 0, dir: 1, t: 0, hit: true };
+    run(s, quiet(), () => h.state === 'windup', 60);
+    check('while the lantern is sweeping, he throws his blades instead', h.pattern === 'blades', h.pattern);
+  }
+}
+
 // ---------------------------------------------------------------- his champions
 {
   const s = necroFloor(), N = s.necro, n = N.unit, p = s.player, evs = [];

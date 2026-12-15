@@ -237,6 +237,8 @@
     spikes() { if (this.gate('spikes', 0.08)) { this.noise(0.14, 'bandpass', 1400, 500, 2, 0.35, null); this.tone(140, 60, 0.18, 'square', 0.1, null); } },
     // KNEEL: a great bell, struck flat
     kneelToll() { if (this.gate('kneel', 0.8)) { this.bell(65.4, 0.32, 5, this.master); this.bell(69.3, 0.18, 4, this.master, 0.02); this.tone(40, 26, 1.6, 'sine', 0.5, this.master); } },
+    // the Necromancer's lantern blazing up (the King's burrow): a breath of flame, and a rising hum under it
+    lantern() { if (this.gate('lantern', 0.5)) { this.noise(0.8, 'bandpass', 500, 2400, 1.6, 0.16, this.master, 0, 0.3); this.tone(130, 392, 0.9, 'sine', 0.12, this.master, 0, 0.3); this.tone(196, 588, 0.9, 'triangle', 0.04, this.master, 0.05, 0.3); } },
     // the greatsword: steel on the air
     sword() { if (this.gate('sword', 0.1)) { this.noise(0.22, 'bandpass', 2600, 700, 2.5, 0.22, null); this.tone(620, 380, 0.25, 'triangle', 0.05, null); } },
     // the beast's shriek

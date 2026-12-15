@@ -61,7 +61,8 @@
     let offT = 0;
     let axis = sp > 8 ? Math.atan2(e.vy, e.vx) : a.axis;
     const p = attackProgress(e);
-    if (e.state === 'windup') {
+    if (e.pattern === 'burrow' && e.state !== 'move') { /* the King going under: he sinks and climbs out straight, with no lunge */ }
+    else if (e.state === 'windup') {
       const ep = V.ease.outCubic(p);
       stretchT = 1 - 0.22 * ep;
       offT = -0.32 * r * ep;
@@ -1091,6 +1092,13 @@
   function kingTarget(e, t) {
     if (e.stunT > 0 && e.vulnT > 0) return { g: KP.broken, f: 3.2, z: 0.6, crouch: 0.6, head: 0.4 + Math.sin(t * 1.7) * 0.12, broken: 1 };
     if (e.stunT > 0 && e.state === 'move') return { g: KP.roar, f: 4, z: 0.7, head: -0.45, roar: 1 }; // a phase turn: he roars
+    if (e.pattern === 'burrow' && e.state !== 'move') {
+      // his burrow: the sword raised point-down, then driven into the floor as he goes under; he climbs out on guard
+      if (e.state !== 'windup') return { g: KP.idle, f: 3, z: 0.85 };
+      const up = e.atk.windup * (e.wmul || 1) - PZ.Necro.burrowSink(e);
+      if (e.st < up) return { g: lerpN(KP.idle, KP.bladesUp, V.ease.outCubic(e.st / up)), f: 8, z: 0.9, crouch: 0.25 * e.st / up };
+      return { g: KP.bladesDown, f: 11, z: 0.55, crouch: 0.2 };
+    }
     const seq = e.atk && e.state !== 'move' ? KSEQ[e.pattern] || KSEQ.cut : null;
     if (!seq) return { g: KP.idle, f: 3, z: 0.85 };
     const k = stateProgress(e);
@@ -1778,7 +1786,7 @@
     const k1 = V.clamp(cast, 0, 1.2), k2 = V.clamp(raise, 0, 1.2), idleH = Bp(0.18, -1.25), castH = Bp(1.35, -2.1), raiseH = Bp(-0.35, -3.55);
     let hx = lerp(idleH[0], castH[0], k1), hy = lerp(idleH[1], castH[1], k1);
     hx = lerp(hx, raiseH[0], k2); hy = lerp(hy, raiseH[1], k2);
-    const glow = cine && cine.flame !== undefined ? cine.flame : (1 + 0.6 * V.clamp(raise, 0, 1) + 0.3 * V.clamp(cast, 0, 1)) * (1 - 0.7 * dy);
+    const glow = cine && cine.flame !== undefined ? cine.flame : (1 + 0.6 * V.clamp(raise, 0, 1) + 0.3 * V.clamp(cast, 0, 1)) * (1 - 0.7 * dy) + 1.1 * (a.blaze || 0); // (a.blaze 0..1: scene.js, the King's burrow)
     const wind = [-(0.3 * walk + 0.06 * cast) * r, (-0.12 * raise + 0.04 * kneel) * r];
     const blink = ((t % 4.3) < 0.12 || (dy > 0.6 && !cine) ? 0.2 : 1) * (cine && cine.eyes !== undefined ? cine.eyes : 1);
     return { r, t, dt, bk: nk, Bp, cb, ctop, grip, hand: [hx, hy], raise, cast, dy, glow, wind, blink, sway, sy, cine };

@@ -91,7 +91,7 @@
   }
   function sideOf(s, e) { return fooled(s, e) ? 'ally' : e.team; } // the team its blows land for
   function canHit(team, ownerId, b) {
-    if (!b.alive || b.id === ownerId) return false;
+    if (!b.alive || b.under || b.id === ownerId) return false; // (under: the risen King, down in the floor; see Necro.goUnder)
     if (team === 'enemy') return b.body !== 'hollow';
     // your allies never aim at you, but a blow of theirs that catches you lands (parry it, or stand clear)
     if (team === 'ally' && b.isPlayer) return true;
@@ -108,7 +108,7 @@
 
   function damage(s, t, amount, src, dirx, diry, knock, opts) {
     opts = opts || {};
-    if (!t.alive || amount <= 0) return false;
+    if (!t.alive || t.under || amount <= 0) return false;
     if (s.demo && t.isPlayer) return false; // the title screen's spirit drifts forever
     if (t.invuln > 0 && !opts.pierceInvuln) return false;
     const m = s.mods;
@@ -1394,7 +1394,7 @@
     const m = s.mods;
     if (p.body === 'spirit' && (m.wraithTouch || m.phantomPain || m.poltergeist)) {
       for (const e of s.entities) {
-        if (!e.alive || e.team !== 'enemy' || e.def.unkillable || e.body === 'hollow') continue;
+        if (!e.alive || e.under || e.team !== 'enemy' || e.def.unkillable || e.body === 'hollow') continue;
         if (V.dist(e.x, e.y, p.x, p.y) >= e.r + p.r + 2) continue;
         const a = Math.atan2(e.y - p.y, e.x - p.x);
         if (m.phantomPain && !e.painMark && !e.def.boss) { e.painMark = true; ev(s, 'mark', { id: e.id, x: e.x, y: e.y }); }

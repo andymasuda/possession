@@ -65,10 +65,10 @@
     const es = s.entities;
     for (let i = 0; i < es.length; i++) {
       const a = es[i];
-      if (!a.alive || a.body === 'spirit' || a.body === 'hollow') continue;
+      if (!a.alive || a.under || a.body === 'spirit' || a.body === 'hollow') continue;
       for (let j = i + 1; j < es.length; j++) {
         const b = es[j];
-        if (!b.alive || b.body === 'spirit' || b.body === 'hollow') continue;
+        if (!b.alive || b.under || b.body === 'spirit' || b.body === 'hollow') continue;
         if ((a.def.ghost || b.def.ghost) && a.team === b.team) continue;
         const dx = b.x - a.x, dy = b.y - a.y;
         const m = a.r + b.r;

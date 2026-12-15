@@ -4,6 +4,7 @@
   const PZ = (globalThis.PZ = globalThis.PZ || {});
   const V = PZ.V;
   const TAU = Math.PI * 2;
+  const BURROW_FEET = 50, BURROW_DEEP = 185; // the King's burrow: the floor line below his centre (1.25 r), and how far down hides him
   const RING_K = 1.25, RING_TICKS = 12, MAX_RINGS = 24, RISE_RING = 0.35; // raise rings (see drawRaiseRings)
   const G = PZ.Rigs.G;
   const NOSOUND = new Proxy({}, { get: () => () => {} });
@@ -1112,6 +1113,21 @@
             fx.wave(ev.x, ev.y, 900, 10, 1.0);
             cam.addTrauma(0.25);
             break;
+          // the King's burrow (what lasts is drawn from his state: see burrowSync)
+          case 'burrowtell':
+            A.lantern();
+            break;
+          case 'burrowdown':
+            A.scrape(true); A.boom(90, false, true);
+            fx.burst(ev.x, ev.y + BURROW_FEET, 14, 170, 0.5, 3, 0.9, { kind: 1, grav: 420 });
+            cam.addTrauma(0.2);
+            break;
+          case 'burrowup':
+            A.slam();
+            this.anims.delete(ev.id); // (a fresh rig: his cloth and his feet did not cross the hall)
+            fx.burst(ev.x, ev.y + BURROW_FEET, 24, 260, 0.6, 3, 1, { kind: 1, grav: 480 });
+            cam.addTrauma(0.35);
+            break;
           case 'champrise':
             A.boom(200, false, true); A.slam();
             this.pendingPop.set(ev.id, 0.3);
@@ -1373,6 +1389,13 @@
         blitIn(ctx, this.lightSprite, L[0] - 180, L[1] - 180, 360, AW, AH);
         ctx.globalAlpha = 0.2 + (this.tollFlash || 0) * 0.1;
       }
+      const BU = this.burrowSync(s, dtW);
+      if (BU && BU.blaze > 0.02) {
+        const na = this.anims.get(s.necro.unit.id);
+        if (na) { const L = this.lantAt(na), D = 380 + 160 * na.blaze; ctx.globalAlpha = 0.5 * na.blaze; blitIn(ctx, this.lightSprite, L[0] - D / 2, L[1] + 30 - D / 2, D, AW, AH); }
+      }
+      if (BU && BU.b > 0.02) { ctx.globalAlpha = 0.5 * BU.b * BU.pb; blitIn(ctx, this.lightSprite, BU.ex - 120, BU.ey - 120, 240, AW, AH); }
+      ctx.globalAlpha = 0.2 + (this.tollFlash || 0) * 0.1;
       if (s.portalOpen) {
         ctx.globalAlpha = 0.28 + 0.05 * Math.sin(this.time * 4);
         blitIn(ctx, this.lightSprite, s.arena.portal.x - 220, s.arena.portal.y - 220, 440, AW, AH);
@@ -1430,6 +1453,7 @@
       this.mark('tele');
       // ---- entities
       this.drawEntities(ctx, s, alpha, dtW, dtP, U);
+      if (BU) this.drawBurrowMotes(ctx, s);
       if (NC) this.drawSoulFlight(ctx, s, dtP, U);
       this.mark('ents');
       // ---- projectiles
@@ -1837,6 +1861,7 @@
       for (const e of s.entities) {
         if (!e.alive || e.isPlayer || !e.atk) continue;
         if (e.state !== 'windup' && !(e.state === 'strike' && e.atk.kind === 'dash')) continue;
+        if (e.pattern === 'burrow') continue; // (its rings are its tell: burrowRing)
         const a = e.atk;
         const p = e.state === 'windup' ? V.clamp(e.st / (a.windup * (e.wmul || 1)), 0, 1) : 1;
         const x = V.lerp(e.px, e.x, alpha), y = V.lerp(e.py, e.y, alpha);
@@ -2194,6 +2219,7 @@
           if (pop !== undefined) { a.pop.reset(pop); this.pendingPop.delete(e.id); }
         }
         a.alive = true;
+        if (e.under) return; // the King, down in the floor
         const x = V.lerp(e.px, e.x, alpha), y = V.lerp(e.py, e.y, alpha);
         const ra = this.riseAt.get(e.id);
         if (ra !== undefined) {
@@ -2280,17 +2306,121 @@
         const k = V.clamp(1 - (pal.fallT - 5) / 1.5, 0, 1);
         if (k > 0) this.drawPalanquinBody(ctx, pal, pal.x, pal.y + 6, pal.h, 0.22, t, U, k * 0.8);
       }
+      const BU = this.burrow;
+      if (BU && BU.s === s) { this.burrowRing(ctx, BU.x, BU.y, BU.pa, BU.a); this.burrowRing(ctx, BU.ex, BU.ey, BU.pb, BU.b); }
       const h = N.champ;
       if (!n.alive || !n.necroWard || N.phase < 2 || !h || !h.alive) return;
-      const nx = V.lerp(n.px, n.x, alpha), ny = V.lerp(n.py, n.y, alpha) - 34, hx = V.lerp(h.px, h.x, alpha), hy = V.lerp(h.py, h.y, alpha);
-      // a thread that ripples from his hand to it, and a ring about him that it closes
+      const nx = V.lerp(n.px, n.x, alpha), ny = V.lerp(n.py, n.y, alpha) - 34, hx = h.under ? h.exit[0] : V.lerp(h.px, h.x, alpha), hy = h.under ? h.exit[1] + BURROW_FEET : V.lerp(h.py, h.y, alpha) + (this.burrowDepth(h) > 0 ? BURROW_FEET : 0);
+      const bz = BU && BU.s === s ? BU.blaze : 0;
+      // a thread that ripples from his hand to it (stroked in short pieces: in Firefox a path wider than a quarter
+      // of the view is drawn on the CPU, and while the King burrows it spans the hall), and a ring about him that it closes
       const dx = hx - nx, dy = hy - ny, L = Math.hypot(dx, dy) || 1, px = -dy / L, py = dx / L, m = Math.max(4, Math.round(L / 40));
-      ctx.strokeStyle = G(0.75); ctx.lineWidth = 1.6 * U; ctx.lineCap = 'round';
+      ctx.strokeStyle = G(0.75); ctx.lineWidth = (1.6 + bz) * U; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(nx, ny);
-      for (let i = 1; i < m; i++) { const u = i / m, o = Math.sin(u * 9 - t * 6) * 5 * Math.sin(u * Math.PI); ctx.lineTo(nx + dx * u + px * o, ny + dy * u + py * o); }
-      ctx.lineTo(hx, hy); ctx.stroke();
+      for (let i = 1; i <= m; i++) {
+        const u = i / m, o = i < m ? Math.sin(u * 9 - t * 6) * 5 * Math.sin(u * Math.PI) : 0, qx = nx + dx * u + px * o, qy = ny + dy * u + py * o;
+        ctx.lineTo(qx, qy);
+        if (i === m) ctx.stroke(); else if (i % 4 === 0) { ctx.stroke(); ctx.beginPath(); ctx.moveTo(qx, qy); }
+      }
+      // the lantern's light running down it, as the King goes under
+      if (h.pattern === 'burrow' && h.state === 'windup') {
+        ctx.fillStyle = G(1);
+        for (let i = 0; i < 3; i++) { const u = (h.st * 2.4 + i / 3) % 1, o = Math.sin(u * 9 - t * 6) * 5 * Math.sin(u * Math.PI); ctx.beginPath(); ctx.arc(nx + dx * u + px * o, ny + dy * u + py * o, 3.4, 0, TAU); ctx.fill(); }
+      }
       ctx.strokeStyle = G(0.6); ctx.lineWidth = 1.2 * U;
       ctx.beginPath(); ctx.arc(V.lerp(n.px, n.x, alpha), V.lerp(n.py, n.y, alpha), n.r + 10 + Math.sin(t * 4) * 2, 0, TAU); ctx.stroke();
+    }
+
+    // ------------------------------------------------------------------ the King's burrow
+    // (look 1 of tools/king-burrow-preview.html) The Necromancer's lantern blazes up; a ring fills with its light under
+    // the King and he sinks into it; the light flies to a second ring beside you, and he climbs out of that one. Followed
+    // from his state each frame, all of it on world time: blaze (0..1), and the two rings' fill (pa, pb) and strength
+    // (a, b), which fade once he has gone through them.
+    burrowSync(s, dtW) {
+      const N = s.necro;
+      if (!N) return null;
+      let B = this.burrow;
+      if (!B || B.s !== s) B = this.burrow = { s, blaze: 0, x: 0, y: 0, pa: 0, a: 0, ex: 0, ey: 0, pb: 0, b: 0, held: 0 };
+      const h = N.champ, on = PZ.Necro.burrowing(h), st = on ? h.state : '', dt = Math.max(0, dtW);
+      B.blaze = V.clamp(B.blaze + (st === 'windup' || st === 'strike' ? dt / 0.45 : -dt / 0.6), 0, 1);
+      if (st === 'windup') {
+        B.x = h.x; B.y = h.y + BURROW_FEET; B.a = 1;
+        B.pa = V.clamp((h.st - 0.1) / (h.atk.windup * (h.wmul || 1) - PZ.Necro.burrowSink(h) - 0.1), 0, 1);
+      } else B.a = Math.max(0, B.a - dt / 0.5);
+      if (st === 'strike') { B.ex = h.exit[0]; B.ey = h.exit[1] + BURROW_FEET; B.b = 1; B.pb = V.clamp(h.st / h.atk.strike, 0, 1); B.held = 0.15; }
+      else if (B.held > 0) { B.held -= dt; B.pb = 1; }
+      else B.b = Math.max(0, B.b - dt / 0.65);
+      const na = this.anims.get(N.unit.id);
+      if (na) na.blaze = B.blaze * B.blaze * (3 - 2 * B.blaze);
+      return B;
+    }
+    // how far down in the floor he is (world units; 0: standing on it)
+    burrowDepth(h) {
+      if (h.pattern !== 'burrow') return 0;
+      if (h.state === 'windup') { const k = PZ.Necro.burrowSink(h), u = (h.st - (h.atk.windup * (h.wmul || 1) - k)) / k; return u > 0 ? BURROW_DEEP * Math.pow(Math.min(1, u), 1.5) : 0; }
+      if (h.state === 'recover') return BURROW_DEEP * (1 - V.ease.outCubic(Math.min(1, h.st / h.atk.recover)));
+      return 0;
+    }
+    // the raise ring laid flat, a pool of the lantern's light filling it (p: how full, al: how strong)
+    burrowRing(ctx, x, y, p, al) {
+      if (p <= 0.03 || al <= 0.02) return;
+      const R = 66, k = p * p * (3 - 2 * p) * R * 0.72;
+      ctx.save(); ctx.translate(x, y); ctx.scale(1, 0.42); ctx.globalAlpha = al; ctx.lineCap = 'butt';
+      if (k > 2) { ctx.fillStyle = G(0.34); ctx.beginPath(); ctx.arc(0, 0, k, 0, TAU); ctx.fill(); }
+      ctx.strokeStyle = G(0.95); ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(0, 0, R, -1.2, -1.2 + TAU * Math.min(1, p * 1.6)); ctx.stroke();
+      const n = Math.floor(16 * Math.min(1, p * 1.3));
+      if (n) {
+        ctx.lineWidth = 2; ctx.beginPath();
+        for (let i = 0; i < n; i++) { const t = i / 16 * TAU - 1.2, c = Math.cos(t) * R, sn = Math.sin(t) * R, o = i % 2 ? 0.92 : 0.85; ctx.moveTo(c * 0.76, sn * 0.76); ctx.lineTo(c * o, sn * o); }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // him part way into the floor: drawn lowered on a small canvas that ends at the floor line (so no clip()), and
+    // the ring's near edge over it. Only while he sinks or climbs: under a second of each burrow.
+    drawSunk(ctx, a, e, P, U, depth) {
+      const K = this.cacheScale || 1, w = Math.ceil(400 * K), hh = Math.ceil((220 + BURROW_FEET + 4) * K);
+      let S = this.sunk;
+      if (!S) { const cv = document.createElement('canvas'); S = this.sunk = { cv, x: cv.getContext('2d') }; }
+      if (S.cv.width !== w || S.cv.height !== hh) { S.cv.width = w; S.cv.height = hh; }
+      S.x.setTransform(1, 0, 0, 1, 0, 0);
+      if (this.gecko) { S.x.fillStyle = '#000'; for (let i = 0; i < 64; i++) S.x.fillRect(0, 0, 1, 1); } // keeps this canvas on the GPU too (see padForProfile); wiped by the clear
+      S.x.clearRect(0, 0, w, hh);
+      S.x.setTransform(K, 0, 0, K, (200 - a.x) * K, (220 - a.y + depth) * K);
+      PZ.Rigs.draw(S.x, a, e, P, U);
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(S.cv, a.x - 200, a.y - 220, w / K, hh / K);
+      ctx.imageSmoothingEnabled = false;
+      const x = a.x, y = a.y + BURROW_FEET + 2;
+      ctx.fillStyle = G(0.45); ctx.strokeStyle = G(0); ctx.lineWidth = 1.5; ctx.lineCap = 'butt'; ctx.beginPath();
+      for (let i = 0; i < 7; i++) { const u = (i + 0.5) / 3.5 - 1, px = x + u * 40, py = y + Math.sqrt(1 - u * u) * 8; ctx.moveTo(px - 7.2, py + 5); ctx.lineTo(px - 1.6, py - 5); ctx.lineTo(px + 7.2, py + 4); ctx.closePath(); }
+      ctx.fill(); ctx.stroke();
+    }
+    // the lantern ablaze: light about it, flickering rays, and rings of light leaving it
+    drawBlaze(ctx, s, a, U) {
+      const L = this.lantAt(a), x = L[0], y = L[1], f = a.blaze, t = this.time;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.6 * f;
+      blitIn(ctx, this.lightSmall, x - 60, y - 60, 120, s.arena.W, s.arena.H);
+      ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+      ctx.strokeStyle = G(0.95); ctx.lineWidth = 1.8 * U; ctx.beginPath();
+      for (let i = 0; i < 10; i++) { const an = i / 10 * TAU + t * 0.9, c = Math.cos(an), sn = Math.sin(an), r1 = 23 + (i % 2 ? 9 : 17) * f * (1 + 0.25 * Math.sin(t * 17 + i * 2)); ctx.moveTo(x + c * 22, y + sn * 22); ctx.lineTo(x + c * r1, y + sn * r1); }
+      ctx.stroke();
+      ctx.strokeStyle = G(1); ctx.lineWidth = 1.4 * U;
+      for (let i = 0; i < 2; i++) { const u = (t * 1.3 + i * 0.5) % 1; ctx.globalAlpha = 0.6 * (1 - u) * f; ctx.beginPath(); ctx.arc(x, y, 26 + 66 * u, 0, TAU); ctx.stroke(); }
+      ctx.restore();
+    }
+    // while he is under, the lantern's light flies to the ring he will climb out of
+    drawBurrowMotes(ctx, s) {
+      const h = s.necro.champ, na = this.anims.get(s.necro.unit.id);
+      if (!h || !h.alive || !h.under || !na) return;
+      const L = this.lantAt(na), x0 = L[0], y0 = L[1], ex = h.exit[0], ey = h.exit[1] + BURROW_FEET, k = h.st / h.atk.strike;
+      ctx.fillStyle = G(1);
+      for (let i = 0; i < 12; i++) {
+        const u = (k - i * 0.03) / 0.62;
+        if (u <= 0 || u >= 1) continue;
+        ctx.beginPath(); ctx.arc(x0 + (ex - x0) * u, y0 + (ey - y0) * u - Math.sin(u * Math.PI) * 75, 4.2 - i * 0.26, 0, TAU); ctx.fill();
+      }
     }
 
     drawEntity(ctx, s, e, a, U) {
@@ -2339,7 +2469,9 @@
         for (let i = 0; i <= 6; i++) { const an = i * TAU / 6 + t * 0.8; const R = e.r * 1.9 + 4; if (i === 0) ctx.moveTo(a.x + Math.cos(an) * R, a.y + Math.sin(an) * R); else ctx.lineTo(a.x + Math.cos(an) * R, a.y + Math.sin(an) * R); }
         ctx.stroke();
       }
-      PZ.Rigs.draw(ctx, a, e, P, U);
+      const sunk = e.pattern === 'burrow' ? this.burrowDepth(e) : 0;
+      if (sunk > 0) this.drawSunk(ctx, a, e, P, U, sunk); else PZ.Rigs.draw(ctx, a, e, P, U);
+      if (e.body === 'necro' && a.blaze > 0.05) this.drawBlaze(ctx, s, a, U);
       // a royal body (the court, or you in one of them) wears a little crown: only it can wound the King
       if (e.royal) PZ.Rigs.drawCrown(ctx, a.x, a.y - e.r - (e.isPlayer ? 32 : 14) + Math.sin(t * 3 + e.id) * 1.5, 15, G(1), G(0), 1.5 * U);
       if (e.asleep && !e.isPlayer) {
@@ -2576,7 +2708,7 @@
     drawOverlays(ctx, s, alpha, U) {
       const t = this.time;
       for (const e of s.entities) {
-        if (!e.alive || e.hidden) continue;
+        if (!e.alive || e.hidden || e.under) continue;
         const x = V.lerp(e.px, e.x, alpha), y = V.lerp(e.py, e.y, alpha);
         if (e.isPlayer) {
           if (e.body !== 'spirit') {

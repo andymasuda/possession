@@ -85,7 +85,7 @@ function makeBot(s) {
     let gx = p.x, gy = p.y;
     let nearestEnemy = null, nd = 1e9;
     for (const e of s.entities) {
-      if (!e.alive || e.team !== 'enemy') continue;
+      if (!e.alive || e.under || e.team !== 'enemy') continue;
       const d = V.dist(e.x, e.y, p.x, p.y);
       if (d < nd && e.body !== 'shade') { nd = d; nearestEnemy = e; }
     }

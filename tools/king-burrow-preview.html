@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · The King goes under</title>
+<style>
+  body { background: #111; color: #e8e0cc; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 24px; }
+  h1 { letter-spacing: .3em; font-size: 15px; margin: 0 0 4px; }
+  h2 { letter-spacing: .12em; font-size: 13px; margin: 26px 0 4px; }
+  .note { opacity: .7; font-size: 12px; margin: 0 0 10px; max-width: 940px; }
+  .strip { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; max-width: 1400px; }
+  canvas { display: block; border: 1px solid #333; }
+  a { color: #e8e0cc; margin-right: 14px; opacity: .55; }
+  a.on { opacity: 1; text-decoration: none; border-bottom: 1px solid; }
+</style>
+</head>
+<body>
+<h1>THE KING GOES UNDER</h1>
+<p class="note">A mockup: the burrow that replaces the risen King's thrust when you are far from him. In all three the Necromancer lifts his lantern and it blazes up, the King drives his sword into the floor and sinks, and the light flies to a spot beside you, where he climbs out and goes straight into his sentence (cut, counter-cut, cleave). The spot is fixed the moment he is under, and marked until he comes up. Same timing in all three; only the look differs. Under each: the same moments as stills.</p>
+<p id="speed"></p>
+<div id="out"></div>
+
+<script src="../src/vec.js"></script>
+<script src="../src/data/bodies.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script>
+(function () {
+  const TAU = Math.PI * 2, B = PZ.BODIES, G = PZ.Rigs.G;
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp = (a, b, k) => a + (b - a) * k;
+  const seg = (T, a, b) => clamp((T - a) / (b - a), 0, 1), smooth = (k) => k * k * (3 - 2 * k), easeOut = (k) => 1 - Math.pow(1 - k, 3);
+  const hash = (i) => { const x = Math.sin(i * 127.1 + 3.7) * 43758.5453; return x - Math.floor(x); };
+  const qs = new URLSearchParams(location.search), STILL = qs.get('still') === '1', RATE = qs.get('slow') === '1' ? 0.3 : 1;
+  document.getElementById('speed').innerHTML = `<a href="?" class="${RATE === 1 ? 'on' : ''}">full speed</a><a href="?slow=1" class="${RATE !== 1 ? 'on' : ''}">slow motion</a>`;
+  const BG = [0x1a, 0x1a, 0x1a], FG = [0xe8, 0xe0, 0xcc];
+  function tint(ctx, w, h) {
+    const img = ctx.getImageData(0, 0, w, h), d = img.data;
+    for (let i = 0; i < d.length; i += 4) { const v = d[i] / 255; for (let j = 0; j < 3; j++) d[i + j] = BG[j] + (FG[j] - BG[j]) * v; }
+    ctx.putImageData(img, 0, 0);
+  }
+  const ENEMY = { fill: G(1), detail: G(0), outline: null, lw: 2 }, PLAYER = { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 };
+  const light = document.createElement('canvas'); light.width = light.height = 256;
+  { const c = light.getContext('2d'), g = c.createRadialGradient(128, 128, 4, 128, 128, 128); g.addColorStop(0, 'rgba(255,255,255,0.5)'); g.addColorStop(0.4, 'rgba(255,255,255,0.17)'); g.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = g; c.fillRect(0, 0, 256, 256); }
+  const glow = (ctx, x, y, R, a) => { if (a <= 0.01) return; ctx.globalAlpha = a; ctx.drawImage(light, x - R, y - R, R * 2, R * 2); ctx.globalAlpha = 1; };
+
+  // ---- the timing (world seconds), shared by the three looks
+  const TELL = 0.5, SINK = 1.1, UNDER = 1.55, UP = 2.3, STOOD = 2.65, LEN = 7.2;
+  const SENTENCE = [['cut', 0.9, 0.14, 0.3], ['counter', 0.58, 0.14, 0.3], ['cleave', 0.74, 0.12, 0.8]];
+  const K0 = [-250, 0], EXIT = [165, 0], NEC = [-370, -62], YOU = [290, 24], FEET = 50; // (his feet: 1.25 r below his centre)
+
+  function ent(body, x, y, facing) { const e = { id: 1, body, r: B[body].r, speed: B[body].speed, def: B[body], x, y, vx: 0, vy: 0, facing, adir: facing, state: 'move', st: 0, atk: null, dist: 0, pose: 'idle' }; return { e, a: PZ.Rigs.createAnim(e) }; }
+  function set(e, state, pattern, st, atk) { e.state = state; e.pattern = pattern; e.st = st; e.atk = atk || null; }
+  const cell = document.createElement('canvas'); cell.width = 400; cell.height = 360; const cctx = cell.getContext('2d'); cctx.lineJoin = 'round';
+
+  class Scene {
+    constructor(look) { this.look = look; this.reset(); }
+    reset() {
+      this.T = 0; this.king = ent('kingRisen', K0[0], K0[1], 0); this.nec = ent('necro', NEC[0], NEC[1], 0); this.you = ent('brute', YOU[0], YOU[1] - 60, Math.PI);
+      this.sp = []; this.did = {};
+    }
+    once(k, at, fn) { if (this.T >= at && !this.did[k]) { this.did[k] = 1; fn(); } }
+    // chips of the floor and of bone, thrown up and falling back
+    burst(x, y, n, sp, up, sz) { for (let i = 0; i < n; i++) { const a = Math.random() * TAU, v = sp * (0.35 + 0.65 * Math.random()); this.sp.push({ x: x + Math.cos(a) * 20, y: y + Math.sin(a) * 8, g: y + Math.sin(a) * 14 + 8, vx: Math.cos(a) * v, vy: -up * (0.4 + 0.6 * Math.random()), t: 0, life: 0.6 + Math.random() * 0.6, s: sz * (0.5 + Math.random()), r: Math.random() * 6, c: 0.5 + Math.random() * 0.5 }); } }
+    step(dt) {
+      this.T += dt; if (this.T > LEN) this.reset();
+      const T = this.T, k = this.king.e, L = this.look;
+      // you: a short walk, then you stand to meet him
+      const ye = this.you.e, wy = T < 1.4 ? 42 : 0; ye.vy = wy; ye.y += wy * dt; ye.dist += wy * dt; ye.facing = wy ? Math.PI / 2 : Math.PI;
+      // the King
+      const under = T >= UNDER && T < UP;
+      if (T < TELL) { k.vx = 60; k.x += 60 * dt; k.dist += 60 * dt; } else k.vx = 0;
+      if (T < TELL) set(k, 'move');
+      else if (T < SINK) set(k, 'windup', 'blades', T - TELL, { kind: 'cast', windup: SINK - TELL, strike: 0.1, recover: 0.6 });
+      else if (T < UNDER) set(k, 'recover', 'blades', 0, { kind: 'cast', windup: 1, strike: 0.5, recover: 1 });
+      else if (T < STOOD && L === 2) set(k, 'windup', 'cut', 0.6, { kind: 'arc', windup: 1, strike: 0.14, recover: 0.3 }); // (the sword is up, out of the floor)
+      else if (T < STOOD) set(k, 'move');
+      else {
+        let u = T - STOOD, i = 0;
+        for (; i < 3; i++) { const s = SENTENCE[i], tot = s[1] + s[2] + s[3]; if (u < tot) break; u -= tot; }
+        if (i === 3) set(k, 'move');
+        else {
+          const s = SENTENCE[i], at = { kind: i === 2 ? 'cleave' : 'arc', windup: s[1], strike: s[2], recover: s[3] };
+          if (u < s[1]) set(k, 'windup', s[0], L === 2 && !i ? s[1] * (0.6 + 0.4 * u / s[1]) : u, at);
+          else if (u < s[1] + s[2]) set(k, 'strike', s[0], u - s[1], at);
+          else set(k, 'recover', s[0], u - s[1] - s[2], at);
+        }
+      }
+      if (!this.did.moved && T >= UNDER) { this.did.moved = 1; this.from = [k.x, k.y]; this.king.a = PZ.Rigs.createAnim(k); }
+      if (under) { const h = this.head(); k.x = h[0]; k.y = h[1]; } else if (T >= UP) { k.x = EXIT[0]; k.y = EXIT[1]; }
+      // the Necromancer lifts the lantern, and it blazes
+      const n = this.nec; n.e.pose = T >= TELL && T < UP + 0.1 ? 'raise' : 'idle';
+      const f = this.flare(); n.a.cine = f > 0.01 ? { flame: 1 + 1.7 * f } : null;
+      PZ.Rigs.updateAnim(n.a, n.e, n.e.x, n.e.y, dt); PZ.Rigs.updateAnim(this.king.a, k, k.x, k.y, dt); PZ.Rigs.updateAnim(this.you.a, ye, ye.x, ye.y, dt);
+      this.once('sink', SINK, () => this.burst(k.x, k.y + FEET, L === 1 ? 26 : 12, 120, 190, 4));
+      this.once('up', UP, () => this.burst(EXIT[0], EXIT[1] + FEET, L === 0 ? 20 : 34, L === 0 ? 130 : 190, L === 0 ? 220 : 320, L === 0 ? 4 : 5.5));
+      if (under && L > 0 && Math.random() < dt * 70) this.burst(k.x, k.y + FEET, 1, 60, 130, 3.5);
+      for (const s of this.sp) { s.t += dt; s.vy += 620 * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.r += s.vx * dt * 0.06; if (s.y > s.g && s.vy > 0) { s.y = s.g; s.vy = 0; s.vx *= 0.8; } }
+      this.sp = this.sp.filter((s) => s.t < s.life);
+    }
+    flare() { return smooth(seg(this.T, TELL, TELL + 0.45)) * (1 - smooth(seg(this.T, UP, UP + 0.6))); }
+    sink() { const T = this.T, deep = 185, fin = 119; if (T < SINK || T >= STOOD) return 0; const d = this.look === 2 ? fin : deep; return T < UNDER ? d * Math.pow(seg(T, SINK, UNDER), 1.5) : T < UP ? d : d * (1 - easeOut(seg(T, UP, STOOD))); }
+    head() { const F = this.from || K0, u = smooth(seg(this.T, UNDER, UP - 0.06)); return [lerp(F[0], EXIT[0], u), lerp(F[1], EXIT[1], u) + (this.look === 1 ? Math.sin(u * 9) * 14 * Math.sin(u * Math.PI) : Math.sin(u * Math.PI) * 18)]; }
+    lantern() { const n = this.nec, l = n.a.lant || [26, -66]; return [n.e.x + l[0], n.e.y + n.e.r + l[1]]; }
+
+    draw(ctx) {
+      const T = this.T, k = this.king.e, L = this.look, F = this.from || [k.x, k.y], f = this.flare(), LN = this.lantern();
+      ctx.strokeStyle = G(0.07); ctx.lineWidth = 1; ctx.beginPath();
+      for (let x = -440; x <= 440; x += 40) { ctx.moveTo(x, -200); ctx.lineTo(x, 200); } for (let y = -160; y <= 160; y += 40) { ctx.moveTo(-460, y); ctx.lineTo(460, y); } ctx.stroke();
+      glow(ctx, LN[0], LN[1] + 30, 130 + 130 * f, f);
+      const fy = FEET, ex = EXIT[0], ey = EXIT[1] + fy, inK = seg(T, TELL + 0.1, SINK), outK = 1 - seg(T, UNDER, UNDER + 0.5), eK = seg(T, UNDER, UP), eOut = 1 - seg(T, UP + 0.15, UP + 0.8);
+      if (L === 0) { grave(ctx, F[0], F[1] + fy, inK, outK); if (T >= UNDER) { glow(ctx, ex, ey, 110, eK * eOut * 0.9); grave(ctx, ex, ey, eK, eOut); } }
+      if (L === 1) { cracks(ctx, F[0], F[1] + fy, 62, inK, 1 - seg(T, UP, UP + 1), 1); if (T >= UNDER) { this.furrow(ctx); glow(ctx, ex, ey, 100, eK * eOut * 0.8); cracks(ctx, ex, ey, 66, Math.max(0.12, eK), 1 - seg(T, UP + 0.6, UP + 1.8), 5); } }
+      if (L === 2) { cracks(ctx, F[0], F[1] + fy, 48, inK, outK, 2); if (T >= UNDER) { exitMark(ctx, ex, ey, eK, eOut); this.wake(ctx); } }
+      // the thread of his will, to wherever the King is
+      const gone = L === 0 && T >= UNDER && T < UP, kx = gone ? ex : k.x, ky = gone ? ey : k.y + (T >= SINK && T < STOOD ? fy : 0);
+      ctx.strokeStyle = G(0.75); ctx.lineWidth = 1.6 + f; ctx.beginPath(); ctx.moveTo(LN[0], LN[1]);
+      for (let i = 1; i < 14; i++) { const u = i / 14, o = Math.sin(u * 9 - T * 6) * 5 * Math.sin(u * Math.PI); ctx.lineTo(lerp(LN[0], kx, u), lerp(LN[1], ky, u) + o); } ctx.lineTo(kx, ky); ctx.stroke();
+      if (T > TELL && T < UNDER) { ctx.fillStyle = G(1); for (let i = 0; i < 3; i++) { const u = (T * 2.4 + i / 3) % 1; ctx.beginPath(); ctx.arc(lerp(LN[0], kx, u), lerp(LN[1], ky, u) + Math.sin(u * 9 - T * 6) * 5 * Math.sin(u * Math.PI), 3.4, 0, TAU); ctx.fill(); } }
+      PZ.Rigs.draw(ctx, this.nec.a, this.nec.e, ENEMY, 1);
+      this.blaze(ctx, LN[0], LN[1], f);
+      const sunk = this.sink();
+      const king = () => {
+        if (!sunk) { PZ.Rigs.draw(ctx, this.king.a, k, ENEMY, 1); return; }
+        if (L !== 2 && T >= UNDER && T < UP) return;
+        // in the floor: drawn on its own small canvas, lowered, and only what is above the floor line copied over
+        cctx.setTransform(1, 0, 0, 1, 0, 0); cctx.clearRect(0, 0, 400, 360); cctx.translate(200 - k.x, 220 - k.y + sunk); PZ.Rigs.draw(cctx, this.king.a, k, ENEMY, 1);
+        const h = 220 + fy + 4; ctx.drawImage(cell, 0, 0, 400, h, k.x - 200, k.y - 220, 400, h);
+        lip(ctx, k.x, k.y + fy + 2, L === 2 && T >= UNDER && T < UP ? 24 : 40, L);
+      };
+      king(); PZ.Rigs.draw(ctx, this.you.a, this.you.e, PLAYER, 1);
+      // the lantern's light flying to where he will rise
+      if (T >= UNDER - 0.15 && T < UP) { ctx.fillStyle = G(1); for (let i = 0; i < 12; i++) { const u = seg(T, UNDER - 0.15 + i * 0.022, UP - 0.28 + i * 0.022); if (u <= 0 || u >= 1) continue; ctx.beginPath(); ctx.arc(lerp(LN[0], ex, u), lerp(LN[1], ey, u) - Math.sin(u * Math.PI) * 75, 4.2 - i * 0.26, 0, TAU); ctx.fill(); } }
+      for (const s of this.sp) { const z = s.s * Math.min(1, (1 - s.t / s.life) * 2), c = Math.cos(s.r) * z, n = Math.sin(s.r) * z; ctx.fillStyle = G(s.c); ctx.beginPath(); ctx.moveTo(s.x + c, s.y + n); ctx.lineTo(s.x - n * 0.6, s.y + c * 0.6); ctx.lineTo(s.x - c, s.y - n); ctx.closePath(); ctx.fill(); }
+    }
+    // the lantern ablaze: rays about it, and rings of light leaving it
+    blaze(ctx, x, y, f) {
+      if (f < 0.05) return;
+      const T = this.T; glow(ctx, x, y, 46, f);
+      ctx.strokeStyle = G(0.95); ctx.lineWidth = 1.8; ctx.beginPath();
+      for (let i = 0; i < 10; i++) { const a = i / 10 * TAU + T * 0.9, r0 = 22, r1 = r0 + (i % 2 ? 9 : 17) * f * (1 + 0.25 * Math.sin(T * 17 + i * 2)); ctx.moveTo(x + Math.cos(a) * r0, y + Math.sin(a) * r0); ctx.lineTo(x + Math.cos(a) * r1, y + Math.sin(a) * r1); } ctx.stroke();
+      for (let i = 0; i < 2; i++) { const u = ((T - TELL) * 1.3 + i * 0.5) % 1; ctx.globalAlpha = 0.6 * (1 - u) * f; ctx.strokeStyle = G(1); ctx.lineWidth = 1.4; ctx.beginPath(); ctx.arc(x, y, 26 + 66 * u, 0, TAU); ctx.stroke(); } ctx.globalAlpha = 1;
+    }
+    // (2) slabs of the floor heaved up along his path, settling behind him; light in the crack between them
+    furrow(ctx) {
+      const F = this.from, T = this.T, u = smooth(seg(T, UNDER, UP - 0.06)), n = 26, fade = 1 - seg(T, UP + 0.7, UP + 1.7);
+      if (fade <= 0) return;
+      const at = (v) => [lerp(F[0], EXIT[0], v), lerp(F[1], EXIT[1], v) + Math.sin(v * 9) * 14 * Math.sin(v * Math.PI) + FEET];
+      ctx.strokeStyle = G(0.85 * fade); ctx.lineWidth = 2.5; ctx.beginPath(); let p = at(0); ctx.moveTo(p[0], p[1]);
+      for (let i = 1; i <= n * 2; i++) { const v = i / (n * 2); if (v > u) break; p = at(v); ctx.lineTo(p[0], p[1] + (hash(i) - 0.5) * 9); } ctx.stroke();
+      for (let i = 1; i < n; i++) {
+        const v = i / n; if (v > u) break; p = at(v);
+        const near = clamp(1 - (u - v) * 5, 0, 1), h = (5 + 17 * near) * (T < UP ? 1 : 1 - 0.6 * seg(T, UP, UP + 0.4));
+        for (const sd of [-1, 1]) {
+          const x = p[0] + (hash(i * 3 + sd) - 0.5) * 8, y = p[1] + sd * 8, w = 8 + hash(i + sd * 7) * 5;
+          ctx.beginPath(); ctx.moveTo(x - w, y + sd * 4); ctx.lineTo(x - w * 0.3, y - h); ctx.lineTo(x + w * 0.8, y - h * 0.55); ctx.lineTo(x + w, y + sd * 3); ctx.closePath();
+          ctx.fillStyle = G((0.2 + 0.45 * near) * fade); ctx.fill(); ctx.strokeStyle = G((0.5 + 0.5 * near) * fade); ctx.lineWidth = 1.3; ctx.stroke();
+        }
+      }
+    }
+    // (3) the cut his blade leaves in the floor, and the chips thrown to either side of it
+    wake(ctx) {
+      const F = this.from, T = this.T, u = smooth(seg(T, UNDER, UP - 0.06)), fade = 1 - seg(T, UP + 0.5, UP + 1.4); if (fade <= 0 || u < 0.02) return;
+      const at = (v) => [lerp(F[0], EXIT[0], v), lerp(F[1], EXIT[1], v) + Math.sin(v * Math.PI) * 18 + FEET + 2];
+      for (let j = 0; j < 8; j++) { const a = u * j / 8, b = u * (j + 1) / 8, A = at(a), C = at(b); ctx.strokeStyle = G((0.25 + 0.7 * (j + 1) / 8) * fade); ctx.lineWidth = 1 + 3 * (j + 1) / 8; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(C[0], C[1]); ctx.stroke(); }
+      if (T < UP) { const p = at(u); ctx.strokeStyle = G(0.8); ctx.lineWidth = 2; ctx.beginPath(); for (const sd of [-1, 1]) for (let j = 0; j < 3; j++) { const o = 20 + j * 17; ctx.moveTo(p[0] + 14 - o, p[1] + sd * (5 + o * 0.2)); ctx.lineTo(p[0] + 2 - o, p[1] + sd * (9 + o * 0.34)); } ctx.stroke(); }
+    }
+  }
+  // (1) the game's raise ring laid flat, a pool of the lantern's light filling it
+  function grave(ctx, x, y, p, a) {
+    if (p <= 0.02 || a <= 0.01) return;
+    const R = 66, ry = 0.42;
+    ctx.save(); ctx.translate(x, y); ctx.scale(1, ry); ctx.globalAlpha = a;
+    ctx.fillStyle = G(0.34); ctx.beginPath(); ctx.arc(0, 0, R * 0.72 * smooth(p), 0, TAU); ctx.fill();
+    ctx.strokeStyle = G(0.95); ctx.lineWidth = 2.4; ctx.beginPath(); ctx.arc(0, 0, R, -1.2, -1.2 + TAU * Math.min(1, p * 1.6)); ctx.stroke();
+    ctx.lineWidth = 2; ctx.beginPath(); const n = Math.floor(16 * Math.min(1, p * 1.3)); for (let i = 0; i < n; i++) { const t = i / 16 * TAU - 1.2, c = Math.cos(t), s = Math.sin(t); ctx.moveTo(c * R * 0.76, s * R * 0.76); ctx.lineTo(c * R * (i % 2 ? 0.92 : 0.85), s * R * (i % 2 ? 0.92 : 0.85)); } ctx.stroke();
+    ctx.restore(); ctx.globalAlpha = 1;
+  }
+  function cracks(ctx, x, y, R, p, a, seed) {
+    if (p <= 0.05 || a <= 0.01) return;
+    ctx.strokeStyle = G(0.9 * a); ctx.lineWidth = 2.2; ctx.beginPath();
+    for (let i = 0; i < 9; i++) { const t = i / 9 * TAU + hash(i + seed) * 0.5, l = R * p * (0.65 + 0.5 * hash(i * 5 + seed)); let px = x, py = y; ctx.moveTo(px, py); for (let j = 1; j <= 3; j++) { const b = t + (hash(i * 7 + j + seed) - 0.5) * 0.7; px = x + Math.cos(b) * l * j / 3; py = y + Math.sin(b) * l * j / 3 * 0.45; ctx.lineTo(px, py); } } ctx.stroke();
+  }
+  // (3) where he will surface: four blades of light closing on the spot
+  function exitMark(ctx, x, y, p, a) {
+    if (a <= 0.01) return; glow(ctx, x, y, 95, p * a * 0.8); ctx.strokeStyle = G(0.95 * a); ctx.lineWidth = 2.4; ctx.beginPath();
+    for (let i = 0; i < 8; i++) { const t = (i + 0.5) / 8 * TAU, c = Math.cos(t), s = Math.sin(t) * 0.42, r1 = lerp(88, 34, smooth(p)); ctx.moveTo(x + c * r1, y + s * r1); ctx.lineTo(x + c * (r1 + 20), y + s * (r1 + 20)); } ctx.stroke();
+  }
+  // the near edge of the broken floor, over his legs
+  function lip(ctx, x, y, w, L) {
+    ctx.fillStyle = G(L === 0 ? 0.45 : 0.7); ctx.strokeStyle = G(0); ctx.lineWidth = 1.5;
+    for (let i = 0; i < 7; i++) { const u = (i + 0.5) / 7 * 2 - 1, px = x + u * w, py = y + Math.sqrt(1 - u * u) * 8, h = L === 0 ? 5 : 8 + 7 * hash(i + 9); ctx.beginPath(); ctx.moveTo(px - w * 0.18, py + 5); ctx.lineTo(px - w * 0.04, py - h); ctx.lineTo(px + w * 0.18, py + 4); ctx.closePath(); ctx.fill(); ctx.stroke(); }
+  }
+
+  const LOOKS = [
+    ['1 · THE GRAVE RING', 'The raise ring, as every other body here uses it: one opens under him filled with the lantern\'s light, he sinks into it, and a second opens beside you. Nothing shows in between but the light in the air. The quietest, and the closest to what the game already teaches.'],
+    ['2 · THE FURROW', 'The floor cracks and he drops through it. He tunnels: slabs heave up along his path and race at you, with light in the crack, then he bursts out. You can see where he is the whole way. The heaviest.'],
+    ['3 · THE CROWN AND THE BLADE', 'He sinks only to his brow: the thorns of his crown and his raised sword stay above the floor and cut through it toward you like a fin, then he heaves out with the sword already drawn back. The strangest, and the most his own.'],
+  ];
+  const W = 940, H = 330, Z = 1.0, out = document.getElementById('out'), live = [];
+  function paint(ctx, s, w, h, z) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h); ctx.setTransform(z, 0, 0, z, w / 2, h * 0.53); ctx.lineJoin = 'round'; s.draw(ctx); ctx.setTransform(1, 0, 0, 1, 0, 0); tint(ctx, w, h); }
+  LOOKS.forEach(([name, note], i) => {
+    const d = document.createElement('div'); d.innerHTML = `<h2>${name}</h2><p class="note">${note}</p>`; out.appendChild(d);
+    const c = document.createElement('canvas'); c.width = W; c.height = H; if (!STILL) d.appendChild(c);
+    live.push([c.getContext('2d', { willReadFrequently: true }), new Scene(i)]);
+    const st = document.createElement('div'); st.className = 'strip'; d.appendChild(st);
+    const s = new Scene(i), z = 0.72, w = W * z, h = H * z;
+    for (const t of [1.0, 1.4, 1.95, 2.22, 2.42, 3.4]) {
+      while (s.T < t) s.step(1 / 60);
+      const q = document.createElement('canvas'); q.width = w; q.height = h; st.appendChild(q); const x = q.getContext('2d', { willReadFrequently: true });
+      paint(x, s, w, h, z); x.fillStyle = 'rgba(232,224,204,0.6)'; x.font = '11px Consolas, monospace'; x.fillText(t.toFixed(2) + ' s', 8, h - 8);
+    }
+  });
+  let last = 0;
+  function frame(now) {
+    const dt = (last ? Math.min(0.05, (now - last) / 1000) : 1 / 60) * RATE; last = now;
+    for (const [ctx, s] of live) { s.step(dt); paint(ctx, s, W, H, Z); }
+    requestAnimationFrame(frame);
+  }
+  if (!STILL) requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -14,7 +14,7 @@
     if (e.team === 'ally' || fooled) { // (Masquerade: a fooled enemy fights at your side, as your summoned rats do)
       let best = null, bd = 1e9;
       for (const o of s.entities) {
-        if (!o.alive || o === e || o.team !== 'enemy' || o.body === 'shade' || o.body === 'hollow') continue;
+        if (!o.alive || o.under || o === e || o.team !== 'enemy' || o.body === 'shade' || o.body === 'hollow') continue;
         if (fooled && PZ.Game.fooled(s, o)) continue; // not its own pack, who are fooled as well
         const d = V.dist2(o.x, o.y, e.x, e.y);
         if (d < bd) { bd = d; best = o; }
@@ -27,7 +27,7 @@
     if (e.provokeT > 0) {
       let best = null, bd = 380 * 380;
       for (const o of s.entities) {
-        if (!o.alive || o === e || o.team !== 'enemy' || o.body === 'shade' || o.body === 'hollow') continue;
+        if (!o.alive || o.under || o === e || o.team !== 'enemy' || o.body === 'shade' || o.body === 'hollow') continue;
         const d = V.dist2(o.x, o.y, e.x, e.y);
         if (d < bd) { bd = d; best = o; }
       }
@@ -36,7 +36,7 @@
     if (s.mods.lure && p.body === 'spirit' && V.dist(p.x, p.y, e.x, e.y) < 280 && e.body !== 'shade' && !e.def.boss) {
       let best = null, bd = 220 * 220;
       for (const o of s.entities) {
-        if (!o.alive || o === e || o.isPlayer || o.body === 'shade' || o.body === 'hollow') continue;
+        if (!o.alive || o.under || o === e || o.isPlayer || o.body === 'shade' || o.body === 'hollow') continue;
         const d = V.dist2(o.x, o.y, e.x, e.y);
         if (d < bd) { bd = d; best = o; }
       }

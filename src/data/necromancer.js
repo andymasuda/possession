@@ -6,7 +6,8 @@
 //      Each carrier you kill, he answers: the procession halts and soul-fire bursts from the palanquin.
 //  II · THE STEED: he kneels and raises the King's steed (the King's beast patterns: pounce, maul, shriek, charge).
 //  III · THE KING: when the steed falls, he raises its rider: the Bone King on his feet, with his
-//      sentence (three blows; parry all three to break his guard), his thrust and his blades.
+//      sentence (three blows; parry all three to break his guard) and his blades. Far from you he doesn't dash:
+//      the Necromancer's lantern blazes up, the King sinks into the floor and climbs out beside you.
 //      While his champion stands, a thread of his will wards him.
 //  IV · LAST BREATH: alone and frail, he backs away, casting faster. At his last breath the world goes
 //      still and you take the last living body down here: the run ends, ascended.
@@ -22,8 +23,14 @@
     champWindup: 1.25, // his champions' wind-ups, on top of the Bone King's (bal.kingWindupMul): over 1 is slower
     // the steed's charge, gentler than the King's own: a longer wind-up whose aim stops following you halfway
     // through (lock: its fraction), so there's time to step out of the line; a slower dash (strike: s for its
-    // 760 px); and at least `gap` patterns between charges (it used to charge whenever you kept your distance)
-    charge: { windupMul: 1.35, lock: 0.5, strike: 0.7, gap: 3 },
+    // 760 px, so about 890 px/s); and at least `gap` patterns between charges (it used to charge whenever you kept your distance)
+    charge: { windupMul: 1.35, lock: 0.5, strike: 0.85, gap: 3 },
+    // its pounces, gentler in the same way (300 px each): longer wind-ups, an earlier lock, a slower leap
+    pounce: { windupMul: 1.45, lock: 0.5, strike: 0.3 },
+    // the King's burrow, when you are more than `far` from him (world s): the lantern blazes and he sinks (windup;
+    // you can still strike him), he is under the floor and untouchable (under) while a ring opens `gap` px off you,
+    // where you stood as he went down, and he climbs out of it (rise) straight into his next attack
+    burrow: { far: 300, windup: 1.0, under: 0.75, rise: 0.35, gap: 60 },
     speed: 80, keep: 260, // on foot he keeps this far from you (real time)
     pal: {
       cx: 640, cy: 420, rx: 300, ry: 140, // the loop round the hall the procession walks (world time)
@@ -208,7 +215,11 @@
     K.n++;
     if (K.form === 2) {
       if (d < 170) { h.poise = 3; h.noReel = true; BS.kingBegin(s, h, 'cut'); return; } // the sentence
-      BS.kingBegin(s, h, d > 300 && K.n % 3 ? 'thrust' : 'blades');
+      // far off he burrows to you (never twice running, nor while the Necromancer's hands are full: it is his lantern)
+      const free = h.pattern !== 'burrow' && !s.necro.cast && !s.necro.beam;
+      const burrow = d > NECRO.burrow.far && K.n % 3 && free;
+      BS.kingBegin(s, h, burrow ? 'burrow' : 'blades');
+      if (burrow) G().ev(s, 'burrowtell', { x: h.x, y: h.y, id: h.id });
     } else {
       if (K.n % 3 === 0) { BS.kingBegin(s, h, 'storm'); return; }
       if (d < 100) { BS.kingBegin(s, h, 'maul'); return; }
@@ -216,6 +227,37 @@
       h.pounces = s.bal.bossExtraPattern ? 4 : 3;
       BS.kingBegin(s, h, 'pounce');
     }
+  }
+
+  // ---- the King's burrow (world time, like all his dead: stand still and he waits down there)
+  function burrowing(h) { return !!(h && h.alive && h.pattern === 'burrow' && h.state !== 'move'); }
+  // how long the last part of the wind-up is, where he goes down (s; the sword is driven in as it starts)
+  function burrowSink(h) { return Math.min(0.45, 0.45 * h.atk.windup * (h.wmul || 1)); }
+  // where he will come up: beside you, on his side of you if there is room for him there, else the nearest way round
+  function burrowSpot(s, h) {
+    const p = s.player, D = p.r + h.r + NECRO.burrow.gap, a0 = Math.atan2(h.y - p.y, h.x - p.x), W = s.arena.W, H = s.arena.H;
+    for (let i = 0; i < 16; i++) {
+      const a = a0 + Math.ceil(i / 2) * (i % 2 ? 1 : -1) * Math.PI / 8, x = p.x + Math.cos(a) * D, y = p.y + Math.sin(a) * D;
+      if (x < h.r + 10 || x > W - h.r - 10 || y < h.r + 20 || y > H - h.r - 30) continue;
+      let ok = true;
+      for (const ob of s.arena.obstacles) if (V.pointInObstacle(ob, x, y, h.r + 4)) { ok = false; break; }
+      if (ok) for (const ob of s.arena.pits) if (V.pointInObstacle(ob, x, y, h.r)) { ok = false; break; }
+      if (ok) return [x, y];
+    }
+    return [h.x, h.y]; // (hemmed in on every side: he comes up where he went down)
+  }
+  function goUnder(s, h) {
+    const [x, y] = burrowSpot(s, h);
+    h.under = true; h.exit = [x, y];
+    h.vx = h.vy = h.kx = h.ky = 0; h.knockT = 0;
+    G().ev(s, 'burrowdown', { x: h.x, y: h.y, ex: x, ey: y, id: h.id });
+  }
+  function surface(s, h) {
+    const p = s.player;
+    h.under = false;
+    h.x = h.px = h.exit[0]; h.y = h.py = h.exit[1];
+    h.facing = h.adir = Math.atan2(p.y - h.y, p.x - h.x);
+    G().ev(s, 'burrowup', { x: h.x, y: h.y, id: h.id });
   }
 
   // ---------------------------------------------------------------- deaths
@@ -354,6 +396,7 @@
   }
   function walk(s, n, dt, d, a) {
     const N = s.necro, h = N.champ;
+    if (burrowing(h)) { n.vx = n.vy = 0; n.pose = 'raise'; return; } // he stands and holds the lantern up until his King is out
     let tx = n.x, ty = n.y;
     if (h && h.alive) {
       // behind his champion, away from you
@@ -532,9 +575,9 @@
       for (const sl of N.slots) { const e = sl.unit; if (e && e.alive) { const d = V.dist(e.x, e.y, p.x, p.y); if (d < bd) { bd = d; best = e; } } }
       return best;
     }
-    if (N.champ && N.champ.alive) return N.champ;
+    if (N.champ && N.champ.alive) return N.champ.under ? null : N.champ;
     return N.phase >= 4 && N.unit.alive ? N.unit : null;
   }
 
-  PZ.Necro = { NECRO, setup, update, updateLiving, onDeath, label, hint, bar, focus, slotPos, carriersAlive, beamReach };
+  PZ.Necro = { NECRO, setup, update, updateLiving, onDeath, label, hint, bar, focus, goUnder, surface, burrowing, burrowSink, slotPos, carriersAlive, beamReach };
 })();

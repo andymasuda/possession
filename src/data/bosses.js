@@ -296,7 +296,7 @@
     crack: { fuse: 0.6, w: 30 },
     crawl: { speed: 120, revive: 0.3, away: 260, roll: 0.7 }, // at its last wound the crown rolls `away` from you, past it
     maxProjs: 60, // shards, blades and storms never flood the floor
-    thrustFollow: true, // the risen King's thrust ends in his next attack at once: the sentence close in, else his blades
+    thrustFollow: true, // the risen King's thrust (the old fight only: the Necromancer's King burrows instead) ends in his next attack at once: the sentence close in, else his blades
   };
   const FORM_LINES = {
     2: ['THE KING RISES', 'parry his sentence: all three blows break his guard'],
@@ -318,8 +318,12 @@
       case 'cleave': return { kind: 'cleave', dist: 420, width: 40, windup: 0.7 * wm, strike: 0.12, recover: 0.8, cd: 1.3, dmg: 2, knock: 420 };
       case 'thrust': return { kind: 'dash', dist: 420, width: 26, windup: 0.8 * wm, strike: 0.26, recover: 0.6, cd: 1.2, dmg: 2, knock: 320, pierce: true, lead: 0.3, turn: 3.5 };
       case 'blades': return { kind: 'cast', windup: 0.9 * wm, strike: 0.1, recover: 0.6, cd: 1.2, ring: 8 };
-      case 'pounce': return { kind: 'dash', dist: 300, width: 24, windup: 0.55 * wm, strike: 0.2, recover: 0.15, cd: 0.9, dmg: 2, knock: 300, lead: 0.2, turn: 5 };
-      case 'pounce2': return { kind: 'dash', dist: 300, width: 24, windup: 0.4 * wm, strike: 0.2, recover: 0.15, cd: 0.9, dmg: 2, knock: 300, lead: 0.2, turn: 5 };
+      case 'burrow': { const U = PZ.Necro.NECRO.burrow; return { kind: 'cast', windup: U.windup * wm, strike: U.under, recover: U.rise, cd: 0, dmg: 0 }; } // (only the Necromancer's King: see necromancer.js)
+      case 'pounce': case 'pounce2': {
+        const a = { kind: 'dash', dist: 300, width: 24, windup: (name === 'pounce' ? 0.55 : 0.4) * wm, strike: 0.2, recover: 0.15, cd: 0.9, dmg: 2, knock: 300, lead: 0.2, turn: 5 };
+        if (s.necro) { const C = PZ.Necro.NECRO.pounce; a.windup *= C.windupMul; a.strike = C.strike; a.lock = C.lock; } // (his steed's: see NECRO.pounce)
+        return a;
+      }
       case 'maul': return { kind: 'arc', R: 120, half: 65 * D, windup: 0.55 * wm, strike: 0.1, recover: 0.55, cd: 1.2, dmg: 1, knock: 320, lunge: 50 };
       case 'charge': {
         const a = { kind: 'dash', dist: 760, width: 30, windup: 0.9 * wm, strike: 0.5, recover: 0.6, cd: 1.0, dmg: 2, knock: 420, pierce: true, lead: 0.15, turn: 3 };
@@ -522,6 +526,7 @@
   function kingStrike(s, h) {
     const G = PZ.Game, K = s.king;
     switch (h.pattern) {
+      case 'burrow': PZ.Necro.goUnder(s, h); break;
       case 'decree': {
         if (K.form === 1) {
           decree(s, s.rng.pick(['rows', 'checker', 'hunt', 'cross']));
@@ -570,6 +575,7 @@
   function kingStrikeEnd(s, h) {
     const G = PZ.Game, K = s.king;
     if (!h.alive) return;
+    if (h.pattern === 'burrow') { PZ.Necro.surface(s, h); return; }
     if (h.pattern === 'cleave') { h.poise = undefined; h.noReel = false; } // the sentence is over
     if (h.stunT > 0) return; // reeling (or broken): nothing chains
     switch (h.pattern) {
