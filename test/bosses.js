@@ -22,6 +22,17 @@ function firstStrike(s, m, dist) {
 
 // ---------------------------------------------------------------- the Ossuary Mother
 {
+  // her first brood: the two rats that live through her entrance stand at her flanks when the fight begins
+  const s = bossFloor(4); const m = s.bossUnits[0], p = s.player;
+  const rats = s.entities.filter((e) => e.alive && e.team === 'enemy' && e.body === 'rat');
+  const at = (e, sx) => { const a = m.facing + sx * 1.1; return Math.hypot(e.x - (m.x + Math.cos(a) * 75), e.y - (m.y + Math.sin(a) * 75)) < 0.5; };
+  check('Mother: the fight starts with her first brood, two rats at her flanks', rats.length === 2 && rats.some((e) => at(e, 1)) && rats.some((e) => at(e, -1)), rats.map((e) => e.x.toFixed(0) + ',' + e.y.toFixed(0)).join(' '));
+  check('  facing you, summoned (no essence), as brood', rats.every((e) => e.summoned && Math.abs(Math.atan2(Math.sin(e.facing - Math.atan2(p.y - e.y, p.x - e.x)), Math.cos(e.facing - Math.atan2(p.y - e.y, p.x - e.x)))) < 1e-6));
+  m.hp = 1; G.damage(s, m, 5, p, 0, 1, 0, {});
+  run(s, () => ({ wait: true }), () => s.t > 0.5, 200);
+  check('  and they fall with her', rats.every((e) => !e.alive), rats.map((e) => e.alive).join(','));
+}
+{
   const s = bossFloor(4); const m = s.bossUnits[0];
   check('Mother, full health, close: her blast', firstStrike(s, m, 120) === 'blast');
 }
@@ -106,6 +117,7 @@ function firstStrike(s, m, dist) {
 // ---------------------------------------------------------------- a parried boss blow stuns it for a second
 // hold the player `dist` below the boss and parry its first blow just before it lands
 function parryFirstBlow(s, m, dist) {
+  s.entities = s.entities.filter((e) => !e.firstBrood); // (the boss alone: the Mother's first brood would bite)
   const evs = [], seen = [];
   let pressedAt = -1, stun = 0;
   run(s, () => {

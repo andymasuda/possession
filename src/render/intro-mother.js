@@ -3,8 +3,9 @@
 // burst out and scatter, then stop and turn back. Her crown breaks the surface spike by spike and the bones slide
 // off her; she heaves up, her flanks swelling and splitting open, and her eyes snap open. She rears into her ring
 // wind-up and SLAMS: the ring covers her real band (105 to 280 px), the four rats in it shatter, and the two in its
-// safe middle creep back into her flank slits. She settles into her idle and the camera comes back to you. A repeat
-// sighting starts as her crown breaks the surface (INTRO.mother.from, 1.9 s).
+// safe middle turn to face you: they are her first brood, real rats in the fight (bosses.js setup, hidden here until
+// the entrance ends). She settles into her idle and the camera comes back to you. A repeat sighting starts as her
+// crown breaks the surface (INTRO.mother.from, 1.9 s).
 // Hooks (scene.js, boss entrances): cam; beats (fx, sounds, the title at the slam); under (the mound, a light at the
 // head of the hall); entity (she, her heap and her brood, drawn together at her depth: under the bones while she is
 // curled beneath them, over them once she is up); over (the slam's band); end. Everything is a function of the
@@ -25,14 +26,14 @@
   const at = (R, X, t) => R.introAt(X, t);
 
   // the beats, on the entrance's clock (s)
-  const T_BROOD = 1.3, T_CROWN = 1.9, T_UP = 1.95, T_HEAVE = 2.4, T_REAR = 3.0, T_SLAM = 3.6, T_TITLE = 3.62, T_HOME = 3.85, T_BACK = 4.6;
+  const T_BROOD = 1.3, T_CROWN = 1.9, T_UP = 1.95, T_HEAVE = 2.4, T_REAR = 3.0, T_SLAM = 3.6, T_TITLE = 3.62, T_TURN = 3.85, T_BACK = 4.6;
   // her ring (her real band, 105 to 280 px), its wind-up cut to the shot's pace (the fight's is 1.35 s)
   const RING = { kind: 'ring', r0: 105, r1: 280, windup: 0.6, strike: 0.12, recover: 0.6 };
   const BAND_LIFE = 0.42;
   const MO_N = 11, RANK = []; // the crown breaks the surface from its middle out
   [5, 4, 6, 3, 7, 2, 8, 1, 9, 0, 10].forEach((k, j) => { RANK[k] = j; });
   // her brood: [angle off her facing, distance, survives]. The two in the ring's safe middle stand where a brood
-  // rises (75 px out on either flank) and go home into her slits; the four in the band shatter.
+  // rises (75 px out on either flank), where the fight's two first-brood rats stand; the four in the band shatter.
   const RATS = [[1.1, 75, true], [-1.1, 75, true], [-0.35 - PI / 2, 124, false], [PI / 2 + 0.35, 132, false], [0.18, 141, false], [-2.0 - PI / 2, 118, false]];
 
   // ------------------------------------------------------------------ the bone heap
@@ -172,9 +173,8 @@
       c.shut = T < 2.46 ? 1 : 0;
       c.maw = 0.6 * seg(T, 2.45, 2.55) * (1 - seg(T, 2.7, 2.95)); c.eye = 0.4 * pulse(T, 2.55, 0.12);
     } else {
-      // her ring, with the fight's own poses; then her slits part to take the two back
+      // her ring, with the fight's own poses
       c.e = ringAt(st, T);
-      if (T >= 3.8 && T < T_BACK) c.oL = c.oR = 0.9 * Math.sin(PI * seg(T, 3.8, T_BACK));
     }
   }
 
@@ -186,42 +186,31 @@
     e.dist += Math.hypot(dx, dy); e.x = e.px = x; e.y = e.py = y; e.facing = face;
     PZ.Rigs.updateAnim(d.a, e, x, y, dt);
   }
-  // out of the heap, scattered, turned back to her; they crouch as she rears; four shatter in her band, two go home
-  function stepRats(st, T, dt, size) {
-    const B = PZ.BODIES.rat, slit = 0.84 * st.r * size;
+  // out of the heap, scattered, turned back to her; they crouch as she rears; four shatter in her band, and the two
+  // that live turn to face you, where the fight's own rats stand (they take over when the entrance ends)
+  const turnTo = (a, b, k) => a + (Math.atan2(Math.sin(b - a), Math.cos(b - a))) * k;
+  function stepRats(st, T, dt) {
+    const B = PZ.BODIES.rat;
     for (const d of st.rats) {
       d.vis = false;
       const tb = T_BROOD + d.i * 0.035;
       if (T < tb || (!d.surv && T >= T_SLAM)) continue;
       const an = st.face + d.off, c = Math.cos(an), s = Math.sin(an), side = d.i % 2 ? 1 : -1, u = seg(T, tb, tb + 0.42);
       let rr = 8 + (d.dist - 8) * easeOut(u), wob = Math.sin(PI * u) * 14 * side, face = u < 1 ? an + side * 0.4 * Math.sin(PI * u) : an + PI;
-      let scale = 1, alpha = 1;
-      if (d.surv) {
-        const u2 = seg(T, T_HOME + d.i * 0.08, T_HOME + d.i * 0.08 + 0.6);
-        if (u2 >= 1) continue;
-        if (u2 > 0) { // into the slit on its own side (it stands on the slit's line already)
-          rr = lerp(d.dist, slit, smooth(u2)); wob = 0; face = an + PI;
-          scale = 1 - 0.5 * clamp((u2 - 0.45) / 0.55, 0, 1); alpha = 1 - clamp((u2 - 0.6) / 0.4, 0, 1);
-        }
-      }
+      if (d.surv && d.real) face = turnTo(an + PI, d.real.facing, smooth(seg(T, T_TURN + d.i * 0.08, T_TURN + d.i * 0.08 + 0.35)));
       const e = d.e, tc = T_REAR + d.i * 0.03;
       if (T >= tc && T < T_SLAM) { e.state = 'windup'; e.atk = B.attack; e.adir = an + PI; e.st = T - tc; } else { e.state = 'move'; e.atk = null; e.st = 0; }
       const x = st.mx + c * rr - s * wob, y = st.my + s * rr + c * wob;
       if (!d.a) { e.x = x; e.y = y; e.facing = face; d.a = PZ.Rigs.createAnim(e); moveRat(d, x, y, 0, face); } // (made where it first shows: a cut starting mid-way has no tail to whip)
       else moveRat(d, x, y, dt, face);
-      d.vis = true; d.P.scale = scale; d.alpha = alpha;
+      d.vis = true;
     }
   }
-  // a rat fading (not shrunk to nothing) as it goes, its tail hidden while it is small or fading
   function drawRats(ctx, st, U) {
     for (const d of st.rats) {
-      if (!d.vis || d.alpha < 0.03) continue;
-      const ch = d.a.chain;
-      if (d.P.scale < 0.8 || d.alpha < 1) d.a.chain = null;
-      if (d.alpha < 1) ctx.globalAlpha = d.alpha;
+      if (!d.vis) continue;
       d.P.lw = 2 * U;
       PZ.Rigs.draw(ctx, d.a, d.e, d.P, U);
-      ctx.globalAlpha = 1; d.a.chain = ch;
     }
   }
   function drawBones(ctx, st, T) {
@@ -269,7 +258,8 @@
     st.size = 0.25; st.moReset = false;
     const B = PZ.BODIES.rat;
     st.rats = RATS.map((sp, i) => ({
-      i, off: sp[0], dist: sp[1], surv: sp[2], a: null, vis: false, alpha: 1,
+      i, off: sp[0], dist: sp[1], surv: sp[2], a: null, vis: false,
+      real: sp[2] ? s.entities.find((o) => o.alive && o.firstBrood === Math.sign(sp[0])) : null, // (its fight's own rat)
       e: { id: -900 - i, body: 'rat', def: B, r: B.r, speed: B.speed, team: 'enemy', alive: true, x: st.mx, y: st.my, px: st.mx, py: st.my, vx: 0, vy: 0, facing: 0, adir: 0, state: 'move', st: 0, atk: null, dist: 0 },
       P: { fill: G(1), detail: G(0), outline: null, lw: 2, scale: 1 },
     }));
@@ -328,11 +318,6 @@
         A.boom(RING.r1, false, false); A.slam(); A.kill(3, false);
       }
       if (at(R, X, T_TITLE)) R.introTitle(s, X);
-      for (let i = 0; i < 2; i++) { // the two survivors gone home into her slits
-        if (!at(R, X, T_HOME + i * 0.08 + 0.6)) continue;
-        const an = st.face + RATS[i][0], d = 0.84 * st.r * st.size;
-        fx.burst(mx + Math.cos(an) * d, my + Math.sin(an) * d, 5, 50, 0.35, 2.4, 0.5, { drag: 2 });
-      }
     },
     under(R, ctx, s, X, U) {
       const st = init(R, s, X), T = X.T, S = sprites();
@@ -353,6 +338,7 @@
       }
     },
     entity(R, ctx, s, X, e, a, U) {
+      if (e.firstBrood) return true; // her first brood: drawn as the entrance's own two survivors until it ends
       if (e.body !== 'mother') return false;
       const st = init(R, s, X), T = X.T;
       if (!st.moReset) { a.mo = null; st.moReset = true; } // (her springs start from the entrance's first pose)
@@ -362,7 +348,7 @@
         c.oL *= g; c.oR *= g; c.maw *= g;
       }
       a.cine = st.cine;
-      stepRats(st, T, Math.min(0.05, R.dtReal || 0), st.size);
+      stepRats(st, T, Math.min(0.05, R.dtReal || 0));
       st.P.lw = 2 * U;
       const sm = ctx.imageSmoothingEnabled;
       if (T < T_UP) { // curled up under her heap

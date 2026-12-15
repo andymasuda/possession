@@ -1043,9 +1043,10 @@
       }
     }
     // the floor rises: as you arrive, every one of them climbs out of a raise ring (they sleep through it
-    // anyway, so this is only to be seen), a few at a time
+    // anyway, so this is only to be seen), a few at a time. (Not the Mother's first brood: her entrance shows them
+    // bursting out of her heap, and they stand ready when it ends.)
     let ri = 0;
-    for (const e of s.entities) if (e.team === 'enemy' && !e.bossUnit) ev(s, 'rise', { id: e.id, x: e.x, y: e.y, r: e.r, delay: Math.min(0.5, 0.05 * ri++) });
+    for (const e of s.entities) if (e.team === 'enemy' && !e.bossUnit && !e.firstBrood) ev(s, 'rise', { id: e.id, x: e.x, y: e.y, r: e.r, delay: Math.min(0.5, 0.05 * ri++) });
     for (const e of s.entities) computeAtk(s, e);
     PZ.AI.recomputeFlow(s);
     return s;

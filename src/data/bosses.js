@@ -69,6 +69,15 @@
         }
       };
       s.bossUnits.push(m);
+      // her first brood: the two rats that live through her entrance's slam (intro-mother.js) stand at her flanks,
+      // where a brood rises, facing you. Here whether the entrance plays, is skipped or is off.
+      for (const sx of [-1, 1]) {
+        const a = m.facing + sx * 1.1, x = m.x + Math.cos(a) * 75, y = m.y + Math.sin(a) * 75;
+        const r = G.makeEntity(s, 'rat', x, y, 'enemy', { facing: Math.atan2(s.player.y - y, s.player.x - x) });
+        PZ.Physics.move(s, r, 0, 0);
+        r.summoned = true; r.cd = 0.4; r.firstBrood = sx; // (summoned: no essence, and they fall with her, like any brood)
+        G.computeAtk(s, r);
+      }
     } else if (s.act === 2) {
       // the Waking moves with the world; the Still only while the world is frozen
       const wk = G.makeEntity(s, 'waking', W / 2 - 230, 210, 'enemy', { facing: Math.PI / 2 });
