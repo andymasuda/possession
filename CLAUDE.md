@@ -16,7 +16,7 @@ itself to `globalThis.PZ`. The tests load the same sim files into Node with `vm.
 
 ## Commands
 ```
-node test/parry.js        # each scenario file: parry, bosses, economy, twins, king, necromancer, deeds
+node test/parry.js        # each scenario file: parry, bosses, economy, twins, king, necromancer, deeds, levels
 node test/sim.js [runs=150] [tier=0]
 ```
 Scenario files print `PASS`/`FAIL` lines and exit nonzero on failure. `test/sim.js` exits nonzero on a
@@ -25,8 +25,9 @@ determinism mismatch, invariant errors or a crash. Its environment knobs:
   the Bone King and the Still's watching rule; `parry<Name>=...` mirrors the `?parry...=` URL params.
 - `BOTSTILL=1` makes the bot pause to think, like a person (the realistic baseline). `BOTPICK=random` restores
   the old coin-flip drafting (legacy comparisons only).
-- `PERKS=a,b` / `BUILD=<tag>` grant perks from the start; `NATURE=<id>`; `REVENANT=1`; `STARTFLOOR=<n>`.
+- `PERKS=a,b` / `BUILD=<tag>` grant perks from the start (`PERKS=quick:3` at level 3; `LV_<perk>=<n>` tries a number); `NATURE=<id>`; `REVENANT=1`; `STARTFLOOR=<n>`.
 - `SEEDBASE=<x>` picks a different seed set; `SEEDS=a,b` runs exactly those seeds.
+- `node test/sweep.js mix <outdir>` measures what each perk level is worth (about 4,000 runs, 20 min).
 - `PERKTEST=K` measures every perk's worth; `BOSSTIME` (boss fight lengths and phase turns in real seconds), `NECROSTAT`, `STILLSTAT`, `DEEDHIST`, `LISTWINS`, `TRACE` print extras.
 
 ## Rules

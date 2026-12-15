@@ -352,7 +352,9 @@
           const skip = () => { run.essence += run.bal.skipDraftEssence; this.transition(() => this.showDoors(), 0.25, 0.35); };
           UI.draft(this, ids, r, pick, skip);
         } else if (r === 'ossuary') {
-          UI.ossuary(this, (choice) => { PZ.Run.ossuaryClaim(run, choice); this.transition(() => this.showDoors(), 0.25, 0.35); });
+          const healed = PZ.Run.ossuaryMend(run), ids = PZ.Run.makeOssuary(run);
+          const on = () => this.transition(() => this.showDoors(), 0.25, 0.35);
+          UI.ossuary(this, ids, healed, (id) => { if (id) PZ.Run.upgradePerk(run, id); on(); });
         } else this.showDoors();
       });
     },

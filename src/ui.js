@@ -123,7 +123,7 @@
     elite: { g: '✸', name: 'Elite', desc: 'A harder fight, then a perk. One on offer is sure to be rare.' },
     shrine: { g: '△', name: 'Shrine', desc: 'No fight. Spend essence.' },
     pact: { g: '☍', name: 'Pact', desc: 'No fight. Take a curse for a rare perk or a relic.' },
-    ossuary: { g: '☠', name: 'Ossuary', desc: 'A light fight among bodies you haven\'t met. Then mend your host or take essence.' },
+    ossuary: { g: '☠', name: 'Ossuary', desc: 'A light fight among new bodies. Heal your host, upgrade a perk.' },
     boss: { g: '♛', name: 'Boss', desc: '' },
   };
 
@@ -203,9 +203,8 @@
     }
     if (hud.dread !== dr) { hud.dread = dr; const d = $('hud-dread'); d.textContent = dr; d.classList.toggle('tolling', s.dreadTolled); }
     // perks
-    const pk = run.perks.join(',') + '|' + run.relics.join(',') + '|' + run.curses.join(',');
-    if (hud.perks !== pk) {
-      hud.perks = pk;
+    if (hud.perks !== run.mods) { // (a new object whenever a perk, level, relic or curse changes)
+      hud.perks = run.mods;
       let h = '';
       for (const t in PZ.RESONANCE) {
         const n = run.mods.tags[t] || 0;
@@ -214,7 +213,7 @@
         h += `<span class="res-chip${awake ? ' awake' : ''}" title="${PZ.TAG_NAME[t]} ${Math.min(n, PZ.RES_AT)}/${PZ.RES_AT} — ${esc(R.name)}: ${esc(R.desc)}">${PZ.TAG_GLYPH[t]}<b>${awake ? esc(R.name) : n + '/' + PZ.RES_AT}</b></span>`;
       }
       for (const id of run.relics) h += perkIco(id, 'relic');
-      for (const id of run.perks) h += perkIco(id, '');
+      for (const id of run.perks) h += perkIco(id, '', PZ.Run.perkLevel(run, id));
       for (const id of run.curses) h += perkIco(id, 'curse');
       $('hud-perks').innerHTML = h;
     }
@@ -248,9 +247,19 @@
     if (ri.awake) return ` · ${tag} ${esc(PZ.RESONANCE[ri.tag].name)} awake`;
     return ` · ${tag} ${ri.have}/${ri.need} → ${ri.have + 1}/${ri.need}${ri.completes ? ' — awakens ' + esc(PZ.RESONANCE[ri.tag].name) : ''}`;
   }
-  function perkIco(id, cls) {
+  // a perk's name with its level (from the second up)
+  const lvName = (id, lv) => esc(PZ.PERK_BY_ID[id].name) + (lv > 1 ? ' ' + ROMAN[lv] : '');
+  // a perk that has levels: its level, and a mark for each one it can reach
+  function levelHTML(id, lv) {
+    const max = PZ.perkMax(id);
+    if (max < 2) return '';
+    let pips = '';
+    for (let k = 1; k <= max; k++) pips += `<i class="${k <= lv ? 'on' : ''}"></i>`;
+    return `<span class="b-lv" title="level ${lv} of ${max}${lv < max ? ': an ossuary can raise it' : ''}">${ROMAN[lv]}<span class="res-pips">${pips}</span></span>`;
+  }
+  function perkIco(id, cls, lv) {
     const p = PZ.PERK_BY_ID[id];
-    return `<span class="perk-ico ${cls}" title="${esc(p.name)} — ${esc(p.desc)}">${PZ.TAG_GLYPH[p.tag] || '·'}</span>`;
+    return `<span class="perk-ico ${cls}${lv > 1 ? ' lv' + lv : ''}" title="${lvName(id, lv)} — ${esc(PZ.perkDesc(id, lv))}${PZ.perkMax(id) > 1 ? ` (level ${lv || 1} of ${PZ.perkMax(id)})` : ''}">${PZ.TAG_GLYPH[p.tag] || '·'}</span>`;
   }
   function bumpEssence() {
     const e = $('hud-essence');
@@ -415,6 +424,12 @@
     });
   }
 
+  // on an ossuary's door: how many of your perks could go up, or that none can
+  function raiseNote(run) {
+    const up = PZ.Run.upgradable(run), n = up.length;
+    return n ? `<div class="d-note" title="${up.map((id) => lvName(id, PZ.Run.perkLevel(run, id))).join(', ')}">${n} upgradable perk${n > 1 ? 's' : ''}</div>` : '<div class="d-note none">no upgradable perks</div>';
+  }
+
   function doors(app, types, onPick) {
     const run = app.run;
     const next = run.floor + 1;
@@ -424,7 +439,7 @@
       const R = ROOM[t];
       const name = t === 'boss' ? PZ.Bosses.NAMES[act] : R.name;
       const desc = t === 'boss' ? PZ.Bosses.SUBTITLES[act] : R.desc;
-      h += `<button class="door ${t === 'boss' ? 'boss' : ''}" data-i="${i}" style="animation-delay:${i * 110}ms"><div class="d-glyph">${R.g}</div><div class="d-name">${esc(name)}</div><div class="d-desc">${esc(desc)}</div></button>`;
+      h += `<button class="door ${t === 'boss' || t === 'ossuary' ? t : ''}" data-i="${i}" style="animation-delay:${i * 110}ms"><div class="d-glyph">${R.g}</div>${t === 'ossuary' ? raiseNote(run) : ''}<div class="d-name">${esc(name)}</div><div class="d-desc">${esc(desc)}</div></button>`;
     });
     setScreen(`<div class="scr"><h2>Floor ${next}${PZ.Run.isBossFloor(next) ? '' : ' · choose a door'}</h2><div class="sub"><span class="dim">act ${ROMAN[act]} · ◆ ${run.essence} essence</span></div><div class="row">${h}</div></div>`);
     screen().querySelectorAll('.door').forEach(tilt);
@@ -483,18 +498,53 @@
     keys((ev) => { const n = parseInt(ev.key, 10); if (n >= 1 && n <= offers.length) { onPick(offers[n - 1]); return true; } if (ev.key === 'Escape') { onLeave(); return true; } });
   }
 
-  function ossuary(app, onPick) {
-    const run = app.run, bal = run.bal, c = run.carry;
-    const canMend = PZ.Run.canOssuaryMend(run);
-    const host = c && c.body !== 'spirit' ? `${B[c.body].name}: ${c.hp} / ${c.maxHp} HP → +${bal.ossuaryMend}` : 'You have no host to mend.';
-    setScreen(`<div class="scr deep"><h2>Ossuary</h2><div class="sub dim">the dead give one thing back</div><div class="pact">
-      <button class="offer" data-a="mend" ${canMend ? '' : 'disabled'}><span class="o-glyph">✚</span><span class="o-body"><div class="o-name">Mend host</div><div class="o-desc">${esc(host)}</div></span><span class="o-cost">[1]</span></button>
-      <button class="offer" data-a="essence"><span class="o-glyph">◆</span><span class="o-body"><div class="o-name">Gather essence</div><div class="o-desc">+${PZ.Run.ossuaryEssence(run)} essence (you have ${run.essence}).</div></span><span class="o-cost">[2]</span></button>
-    </div></div>`);
+  // ids: the perks on offer, healed: the HP your host just got back
+  function ossuary(app, ids, healed, onPick) {
+    const run = app.run, c = run.carry, host = c && c.body !== 'spirit' ? c : null;
+    let heal = '<span>You have no host to heal</span>';
+    if (host) {
+      let pips = '';
+      for (let k = 0; k < host.maxHp; k++) pips += `<i class="pip${k < host.hp ? ' on' : ''}${k < host.hp && k >= host.hp - healed ? ' new' : ''}"></i>`;
+      heal = `${glyphHTML(host.body)}<span>${healed ? 'Your ' + esc(B[host.body].name) + ' is healed' : 'Your ' + esc(B[host.body].name) + ' was already whole'}</span><span class="pips">${pips}</span>${healed ? `<b>${host.hp - healed} → ${host.hp} HP</b>` : ''}`;
+    }
+    setScreen(`<div class="scr"><h2>Ossuary</h2><div class="heal">${heal}</div><div class="sub">${ids.length ? 'raise one of your perks' : 'none of your perks can be upgraded'}</div>
+      <div class="raises">${ids.map((id, i) => raiseHTML(run, id, i)).join('')}</div>
+      ${ids.length ? '' : '<button class="btn" data-a="leave">Leave</button>'}</div>`);
     let done = false;
-    const pick = (ch) => { if (done || (ch === 'mend' && !canMend)) return; done = true; onPick(ch); };
-    screen().onclick = (ev) => { const t = ev.target.closest('[data-a]'); if (t && !t.disabled) pick(t.dataset.a); };
-    keys((ev) => { if (ev.key === '1') { pick('mend'); return true; } if (ev.key === '2') { pick('essence'); return true; } });
+    const leave = (id) => { if (!done) { done = true; setTimeout(() => onPick(id), id ? 260 : 0); } };
+    const pick = (i) => { const el = screen().querySelector(`.raise[data-i="${i}"]`); if (!el || done) return; el.classList.add('taken'); leave(ids[i]); };
+    screen().onclick = (ev) => {
+      const el = ev.target.closest('.raise'); if (el) pick(parseInt(el.dataset.i, 10));
+      if (ev.target.closest('[data-a="leave"]')) leave(null);
+    };
+    keys((ev) => { const n = parseInt(ev.key, 10); if (n >= 1 && n <= ids.length) { pick(n - 1); return true; } if (!ids.length && ev.key === 'Enter') { leave(null); return true; } });
+  }
+  // an owned perk: what it does now, and what it would do a level up
+  function raiseHTML(run, id, i) {
+    const p = PZ.PERK_BY_ID[id], lv = PZ.Run.perkLevel(run, id), g = PZ.TAG_GLYPH[p.tag] || '·';
+    const was = PZ.perkDesc(id, lv), now = PZ.perkDesc(id, lv + 1);
+    return `<button class="raise" data-i="${i}" style="animation-delay:${i * 90}ms">
+      <div class="r-old"><b>${g} ${esc(p.name)} ${ROMAN[lv]}</b><p>${esc(was)}</p></div>
+      <div class="r-arr">→</div>
+      <div class="r-new"><span class="r-key">[${i + 1}]</span><b>${g} ${esc(p.name)} ${ROMAN[lv + 1]}</b><p>${changeHTML(was, now)}${lv + 1 === PZ.perkMax(id) ? ' Final level.' : ''}</p></div>
+    </button>`;
+  }
+  // two texts that differ in one place: the new one as [before, the words that changed, after]
+  function wordDiff(was, now) {
+    const a = was.split(' '), b = now.split(' ');
+    let s = 0, e = 0;
+    while (s < b.length && a[s] === b[s]) s++;
+    while (e < b.length - s && e < a.length - s && a[a.length - 1 - e] === b[b.length - 1 - e]) e++;
+    return [b.slice(0, s), b.slice(s, b.length - e), b.slice(b.length - e)].map((w) => w.join(' '));
+  }
+  function changeHTML(was, now) {
+    const [pre, mid, post] = wordDiff(was, now);
+    return `${esc(pre)} <strong>${esc(mid)}</strong> ${esc(post)}`;
+  }
+  // codex: the first level's text, then what each later level changes in it
+  function levelsHTML(p) {
+    if (!p.levels) return esc(p.desc);
+    return esc(p.desc) + '<br>' + p.levels.slice(1).map((l, i) => `<strong>${ROMAN[i + 2]}</strong> ${esc(wordDiff(p.desc, l.desc)[1].replace(/[:.,]$/, ''))}`).join(' · ');
   }
 
   // Parry numbers for tuning: attempts, catches, and how early you clicked on average
@@ -521,8 +571,8 @@
     if (!ids.length && !res) return '';
     let list = '';
     for (const id of ids) {
-      const p = PZ.PERK_BY_ID[id];
-      list += `<div class="b-perk ${p.rarity}"><span class="perk-ico ${p.rarity === 'relic' ? 'relic' : p.rarity === 'curse' ? 'curse' : ''}">${PZ.TAG_GLYPH[p.tag]}</span><b>${esc(p.name)}</b>${compact ? '' : `<em>${esc(p.desc)}</em>`}</div>`;
+      const p = PZ.PERK_BY_ID[id], lv = PZ.Run.perkLevel(run, id);
+      list += `<div class="b-perk ${p.rarity}"><span class="perk-ico ${p.rarity === 'relic' ? 'relic' : p.rarity === 'curse' ? 'curse' : ''}${lv > 1 ? ' lv' + lv : ''}">${PZ.TAG_GLYPH[p.tag]}</span><b>${esc(p.name)}${levelHTML(id, lv)}</b>${compact ? '' : `<em>${esc(PZ.perkDesc(id, lv))}</em>`}</div>`;
     }
     return `<div class="build${compact ? ' compact' : ''}">${res ? `<div class="b-resos">${res}</div>` : ''}<div class="b-list">${list}</div></div>`;
   }
@@ -567,7 +617,7 @@
     let h = '';
     for (const t in PZ.RESONANCE) if (run.mods.resonant[t]) h += `<span class="res-chip awake" title="${esc(PZ.RESONANCE[t].desc)}">${PZ.TAG_GLYPH[t]}<b>${esc(PZ.RESONANCE[t].name)}</b></span>`;
     for (const id of run.relics) h += perkIco(id, 'relic');
-    for (const id of run.perks) h += perkIco(id, '');
+    for (const id of run.perks) h += perkIco(id, '', PZ.Run.perkLevel(run, id));
     for (const id of run.curses) h += perkIco(id, 'curse');
     return h ? `<div class="sum-build">${h}</div>` : '';
   }
@@ -738,7 +788,7 @@
           if (res) h += card(big(PZ.TAG_GLYPH[res.tag]), res.R.name, esc(res.R.desc), `resonance · at ${PZ.RES_AT}`, 'res');
           for (const p of list) {
             if (!cx.perks[p.id]) { h += unk; continue; }
-            h += card(big(PZ.TAG_GLYPH[p.tag]), p.name, esc(p.desc), (p.rarity === 'relic' || p.rarity === 'curse' ? '' : p.rarity) + (p.parry ? (p.rarity === 'relic' ? 'parry' : ' · parry') : ''), p.rarity === 'rare' ? 'rare' : '');
+            h += card(big(PZ.TAG_GLYPH[p.tag]), p.name, levelsHTML(p), (p.rarity === 'relic' || p.rarity === 'curse' ? '' : p.rarity) + (p.parry ? (p.rarity === 'relic' ? 'parry' : ' · parry') : ''), p.rarity === 'rare' ? 'rare' : '');
           }
         };
         for (const t in PZ.RESONANCE) group(PZ.TAG_NAME[t], PZ.PERKS.filter((p) => p.tag === t), { tag: t, R: PZ.RESONANCE[t] });

@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · Ossuary upgrades</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  html, body { height: auto; overflow: auto; cursor: default; }
+  body { padding: 24px; background: #1a1a1a; }
+  h1 { letter-spacing: .3em; font-size: 15px; margin: 0 0 4px; }
+  .note { font-size: 12px; line-height: 1.6; margin: 0 0 8px; max-width: 980px; opacity: .8; }
+  .look { border: 1px solid #555; margin: 26px 0; }
+  .look > header { border-bottom: 1px solid #555; padding: 10px 16px; font-size: 13px; line-height: 1.6; }
+  .look > header b { letter-spacing: .15em; }
+  .stage { padding: 30px 16px 34px; display: flex; justify-content: center; }
+  .hudline { border-top: 1px solid #555; padding: 14px 16px; display: flex; align-items: center; gap: 8px; font-size: 11px; }
+  .hudline em { font-style: normal; opacity: .7; margin-right: 10px; }
+  .hudline em + .perk-ico { margin-left: 0; }
+  /* shared: the free heal */
+  .mend { display: flex; align-items: center; gap: 14px; font-size: 12px; border: 1px solid var(--fg); padding: 9px 16px; background: var(--bg); }
+  .mend .glyph { width: 30px; height: 30px; }
+  .mend i { width: 10px; height: 10px; border: 1px solid var(--fg); display: inline-block; margin-right: 4px; transform: rotate(45deg); }
+  .mend i.on { background: var(--fg); }
+  .mend i.new { background: var(--fg); animation: heal 1.6s var(--spring) infinite; }
+  @keyframes heal { 0% { transform: rotate(45deg) scale(0); } 35%, 100% { transform: rotate(45deg) scale(1); } }
+  .was { text-decoration: line-through; opacity: .6; }
+  .now { font-weight: 700; }
+
+  /* 1 · notches */
+  .notch { display: flex; gap: 5px; }
+  .notch i { flex: 1; height: 7px; border: 1px solid var(--fg); }
+  .notch i.on { background: var(--fg); }
+  .notch i.new { background: var(--fg); animation: blink .9s steps(2) infinite; }
+  .ico1 { position: relative; }
+  .ico1 u { position: absolute; left: 2px; right: 2px; bottom: 2px; display: flex; gap: 2px; justify-content: center; }
+  .ico1 u s { width: 4px; height: 3px; background: var(--fg); }
+  .ico1.lv { padding-bottom: 4px; box-sizing: border-box; }
+
+  /* 2 · the stack: one more card edge per level, and the numeral cut into the header */
+  .stack2 { box-shadow: 5px 5px 0 -1px var(--bg), 5px 5px 0 0 var(--fg); }
+  .stack3 { box-shadow: 5px 5px 0 -1px var(--bg), 5px 5px 0 0 var(--fg), 10px 10px 0 -1px var(--bg), 10px 10px 0 0 var(--fg); }
+  .look2 .c-glyph { grid-template-columns: 1fr 1fr; }
+  .look2 .num { font-size: 40px; font-weight: 700; letter-spacing: .02em; background: var(--fg); color: var(--bg); align-self: stretch; display: grid; place-items: center; width: 100%; }
+  .look2 .card:hover .num { background: var(--bg); color: var(--fg); }
+  .ico2 { position: relative; }
+  .ico2 u { position: absolute; right: -4px; bottom: -5px; background: var(--fg); color: var(--bg); text-decoration: none; font-size: 8px; font-weight: 700; line-height: 10px; padding: 0 2px; }
+  .ico2.lv { margin-right: 4px; }
+
+  /* 3 · before and after, as rows */
+  .ba { display: grid; grid-template-columns: 1fr 40px 1.15fr; width: min(720px, 92vw); border: 1px solid var(--fg); background: var(--bg); color: var(--fg); cursor: pointer; font-family: var(--mono); text-align: left; padding: 0; transition: transform .3s var(--spring); }
+  .ba + .ba { margin-top: 12px; }
+  .ba > div { padding: 14px 16px; }
+  .ba .old { opacity: .6; border-right: 1px dashed var(--fg); }
+  .ba .arr { display: grid; place-items: center; font-size: 18px; padding: 0; }
+  .ba .neu { border-left: 1px solid var(--fg); }
+  .ba b { font-size: 12px; letter-spacing: .18em; text-transform: uppercase; }
+  .ba p { margin: 6px 0 0; font-size: 11.5px; line-height: 1.5; }
+  .ba:hover { transform: translateX(4px); }
+  .ba:hover .neu, .ba:hover .arr { background: var(--fg); color: var(--bg); }
+  .ico3.l2 { outline: 1px solid var(--fg); outline-offset: 2px; margin: 0 4px; }
+  .ico3.l3 { outline: 3px double var(--fg); outline-offset: 2px; margin: 0 6px; }
+</style>
+</head>
+<body class="pal-ink">
+<h1>THE OSSUARY · UPGRADE A PERK</h1>
+<p class="note">What you see after clearing an ossuary floor. The heal has already happened (the two new pips), and you pick one perk you own to raise a level. Under each look: how the perk's icon reads in the HUD at level I, II and III. The numbers on the cards are placeholders until the bot testing is done. Hover the cards.</p>
+<div id="looks"></div>
+
+<script src="../src/vec.js"></script>
+<script src="../src/data/bodies.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script>
+(function () {
+  const B = PZ.BODIES, ROMAN = ['', 'I', 'II', 'III'];
+  function icon(body) { // as ui.js bodyIcon
+    const c = document.createElement('canvas'); c.width = c.height = 96;
+    const ctx = c.getContext('2d'), def = B[body], r = Math.min(26, 30 * 14 / Math.max(14, def.r * 1.15));
+    const e = { id: -1, body, def, r, x: 48, y: 48, facing: 0, vx: 0, vy: 0, state: 'move', atk: null, dist: 0, speed: 1, st: 0 };
+    const a = PZ.Rigs.createAnim(e); a.t = 1.3; a.axis = 0; PZ.Rigs.updateAnim(a, e, 50, 50, 0);
+    a.facing.y = -0.35; a.stretch.y = 1; a.off.y = 0; a.lean.y = 0; a.pop.y = 1; a.bob = 0;
+    PZ.Rigs.draw(ctx, a, e, { fill: '#fff', detail: 'rgba(0,0,0,0)', outline: null, lw: 2 }, 1);
+    ctx.globalCompositeOperation = 'destination-out';
+    PZ.Rigs.draw(ctx, a, e, { fill: 'rgba(0,0,0,0)', detail: '#000', outline: null, lw: 2 }, 1);
+    return c.toDataURL();
+  }
+  const g = (b) => { const u = icon(b); return `<span class="glyph" title="${B[b].name}" style="-webkit-mask-image:url(${u});mask-image:url(${u})"></span>`; };
+  const PERKS = [
+    { name: 'Quickening', tag: 'Carnage', glyph: '✕', lv: 2, max: 3, pre: 'Host attacks recover ', was: '30%', now: '40%', post: ' faster.' },
+    { name: 'Light Step', tag: 'Carnage', glyph: '✕', lv: 3, max: 3, pre: 'Hosts move ', was: '22%', now: '30%', post: ' faster.' },
+    { name: 'Cleave', tag: 'Form', glyph: '◭', lv: 2, max: 2, pre: 'Arc attacks sweep ', was: '40%', now: '70%', post: ' wider.', bodies: ['rat', 'brute', 'warden'] },
+  ];
+  const change = (p) => `${p.pre}<span class="was">${p.was}</span> <span class="now">${p.now}</span>${p.post}`;
+  const bodies = (p) => (p.bodies ? `<div class="c-bodies"><span>arc bodies</span><div>${p.bodies.map(g).join('')}</div></div>` : '');
+  const mend = `<div class="mend">${g('brute')}<span>Your Brute is mended</span><span><i class="on"></i><i class="on"></i><i class="on"></i><i class="new"></i><i class="new"></i></span><b>3 → 5 HP</b></div>`;
+  const screen = (inner) => `<div class="scr"><h2>Ossuary</h2>${mend}<div class="sub">raise one of your perks</div>${inner}</div>`;
+
+  const one = PERKS.map((p, i) => `<button class="card" style="animation-delay:${i * 90}ms">
+    <div class="c-glyph d">${p.glyph}</div>
+    <div class="c-name">${p.name} ${ROMAN[p.lv]}</div>
+    <div class="notch">${Array.from({ length: p.max }, (_, k) => `<i class="${k < p.lv - 1 ? 'on' : k === p.lv - 1 ? 'new' : ''}"></i>`).join('')}</div>
+    <div class="c-meta"><span>level ${p.lv} of ${p.max}</span><span>${p.tag}</span></div>
+    <div class="c-desc">${change(p)}</div>${bodies(p)}
+    <div class="c-key dim">[${i + 1}]</div></button>`).join('');
+  const two = PERKS.map((p, i) => `<button class="card stack${p.lv}" style="animation-delay:${i * 90}ms">
+    <div class="c-glyph"><span>${p.glyph}</span><span class="num">${ROMAN[p.lv]}</span></div>
+    <div class="c-name">${p.name}</div>
+    <div class="c-meta"><span>${p.lv === p.max ? 'final level' : 'level ' + p.lv + ' of ' + p.max}</span><span>${p.tag}</span></div>
+    <div class="c-desc">${change(p)}</div>${bodies(p)}
+    <div class="c-key dim">[${i + 1}]</div></button>`).join('');
+  const three = PERKS.map((p, i) => `<button class="ba">
+    <div class="old"><b>${p.glyph} ${p.name} ${ROMAN[p.lv - 1]}</b><p>${p.pre}${p.was}${p.post}</p></div>
+    <div class="arr">→</div>
+    <div class="neu"><b>${p.glyph} ${p.name} ${ROMAN[p.lv]}</b> <span style="float:right">[${i + 1}]</span><p>${p.pre}<span class="now">${p.now}</span>${p.post}${p.lv === p.max ? ' Final level.' : ''}</p></div></button>`).join('');
+
+  const row = (fn) => [1, 2, 3].map((l) => `${fn(l)}<em>${ROMAN[l]}</em>`).join('');
+  const looks = [
+    ['1 · Notches', 'Draft cards with a level bar: filled for the levels you have, blinking for the one you would gain, empty for what is left. The old number is struck out. HUD icons carry a small tick per level.',
+      `<div class="row">${one}</div>`, (l) => `<span class="perk-ico ico1${l > 1 ? ' lv' : ''}">✕${l > 1 ? `<u>${'<s></s>'.repeat(l)}</u>` : ''}</span>`],
+    ['2 · The stack', 'The card gets thicker: one more card edge behind it per level, with the new level as a big numeral in the header. HUD icons carry the numeral on the corner.',
+      `<div class="row" style="gap:34px">${two}</div>`, (l) => `<span class="perk-ico ico2${l > 1 ? ' lv' : ''}">✕${l > 1 ? `<u>${ROMAN[l]}</u>` : ''}</span>`],
+    ['3 · Before and after', 'Rows instead of cards: what you have on the left, what it becomes on the right. The plainest to compare. HUD icons gain a second frame, then a thicker one.',
+      `<div>${three}</div>`, (l) => `<span class="perk-ico ico3 l${l}">✕</span>`],
+  ];
+  document.getElementById('looks').innerHTML = looks.map(([t, d, h, ico], i) => `<section class="look look${i + 1}"><header><b>${t}</b><br>${d}</header><div class="stage">${screen(h)}</div><div class="hudline"><em>HUD icon:</em>${row(ico)}</div></section>`).join('');
+})();
+</script>
+</body>
+</html>

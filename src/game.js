@@ -44,17 +44,17 @@
       o.cd = a.cd * m.cdMul;
       if (o.R) o.R *= m.rangeMul;
       if (o.dist) o.dist *= m.rangeMul;
-      if (o.range) o.range *= m.rangeMul;
-      if (o.kind === 'arc' && m.cleave) o.half = Math.min(Math.PI * 0.95, o.half * 1.4);
+      if (o.range) o.range *= m.rangeMul * (o.kind === 'shot' ? m.boltRange : 1);
+      if (o.kind === 'arc' && m.cleave) o.half = Math.min(Math.PI * 0.95, o.half * m.cleave);
       if (o.kind === 'dash' && m.skewer) { o.pierce = true; o.dist *= 1.3; o.strike *= 1.15; }
-      if (o.kind === 'detonate' && m.payload) o.R *= 1.3;
+      if (o.kind === 'detonate' && m.payload) o.R *= m.payload;
     } else if (e.team === 'ally') {
       // your allies: quick to strike, and they carry your attack-shape perks
       const m = s.mods;
       o.windup = a.windup * 0.7;
       o.cd = a.cd * m.cdMul;
       if (o.R) o.R *= m.rangeMul;
-      if (o.kind === 'arc' && m.cleave) o.half = Math.min(Math.PI * 0.95, o.half * 1.4);
+      if (o.kind === 'arc' && m.cleave) o.half = Math.min(Math.PI * 0.95, o.half * m.cleave);
     } else {
       o.windup = a.windup * s.bal.windupMulByAct[s.act];
       if (e.enraged) { o.windup *= 0.7; o.cd *= 0.7; }
@@ -154,13 +154,13 @@
       if (m.freshBlood && s.t - s.possessAt < 4) amount += 1;
       if (m.ossify && src.hp >= src.maxHp) amount += 1;
       if (src.strikeBonus) amount += src.strikeBonus;
-      if (m.executioner && t.hp * 2 < t.maxHp) amount += 1;
+      if (m.executioner && t.hp * 2 < t.maxHp) amount += m.executioner;
       if (m.mercies && B[src.body] && B[src.body].hp <= 2) amount += 1;
       if (t.painMark) { amount += 2; t.painMark = false; }
       amount *= m.dmgMul; // Millstone: every bonus added, then doubled
     } else if (opts.atk && src && src.team === 'ally' && t.team === 'enemy') {
       // your summoned allies carry the attack perks that make sense for them (not the host-only ones)
-      if (m.executioner && t.hp * 2 < t.maxHp) amount += 1;
+      if (m.executioner && t.hp * 2 < t.maxHp) amount += m.executioner;
       if (m.mercies && B[src.body] && B[src.body].hp <= 2) amount += 1;
       if (t.painMark) { amount += 2; t.painMark = false; }
     }
@@ -216,7 +216,7 @@
       t.slamSrc = src && src.atk && src.atk.slam ? src : null;
     }
     if (t.isPlayer && t.body !== 'spirit' && m.retaliate) t.retaliateReady = true;
-    if ((byP || byAlly) && opts.atk && m.provoke && t.team === 'enemy' && !t.def.boss && t.hp > 0) t.provokeT = 3;
+    if ((byP || byAlly) && opts.atk && m.provoke && t.team === 'enemy' && !t.def.boss && t.hp > 0) t.provokeT = m.provoke;
     // Interrupt wind-ups on hit (not bosses)
     if (!t.def.boss && t.state === 'windup' && t.team === 'enemy') { t.state = 'recover'; t.st = 0; }
     t.asleep = false;
@@ -281,7 +281,7 @@
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * V.TAU + R * 0.013;
         const pr = spawnProj(s, x + Math.cos(a) * 10, y + Math.sin(a) * 10, a, 470, 5, 1, 'player', s.player ? s.player.id : -1, 90);
-        pr.life = 0.6;
+        pr.life = 0.6 * s.mods.boltRange;
       }
     }
   }
@@ -309,7 +309,7 @@
       // elite traits you possessed go off when your host dies
       if (e.body !== 'spirit' && e.elite === 'volatile') blast(s, e.x, e.y, 100, 2, 240, e, 'player', e.id);
       if (e.body !== 'spirit' && e.elite === 'vengeful') {
-        for (let i = 0; i < 8; i++) { const a = (i / 8) * V.TAU + e.facing; const pr = spawnProj(s, e.x, e.y, a, 380, 6, 1, 'player', e.id, 80); pr.life = 1.2; }
+        for (let i = 0; i < 8; i++) { const a = (i / 8) * V.TAU + e.facing; const pr = spawnProj(s, e.x, e.y, a, 380, 6, 1, 'player', e.id, 80); pr.life = 1.2 * s.mods.boltRange; }
       }
       if (e.body !== 'spirit' && e.elite === 'broodladen') for (const sx of [-1, 1]) summonRat(s, e.x + sx * 26, e.y, 'ally', e); // your brood, for once
       if (e.body !== 'spirit' && m.deathThroes && e.atk && cause !== 'its own blast') deathThroes(s, e);
@@ -330,7 +330,7 @@
     }
 
     if (e.body !== 'shade' && !e.summoned) {
-      const gain = (e.elite ? s.bal.essenceElite + (m.robber ? 1 : 0) : s.bal.essenceNormal) + (byEnemy && m.ventriloquy ? 1 : 0);
+      const gain = (e.elite ? s.bal.essenceElite + m.robber : s.bal.essenceNormal) + (byEnemy && m.ventriloquy ? 1 : 0);
       s.stats.essence += gain;
       ev(s, 'essence', { x: e.x, y: e.y, amount: gain });
     }
@@ -427,7 +427,7 @@
 
   function eject(s, host, cause) {
     const m = s.mods;
-    if (m.haunt) blast(s, host.x, host.y, 110, 2, 260, host, 'player', host.id);
+    if (m.haunt) blast(s, host.x, host.y, 110, m.haunt, 260, host, 'player', host.id);
     const sp = makeSpirit(s, host.x, host.y);
     sp.px = host.px; sp.py = host.py;
     sp.vx = host.vx * 0.5; sp.vy = host.vy * 0.5;
@@ -519,7 +519,7 @@
   }
 
   // Concussion: every stun you cause lasts longer
-  function stunAdd(s) { return s.mods.concussion ? s.bal.concussionStun : 0; }
+  function stunAdd(s) { return s.mods.concussion; } // Concussion: extra world seconds
 
   // A boss reels from a parried blow too: the blow ends, and so does whatever it would have chained next
   function bossReel(s, e) {
@@ -559,7 +559,7 @@
   function pallCrumble(s, a) {
     a.alive = false;
     ev(s, 'crumble', { x: a.x, y: a.y, id: a.id, body: a.body, facing: a.facing, r: a.r });
-    if (s.mods.haunt) blast(s, a.x, a.y, 110, 2, 260, a, 'player', a.id);
+    if (s.mods.haunt) blast(s, a.x, a.y, 110, s.mods.haunt, 260, a, 'player', a.id);
   }
   // Carrion: while the swap recharges, a host eats the husk instead: +1 HP, and the recharge is shorter
   function devour(s, p, h) {
@@ -597,7 +597,7 @@
       s.prevBody = old.body;
       if (m.pallbearer) pallbearer(s, old);
       else {
-        if (m.haunt) blast(s, old.x, old.y, 110, 2, 260, old, 'player', old.id);
+        if (m.haunt) blast(s, old.x, old.y, 110, m.haunt, 260, old, 'player', old.id);
         ev(s, 'crumble', { x: old.x, y: old.y, id: old.id, body: old.body, facing: old.facing, r: old.r });
       }
     }
@@ -615,7 +615,7 @@
       s.possessT = s.bal.possessTime;
     }
     if (m.freshStart) e.rotPause = 6;
-    if (m.masque) e.maskT = s.bal.masqueTime; // Masquerade: its kind take you for one of their own (ai.js)
+    if (m.masque) e.maskT = m.masque; // Masquerade: its kind take you for one of their own (ai.js)
     s.possessAt = s.t;
     s.husks.splice(s.husks.indexOf(husk), 1);
     s.hostFloors = 0;
@@ -631,7 +631,7 @@
       for (const en of s.entities) if (en.team === 'enemy') en.asleep = false;
     }
     ev(s, 'possess', { x: husk.x, y: husk.y, fromX, fromY, id: e.id, body: husk.body, elite: husk.elite, swift: m.swiftPossess, left: husk.infinite || husk.marked ? null : husk.t });
-    if (m.entrance) blast(s, husk.x, husk.y, 125, 1, 340, e, 'player', e.id, { shock: true });
+    if (m.entrance) blast(s, husk.x, husk.y, 125, m.entrance, 340, e, 'player', e.id, { shock: true });
     if (m.chainHusk) {
       let best = null, bd = 240;
       for (const o of s.entities) if (o.alive && o.team === 'enemy' && o.hp <= 1 && !o.def.boss && !o.def.unkillable) {
@@ -668,7 +668,7 @@
       id: s.nextId++, x, y, px: x, py: y, vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed,
       r, dmg, team, ownerId, life: 2.2, knock: knock || 60, alive: true, owner: null,
     };
-    if (team === 'player' && s.mods.ricochet) p.bounces = 2; // Ricochet: every bolt you own, from any body
+    if (team === 'player' && s.mods.ricochet) { p.bounces = s.mods.ricochet; p.life *= s.mods.boltRange; } // Ricochet: every bolt you own, from any body
     s.projs.push(p);
     return p;
   }
@@ -676,7 +676,7 @@
   // A bolt turned to your side (parried, riposted): it is yours now, so your shot forms apply to it
   function claimBolt(s, pr, ownerId) {
     pr.team = 'player'; pr.ownerId = ownerId; pr.atk = true;
-    if (s.mods.ricochet) pr.bounces = 2;
+    if (s.mods.ricochet) { pr.bounces = s.mods.ricochet; pr.life *= s.mods.boltRange; }
     if (s.mods.volley) {
       // Volley: a claimed bolt splits in three
       const sp = Math.sqrt(pr.vx * pr.vx + pr.vy * pr.vy), a = Math.atan2(pr.vy, pr.vx);
@@ -957,7 +957,8 @@
     } else if (e.state === 'recover') {
       if (e.st >= a.recover * (e.reaperReady ? 0.3 : 1)) {
         e.state = 'move'; e.st = 0;
-        e.cd = e.reaperReady ? 0 : a.cd;
+        e.cd = e.reaperReady ? 0 : a.cd * (e.wallHooked ? s.bal.hookWallCd : 1);
+        e.wallHooked = false;
         e.reaperReady = false;
       }
     }
@@ -1241,7 +1242,7 @@
       let left = 0;
       for (const e of s.entities) if (e.alive && e.team === 'enemy' && e.body !== 'shade') left++;
       s.clean = left === 0;
-      s.cleanBonus = s.clean ? s.bal.cleanBonus + (s.mods.robber ? 1 : 0) : 0;
+      s.cleanBonus = s.clean ? s.bal.cleanBonus + s.mods.robber : 0;
       s.stats.essence += s.cleanBonus;
       ev(s, 'exit', { x: pl.x, y: pl.y });
     }
@@ -1300,7 +1301,8 @@
     if (p.state === 'recover') maxSp *= 0.6;
     if (p.parryT > 0 || p.parryRec > 0) maxSp *= 0.5;
     const tx = mx * maxSp, ty = my * maxSp;
-    if (!(p.state === 'strike' && p.atk && p.atk.kind === 'dash')) {
+    if (p.tether) haulStep(s, p, dt);
+    else if (!(p.state === 'strike' && p.atk && p.atk.kind === 'dash')) {
       const accelling = tx * tx + ty * ty >= p.vx * p.vx + p.vy * p.vy;
       const accelT = accelling ? (p.def.accel || s.bal.accelTime) : s.bal.decelTime;
       const maxDv = (p.speed / accelT) * dt;
@@ -1318,7 +1320,7 @@
     if (p.body === 'spirit') {
       if (ml > 0.1) p.facing = V.lerpAngle(p.facing, Math.atan2(my, mx), 1 - Math.exp(-dt * 14));
     } else if (p.state === 'move') {
-      p.facing = aimAng;
+      p.facing = p.tether ? p.tether.ang : aimAng; // (hauled, you face where you are going)
     }
 
     // attacks
@@ -1445,7 +1447,8 @@
       let dead = pr.life <= 0;
       for (let k = 0; k < obs.length && !dead && !pr.phase; k++) if (V.pointInObstacle(obs[k], pr.x, pr.y, pr.r * 0.5)) {
         ev(s, 'spark', { x: pr.x, y: pr.y, ang: Math.atan2(pr.vy, pr.vx) });
-        if (pr.bounces > 0) { bounce(pr, obs[k]); pr.bounces--; pr.life = Math.max(pr.life, 0.8); break; }
+        if (pr.hook && hookWall(s, pr)) { pr.alive = false; dead = true; break; }
+        if (pr.bounces > 0) { bounce(pr, obs[k]); pr.bounces--; pr.life = Math.max(pr.life, 0.8 * s.mods.boltRange); break; }
         dead = true;
       }
       if (!dead) {
@@ -1522,7 +1525,7 @@
         if (h.start || V.dist2(h.x, h.y, pr.x, pr.y) > (h.r + pr.r) ** 2) continue;
         reelHusk(s, pr, h); dead = true; break;
       }
-      if (dead) { pr.alive = false; if (pr.hook) { const o = entityById(s, pr.ownerId, true); if (o) o.hookOut = false; } }
+      if (dead) { pr.alive = false; if (pr.hook) { const o = entityById(s, pr.ownerId, true); if (o && !o.tether) o.hookOut = false; } }
     }
     // compact in place (no new array each step)
     let w = 0;
@@ -1531,7 +1534,8 @@
   }
 
   // ---- the Gravedigger's hook
-  // what it catches comes to its thrower; something it can't move (heavy, a boss, a carrier) drags the thrower instead
+  // what it catches comes to its thrower; something with more max HP than the thrower, or that can't be moved (a boss,
+  // a carrier), drags the thrower instead
   function hookCatch(s, pr, t) {
     const o = entityById(s, pr.ownerId, true);
     ev(s, 'hooked', { x: t.x, y: t.y, id: t.id, owner: pr.ownerId });
@@ -1541,7 +1545,7 @@
     if (gap <= 0) return;
     const ux = (t.x - o.x) / d, uy = (t.y - o.y) / d, v = gap * 9; // knockback decays at 9/s: this carries it the gap
     if (!o.isPlayer) o.holdT = s.bal.hookHold; // it plants its feet to haul
-    const heavy = t.def.heavy || t.def.boss || t.anchored || t.scriptMove || t.carrier !== undefined || t.def.hp >= s.bal.hookHeavyHp;
+    const heavy = t.maxHp > o.maxHp || t.def.boss || t.anchored || t.scriptMove || t.carrier !== undefined;
     if (heavy) { o.kx += ux * v; o.ky += uy * v; o.knockT = Math.max(o.knockT || 0, 0.3); ev(s, 'haul', { id: o.id, to: t.id }); return; }
     t.kx -= ux * v; t.ky -= uy * v; t.knockT = Math.max(t.knockT || 0, 0.3);
     ev(s, 'haul', { id: t.id, to: o.id });
@@ -1550,6 +1554,30 @@
       const stun = s.bal.hookStun + stunAdd(s);
       t.state = 'move'; t.st = 0; t.cd = Math.max(t.cd, stun); t.stunT = Math.max(t.stunT || 0, stun);
     }
+  }
+  // your hook bites a wall, a pillar or a bell: it holds, and hauls you to it (over pits too). Enemies' hooks just fall.
+  function hookWall(s, pr) {
+    const o = entityById(s, pr.ownerId, true);
+    if (!o || !o.isPlayer || pr.team !== 'player') return false;
+    const d = V.dist(o.x, o.y, pr.x, pr.y) || 1;
+    o.tether = { x: pr.x, y: pr.y, ang: Math.atan2(pr.y - o.y, pr.x - o.x), best: d, stall: 0 };
+    o.slamSrc = null; o.kx = o.ky = 0; // (an old shove doesn't slam you into the wall you chose)
+    // part of its cooldown back (or, still recovering from the throw, off the one to come)
+    if (o.atk && o.atk.kind === 'hook') { if (o.state === 'recover' || o.state === 'strike') o.wallHooked = true; else o.cd *= s.bal.hookWallCd; }
+    ev(s, 'anchor', { x: pr.x, y: pr.y, ang: Math.atan2(pr.vy, pr.vx), id: o.id });
+    return true;
+  }
+  // real time, like your own steps: fast at first, then set down against the wall
+  function haulStep(s, p, dt) {
+    const t = p.tether, dx = t.x - p.x, dy = t.y - p.y, d = Math.sqrt(dx * dx + dy * dy) || 1, gap = d - p.r - 4;
+    const step = Math.min(Math.max(0, gap), Math.max(s.bal.hookWallSpeed, gap * 9) * dt);
+    p.vx = p.vy = 0; p.knockT = Math.max(p.knockT, 0.05); // (the world moves while you do)
+    PZ.Physics.move(s, p, dx / d * step, dy / d * step);
+    const left = V.dist(t.x, t.y, p.x, p.y);
+    if (left < t.best - 0.5) { t.best = left; t.stall = 0; } else t.stall += dt; // something is in the way
+    if (gap - step > 0.5 && t.stall < 0.08) return;
+    p.tether = null; p.hookOut = false; p.knockT = 0; // (set down on a pit's edge, you step off it, not in)
+    ev(s, 'tetherend', { x: p.x, y: p.y, id: p.id });
   }
   // a parried hook snaps back: its thrower is yanked to you, and reels
   function hookSnap(s, pr, p) {
@@ -1586,7 +1614,7 @@
       if (h.t <= 0 && h.kept) { h.t = 0; continue; } // Mirror: spent, but it stays
       if (h.t <= 0) {
         s.husks.splice(i, 1); ev(s, 'huskfade', { x: h.x, y: h.y, body: h.body, facing: h.facing, r: h.r });
-        if (s.mods.pyre && !h.start) blast(s, h.x, h.y, s.bal.pyreRadius, 1, 170, s.player, 'player', -1, { small: true }); // Pyre: it bursts
+        if (s.mods.pyre && !h.start) blast(s, h.x, h.y, s.bal.pyreRadius, s.mods.pyre, 170, s.player, 'player', -1, { small: true }); // Pyre: it bursts
       }
     }
   }

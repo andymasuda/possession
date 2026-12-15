@@ -22,6 +22,8 @@ for (const k in process.env) if (k.startsWith('KING_') && k.slice(5) in PZ.Bosse
 for (const k in process.env) if (k.startsWith('NECRO_') && k.slice(6) in PZ.Necro.NECRO) PZ.Necro.NECRO[k.slice(6)] = JSON.parse(process.env[k]);
 // WATCH_<key>=<json> overrides the Still's watching rule (WATCH_pace=0.5)
 for (const k in process.env) if (k.startsWith('WATCH_') && k.slice(6) in PZ.Bosses.WATCH) PZ.Bosses.WATCH[k.slice(6)] = JSON.parse(process.env[k]);
+// LV_<perk>=<number> sets that perk's number at every level (LV_reach=1.5), to try values: test/sweep.js uses it
+for (const k in process.env) if (k.startsWith('LV_') && (PZ.PERK_BY_ID[k.slice(3)] || {}).levels) for (const l of PZ.PERK_BY_ID[k.slice(3)].levels) l.v = parseFloat(process.env[k]);
 // same overrides as the ?parry...= URL params, from the environment (parryHost=false node test/sim.js)
 for (const k in process.env) if (/^parry[A-Za-z]+$/.test(k) && k in PZ.BALANCE_BASE) { const v = process.env[k]; PZ.BALANCE_BASE[k] = v === 'true' ? true : v === 'false' ? false : parseFloat(v); }
 
@@ -50,7 +52,7 @@ function checkInvariants(s, errors) {
 }
 
 // ------------------------------------------------------------------ run
-// GRANT: perk ids granted at the start of every run (env PERKS=a,b or BUILD=<tag>)
+// GRANT: perk ids granted at the start of every run (env PERKS=a,b or BUILD=<tag>); PERKS=quick:3 grants level 3
 const GRANT = (process.env.PERKS ? process.env.PERKS.split(',') : []).concat(
   process.env.BUILD ? PZ.PERKS.filter((p) => p.tag === process.env.BUILD).map((p) => p.id) : []);
 const EVC = {}; // event counters (do chain effects actually fire?)
@@ -59,6 +61,7 @@ const DEEDC = {}; // runs in which each deed was completed (catches unreachable 
 const DEEDH = {}; // DEEDHIST=1: best progress reached per run, per deed
 const REV = { met: 0, slain: 0, gift: 0 };
 const DOORC = {}; // doors taken
+const UPC = { n: 0, seen: 0 }; // perks raised at ossuaries ("reach 2": times), their total, and ossuary doors seen
 const HST = {};
 const NST = {};
 const BT = {}; // BOSSTIME: per act, boss fight lengths and phase turns in real seconds
@@ -70,7 +73,11 @@ function playRun(seed, tier, opts) {
   // REVENANT=1: every run meets a fixed revenant (spawn, kill reward and draft gift coverage)
   const revenant = process.env.REVENANT ? { name: 'Testa', body: 'brute', elite: 'armored', floor: 3, perks: ['bloom', 'swift', 'quick'], runNo: 1, tier } : null;
   const run = PZ.Run.newRun(seed, tier, { nature: opts.nature || process.env.NATURE, revenant });
-  for (const id of (opts.grant || GRANT)) if (PZ.PERK_BY_ID[id] && run.perks.indexOf(id) < 0 && run.relics.indexOf(id) < 0) PZ.Run.takePerk(run, id);
+  for (const g of (opts.grant || GRANT)) {
+    const [id, lv] = g.split(':');
+    if (PZ.PERK_BY_ID[id] && run.perks.indexOf(id) < 0 && run.relics.indexOf(id) < 0) PZ.Run.takePerk(run, id);
+    for (let k = 1; k < (lv || 1); k++) PZ.Run.upgradePerk(run, id);
+  }
   const rng = new PZ.RNG(PZ.hashString(seed + '|bot'));
   // between-floor decisions: smart by default, BOTPICK=random for coin flips. DOORPREF=<type>: always take it.
   const pol = process.env.BOTPICK === 'random' ? POLICY.randomPolicy(rng) : POLICY.smart;
@@ -209,11 +216,16 @@ function playRun(seed, tier, opts) {
       }
       const r = PZ.Run.endFloor(run, s);
       if (r === 'dead' || r === 'victory') break;
-      if (r === 'ossuary') PZ.Run.ossuaryClaim(run, pol.ossuary(run));
+      if (r === 'ossuary') {
+        PZ.Run.ossuaryMend(run);
+        const up = PZ.Run.makeOssuary(run);
+        if (up.length) { const id = pol.ossuary(run, up); PZ.Run.upgradePerk(run, id); const k = id + ' ' + PZ.Run.perkLevel(run, id); UPC[k] = (UPC[k] || 0) + 1; UPC.n++; }
+      }
       if (r === 'draft' || r === 'draft-rare' || r === 'relic') takeDraft(r);
     }
     const doors = PZ.Run.makeDoors(run);
     const pref = process.env.DOORPREF;
+    if (doors.indexOf('ossuary') >= 0) UPC.seen++;
     const door = pref && doors.indexOf(pref) >= 0 ? pref : pol.door(run, doors);
     DOORC[door] = (DOORC[door] || 0) + 1;
     PZ.Run.chooseDoor(run, door);
@@ -242,26 +254,51 @@ if (!process.env.NODETERM) {
   if (!same) process.exitCode = 1;
 }
 
+// MEASURE=from:count (with SEEDBASE): play exactly those runs and print one JSON line: how deep each got (a win
+// counts as one floor past the last). test/sweep.js splits big measurements into these.
+// MIX=4-8 with MIXVALUES={"reach":[1.2,1.3,1.4],...}: each run starts with 4 to 8 of those perks, each at a random level.
+if (process.env.MEASURE) {
+  const [from, count] = process.env.MEASURE.split(':').map(Number), deep = [], mix = [];
+  const VALS = process.env.MIX ? JSON.parse(process.env.MIXVALUES) : null;
+  for (const id in VALS) PZ.PERK_BY_ID[id].levels = VALS[id].map((v) => ({ v, desc: '' }));
+  let bad = 0;
+  for (let i = from; i < from + count; i++) {
+    const seed = 'm-' + (process.env.SEEDBASE || 'a') + '-' + i, opts = {};
+    if (VALS) {
+      const rng = new PZ.RNG(PZ.hashString(seed + '|mix')), ids = Object.keys(VALS);
+      rng.shuffle(ids);
+      opts.grant = ids.slice(0, rng.int(...process.env.MIX.split('-').map(Number))).map((id) => id + ':' + rng.int(1, VALS[id].length));
+      mix.push(opts.grant.join(','));
+    }
+    const { run, errors } = playRun(seed, TIER, opts);
+    deep.push(run.outcome === 'victory' ? FLOORS + 1 : run.deathFloor);
+    if (errors.length || run.deathCause === 'TIMEOUT') bad++;
+  }
+  console.log('MEASURE ' + JSON.stringify({ deep, mix, bad, ups: UPC.n, seen: UPC.seen }));
+  process.exit();
+}
+
 // PERKTEST=K: for every perk, K runs with it granted from the start vs K baseline runs
 if (process.env.PERKTEST) {
   const K = parseInt(process.env.PERKTEST, 10);
   const measure = (grant) => {
-    let floors = 0, wins = 0;
+    let floors = 0, sq = 0, wins = 0;
     for (let i = 0; i < K; i++) {
-      try { const r = playRun('perk-' + i, TIER, { grant }).run; floors += r.outcome === 'victory' ? FLOORS + 1 : r.deathFloor; if (r.outcome === 'victory') wins++; }
+      try { const r = playRun('perk-' + i, TIER, { grant }).run, f = r.outcome === 'victory' ? FLOORS + 1 : r.deathFloor; floors += f; sq += f * f; if (r.outcome === 'victory') wins++; }
       catch (err) { console.log('CRASH', grant.join(','), err.stack.split('\n').slice(0, 3).join(' | ')); process.exitCode = 1; }
     }
-    return { floor: floors / K, win: (100 * wins) / K };
+    return { floor: floors / K, se: Math.sqrt(Math.max(0, sq / K - (floors / K) ** 2) / K), win: (100 * wins) / K };
   };
   const base = measure([]);
   console.log(`baseline: floor ${base.floor.toFixed(2)}  win ${base.win.toFixed(0)}%`);
   const rows = [];
   // PERKTEST_IDS=a,b limits the list (e.g. parry perks with BOTPARRY=1)
   const only = process.env.PERKTEST_IDS ? process.env.PERKTEST_IDS.split(',') : null;
-  for (const p of PZ.PERKS.concat(PZ.RELICS, PZ.CURSES)) { if (only && only.indexOf(p.id) < 0) continue; const m = measure([p.id]); rows.push([p.id, p.tag, m.floor - base.floor, m.win]); }
-  if (!only) for (const t in PZ.RESONANCE) { const ids = PZ.PERKS.filter((p) => p.tag === t).map((p) => p.id); const m = measure(ids); rows.push(['ALL ' + t, 'build', m.floor - base.floor, m.win]); }
+  // (an id may name a level: PERKTEST_IDS=quick,quick:2,quick:3)
+  for (const g of only || PZ.PERKS.concat(PZ.RELICS, PZ.CURSES).map((p) => p.id)) { const p = PZ.PERK_BY_ID[g.split(':')[0]]; if (!p) continue; const m = measure([g]); rows.push([g, p.tag, m.floor - base.floor, m.win, m.se]); }
+  if (!only) for (const t in PZ.RESONANCE) { const ids = PZ.PERKS.filter((p) => p.tag === t).map((p) => p.id); const m = measure(ids); rows.push(['ALL ' + t, 'build', m.floor - base.floor, m.win, m.se]); }
   rows.sort((a, b) => b[2] - a[2]);
-  for (const r of rows) console.log(`  ${r[0].padEnd(16)} ${r[1].padEnd(10)} ${(r[2] >= 0 ? '+' : '') + r[2].toFixed(2)} floors   win ${r[3].toFixed(0)}%`);
+  for (const r of rows) console.log(`  ${r[0].padEnd(16)} ${r[1].padEnd(10)} ${(r[2] >= 0 ? '+' : '') + r[2].toFixed(2)} ±${(1.96 * Math.hypot(r[4], base.se)).toFixed(2)} floors   win ${r[3].toFixed(0)}%`);
   process.exit();
 }
 
@@ -314,6 +351,7 @@ console.log(`ejections: ${EJ.n}  avg nearest husk ${(EJ.nearSum / Math.max(1, EJ
 console.log('per floor: n  time  ejections  dmg  kills  tolled%');
 for (let f = 1; f <= FLOORS; f++) { const x = FS[f]; if (!x) continue; console.log(`  ${String(f).padStart(2)}: ${String(x.n).padStart(3)}  ${(x.t / x.n).toFixed(1).padStart(5)}s  ${(x.ej / x.n).toFixed(2)}  ${(x.dmg / x.n).toFixed(1)}  ${(x.kills / x.n).toFixed(1)}  ${(100 * x.toll / x.n).toFixed(0)}%`); }
 console.log('chain events:', JSON.stringify(EVC), ' best multi-kill:', maxCombo);
+console.log('ossuaries: doors seen', UPC.seen, ' perks raised', UPC.n, `(${(UPC.n / RUNS).toFixed(2)} a run)`, ' ', Object.entries(UPC).filter(([k]) => k !== 'n' && k !== 'seen').sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k, v]) => k + ': ' + v).join('  '));
 console.log('doors taken:', Object.entries(DOORC).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + v).join('  '), ' policy:', process.env.BOTPICK === 'random' ? 'random' : 'smart');
 console.log('deeds (runs completing):', PZ.DEEDS.map((d) => `${d.id}:${DEEDC[d.id] || 0}`).join('  '));
 if (process.env.NECROSTAT) {

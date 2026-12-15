@@ -40,6 +40,17 @@ function value(run, id) {
   return v;
 }
 
+// The value of raising an owned perk by one level: part of the perk's own worth (UPGRADE: measured, where known),
+// with no resonance progress in it. A form still wants a fitting body.
+const UPGRADE = {};
+function upgradeValue(run, id) {
+  const p = PZ.PERK_BY_ID[id];
+  let v = UPGRADE[id] !== undefined ? UPGRADE[id] : 0.5 * (PRIOR[id] !== undefined ? PRIOR[id] : 0.8);
+  if (p.kind) v *= PZ.Run.formFits(run, p) ? 1.3 : 0.6;
+  if (p.tag === 'economy') v *= Math.max(0.2, 1 - (run.floor - 1) / (run.bal.floors - 1));
+  return v;
+}
+
 function hostFrac(run) {
   const c = run.carry;
   return c && c.body && c.body !== 'spirit' ? c.hp / Math.max(1, c.maxHp) : 0;
@@ -62,7 +73,8 @@ const smart = {
       elite: f >= 0.6 ? 1.2 : f > 0 ? 0.6 : 0.2, // a draft with a sure rare in it (and more essence), if you're fit for the fight
       shrine: (ess >= perkCost ? 0.6 + 0.12 * Math.floor(ess / perkCost) : 0.1) + (f > 0 && f < 0.6 ? 0.6 : 0) + (run.curses.length && ess >= PZ.Run.shrinePrice(run, 'shrinePurge') ? 0.5 : 0),
       pact: 1.0 - 0.15 * run.curses.length, // three bargains fitted to the build (one a relic), or essence to walk away
-      ossuary: 0.5 + (f > 0 && f < 0.6 ? 0.5 : 0),
+      // a light fight, a free heal and a level on a perk you own, instead of a new perk
+      ossuary: 0.4 + 0.6 * Math.max(0, ...PZ.Run.upgradable(run).map((id) => upgradeValue(run, id))) + (f > 0 && f < 0.6 ? 0.5 : 0),
       boss: 99,
     };
     let best = doors[0], bs = -1e9;
@@ -87,7 +99,7 @@ const smart = {
     for (const o of offers) { const v = value(run, o.perk) + value(run, o.curse); if (v > bv) { bv = v; best = o; } }
     return best;
   },
-  ossuary(run) { return PZ.Run.canOssuaryMend(run) && hostFrac(run) < 0.8 ? 'mend' : 'essence'; },
+  ossuary(run, ids) { return ids.slice().sort((a, b) => upgradeValue(run, b) - upgradeValue(run, a))[0]; },
 };
 
 function randomPolicy(rng) {
@@ -101,8 +113,8 @@ function randomPolicy(rng) {
       if (run.curses.length) PZ.Run.shrinePurge(run, run.curses[0]);
     },
     pact: (run, offers) => (offers.length && rng.chance(0.5) ? offers[0] : null),
-    ossuary: (run) => (PZ.Run.canOssuaryMend(run) ? 'mend' : 'essence'),
+    ossuary: (run, ids) => rng.pick(ids),
   };
 }
 
-module.exports = { smart, randomPolicy, value, PRIOR };
+module.exports = { smart, randomPolicy, value, upgradeValue, PRIOR, UPGRADE };

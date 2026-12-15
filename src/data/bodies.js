@@ -94,8 +94,8 @@
       spring: { f: 2.8, z: 0.35, r: 1 }, accel: 0.1,
     },
     digger: {
-      name: 'Gravedigger', hp: 3, r: 15, speed: 150, act: 3, cost: 4,
-      desc: 'Throws a hook on a chain and drags what it catches to its feet. A heavy catch drags it instead.',
+      name: 'Gravedigger', hp: 4, r: 15, speed: 150, act: 3, cost: 4,
+      desc: 'Throws a hook on a chain and drags what it catches to its feet. A catch with more max HP drags it instead. In your hands, a wall does too.',
       // the hook flies like a bolt to its range; on a catch, game.js hookCatch does the dragging
       attack: { kind: 'hook', windup: 0.9, pWindup: 0.16, strike: 0.05, recover: 0.35, cd: 1.6, dmg: 1, projSpeed: 620, projR: 8, range: 300, knock: 0 },
       // yours only: once your hook catches something, your next attack (soon after, at once) swings the grapnel

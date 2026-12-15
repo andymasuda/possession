@@ -165,7 +165,11 @@
         if (s.outcome === 'dead') run.autopsy = PZ.Autopsy.snapshot(s);
         const r = PZ.Run.endFloor(run, s);
         if (r === 'dead' || r === 'victory') { me.done = true; return; }
-        if (r === 'ossuary') PZ.Run.ossuaryClaim(run, pol.ossuary(run));
+        if (r === 'ossuary') {
+          const healed = PZ.Run.ossuaryMend(run), up = PZ.Run.makeOssuary(run);
+          if (healed) log('  ossuary: host healed ' + healed);
+          if (up.length) { const id = pol.ossuary(run, up); PZ.Run.upgradePerk(run, id); log('  ossuary: <b>' + pname(id) + '</b> raised to level ' + PZ.Run.perkLevel(run, id) + ' <span class="dim">(of ' + up.map(pname).join(', ') + ')</span>'); }
+        }
         if (r === 'draft' || r === 'draft-rare' || r === 'relic') takeDraft(r);
         takeDoor();
         me.nextRoom();

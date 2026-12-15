@@ -1,5 +1,5 @@
 // Scripted scenarios for the Gravedigger's hook: what it catches comes to it, the heavy drag it instead, a parry
-// snaps it back, and your own hook fishes husks. Usage: node test/gravedigger.js
+// snaps it back, and your own hook fishes husks and hauls you to walls. Usage: node test/gravedigger.js
 const { PZ, G, setup, enemy, run, arriving, has, check, grant, summary } = require('./harness');
 const V = PZ.V;
 
@@ -107,6 +107,100 @@ function throwAt(perks, setupFn) {
   const evs2 = [];
   run(m, (s, i) => (i === 1 || i === 60 ? { attack: true, ax: 1000, ay: 400 } : { ax: 1000, ay: 400 }), () => m.t > 1.2, 1500, evs2);
   check('  a miss readies no swing', !has(evs2, 'hookfollow') && !evs2.some((e) => e.type === 'strike' && e.kind === 'arc'));
+}
+
+// ---------------------------------------------------------------- your hook on a wall or a pillar hauls you to it
+// throw right, with the obstacle's near face at x = face; returns where you end up
+function wallThrow(opts) {
+  const s = setup(opts.body || 'digger'), p = s.player;
+  if (opts.perks) grant(s, ...opts.perks);
+  s.arena.obstacles.push(opts.ob || { kind: 'rect', x: opts.face, y: 300, w: 60, h: 200 });
+  if (opts.pit) s.arena.pits.push(opts.pit);
+  if (opts.setup) opts.setup(s);
+  const evs = [];
+  let cdAt = null, landT = null, peak = 0;
+  run(s, (s, i) => {
+    if (landT === null && has(evs, 'tetherend')) { landT = s.t; cdAt = p.cd; }
+    if (p.tether) peak = Math.max(peak, p.x);
+    return Object.assign({ ax: 1000, ay: 400 }, i === 1 ? { attack: true } : {}, opts.hold || {});
+  }, () => s.t > 1.4 || !p.alive, 1500, evs);
+  return { s, p: s.player, d: p, evs, cdAt, landT };
+}
+{
+  const r = wallThrow({ face: 880 });
+  check('your hook bites a wall: you are hauled to it', has(r.evs, 'anchor') && Math.abs(r.p.x - (880 - r.p.r)) < 12 && Math.abs(r.p.y - 400) < 3, 'you at x=' + r.p.x.toFixed(0) + ', the wall at 880');
+  check('  unhurt, no slam, and the hook is back in hand', r.p.hp === r.p.maxHp && !has(r.evs, 'slam') && !r.p.hookOut && !r.p.tether);
+  check('  it readies no grapnel swing (that is for a catch)', !(r.p.hookFollowT > r.s.t));
+  const cd = r.p.atk.cd, miss = wallThrow({ face: 5000 });
+  const readyAt = (x) => { const s = setup('digger'); s.arena.obstacles.push({ kind: 'rect', x, y: 300, w: 60, h: 200 }); let back = null, seen = false; run(s, (s, i) => { if (s.player.state !== 'move') seen = true; if (seen && back === null && s.player.state === 'move' && s.player.cd <= 0) back = s.t; return Object.assign({ ax: 1000, ay: 400 }, i === 1 ? { attack: true } : {}); }, () => back !== null, 3000); return back; };
+  const near = readyAt(720), far = readyAt(900), none = readyAt(5000);
+  check('  out of reach (300), it falls short and you stay put', !has(miss.evs, 'anchor') && Math.abs(miss.p.x - 640) < 1);
+  check('  a wall gives back half the cooldown left', near < none - cd * 0.4 && far < none - 0.3, 'ready again after ' + near.toFixed(2) + ' s (near wall), ' + far.toFixed(2) + ' s (far), ' + none.toFixed(2) + ' s (a miss)');
+}
+{
+  const r = wallThrow({ ob: { kind: 'circle', x: 860, y: 400, r: 36 } });
+  check('a pillar holds it too', has(r.evs, 'anchor') && Math.abs(V.dist(r.p.x, r.p.y, 860, 400) - 36 - r.p.r) < 12, 'gap ' + (V.dist(r.p.x, r.p.y, 860, 400) - 36 - r.p.r).toFixed(1));
+  const s = setup('digger'), p = s.player; p.x = p.px = s.arena.W - 220;
+  const evs = run(s, (s, i) => ({ ax: 5000, ay: 400, attack: i === 1 }), () => s.t > 1.2, 1500);
+  check('  and the arena\'s own walls', has(evs, 'anchor') && p.x > s.arena.W - p.r - 12, 'x=' + p.x.toFixed(0) + ' of ' + s.arena.W);
+}
+{
+  const pit = { kind: 'rect', x: 700, y: 340, w: 110, h: 120 };
+  const r = wallThrow({ face: 880, pit });
+  check('it carries you over a pit', r.d.alive && r.p.x > 840 && !has(r.evs, 'fall'), 'x=' + r.p.x.toFixed(0) + (r.d.alive ? '' : ' (fell)'));
+  check('  (a pit on its own still blocks your feet)', (() => { const s = setup('digger'); s.arena.pits.push(pit); run(s, () => ({ mx: 1, my: 0, wait: false }), () => s.t > 1.5, 1500); return s.player.alive && s.player.x < 705; })());
+}
+{
+  // blocked halfway, over the pit: the haul ends, and you are set down at the pit's edge
+  const s = setup('digger'), p = s.player, evs = [];
+  s.arena.obstacles.push({ kind: 'rect', x: 880, y: 300, w: 60, h: 200 });
+  s.arena.pits.push({ kind: 'rect', x: 700, y: 340, w: 110, h: 120 });
+  let put = false;
+  run(s, (s, i) => { if (!put && p.tether && p.x > 730) { put = true; s.arena.obstacles.push({ kind: 'rect', x: p.x + p.r + 2, y: 300, w: 10, h: 200 }); } return { ax: 1000, ay: 400, attack: i === 1 }; }, () => s.t > 1.4, 1500, evs);
+  check('blocked halfway over a pit: the haul ends and you don\'t fall', put && p.alive && !p.tether && !has(evs, 'fall'), 'x=' + p.x.toFixed(0));
+}
+{
+  const r = wallThrow({ face: 880, setup: (s) => { const a = enemy(s, 'archer', 150, 0); a.speed = 0; s.mark = a; } });
+  check('a body in the way is caught first, not the wall', !has(r.evs, 'anchor') && has(r.evs, 'hooked') && r.p.x < 660, 'x=' + r.p.x.toFixed(0));
+}
+{
+  // an enemy's hook that misses you and finds a wall just falls
+  const s = setup('brute'), d = enemy(s, 'digger', 200, 0); d.speed = 0;
+  s.arena.obstacles.push({ kind: 'rect', x: 700, y: 300, w: 30, h: 200 });
+  G.beginAttack(s, d, Math.PI);
+  const evs = run(s, null, () => s.t > 1.6, 2000);
+  check('an enemy Gravedigger is never hauled by a wall', has(evs, 'spark') && !has(evs, 'anchor') && !d.tether && Math.abs(d.x - 840) < 3, 'x=' + d.x.toFixed(0));
+}
+
+// ---------------------------------------------------------------- who is dragged: whoever has less max HP (a tie: the catch)
+{
+  // your Gravedigger (4) hooks a body 250 px away, with its max HP and yours set
+  const pull = (body, set) => {
+    const s = setup('digger'), p = s.player, e = enemy(s, body, 250, 0); e.speed = 0;
+    if (set) set(p, e);
+    run(s, (s, i) => ({ ax: 1000, ay: 400, attack: i === 1 }), () => s.t > 1.2, 1500);
+    return { you: Math.abs(p.x - 640) > 100, it: Math.abs(e.x - 890) > 100, t: e.maxHp + ' against your ' + p.maxHp };
+  };
+  const w = pull('warden', (p, e) => { e.facing = 0; e.shieldHp = 0; }), b = pull('brute');
+  check('a Warden (4 max HP, the same as yours) comes to you', w.it && !w.you, w.t);
+  check('  a Brute (5) drags you to it', b.you && !b.it, b.t);
+  const hurt = pull('brute', (p, e) => { e.hp = 2; });
+  check('  a Brute hurt to 2 HP still does: max HP decides', hurt.you && !hurt.it, hurt.t);
+  const weak = pull('archer', (p) => { p.hp = 1; });
+  check('  and at 1 HP yourself, an archer still comes to you', weak.it && !weak.you, weak.t);
+  const grown = pull('brute', (p) => { p.maxHp = p.hp = 5; });
+  check('  with 5 max HP (Bulwark, Ossuary Heart), you haul in a Brute', grown.it && !grown.you, grown.t);
+  const arm = pull('lancer', (p, e) => G.applyElite(e, 'armored'));
+  check('  an Armored Lancer (3 + 2) drags you', arm.you && !arm.it, arm.t);
+}
+{
+  // the same rule for the hook of an enemy Gravedigger (4) on you
+  const s = setup('archer'), p = s.player; p.maxHp = p.hp = 5;
+  const d = enemy(s, 'digger', 260, 0);
+  G.beginAttack(s, d, Math.PI);
+  let near = 1e9;
+  run(s, null, () => { near = Math.min(near, V.dist(p.x, p.y, d.x, d.y)); return s.t > 1.8; }, 2500);
+  check('an enemy Gravedigger hooking your 5 max HP archer is dragged to you', Math.abs(p.x - 640) < 20 && near < 70, 'you moved ' + Math.abs(p.x - 640).toFixed(0) + ', it came within ' + near.toFixed(0));
 }
 check('no perk is left that fits only the hook', !PZ.PERKS.some((p) => p.kind === 'hook'));
 

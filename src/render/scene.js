@@ -765,6 +765,14 @@
           case 'hooked': // the Gravedigger's grapnel bites (a body, or a husk you fish)
             fx.burst(ev.x, ev.y, 7, 160, 0.25, 2, 0.9, { kind: 1 });
             break;
+          case 'anchor': // your grapnel bites a wall: chips fly back off it, and you go to it
+            fx.burst(ev.x, ev.y, 12, 260, 0.35, 2.5, 1, { ang: ev.ang + Math.PI, spread: 1.6, kind: 1 });
+            cam.kick(Math.cos(ev.ang), Math.sin(ev.ang), 3);
+            A.clang();
+            break;
+          case 'tetherend': // set down against it
+            fx.burst(ev.x, ev.y, 7, 110, 0.35, 2.5, 0.6, { drag: 3 });
+            break;
           case 'hooksnap': // a parried grapnel: the chain snaps back
             fx.star(ev.x, ev.y, 24, 0, 0.16);
             fx.burst(ev.x, ev.y, 10, 240, 0.3, 2, 1, { kind: 1 });
@@ -2702,6 +2710,14 @@
           ctx.fillStyle = '#000'; ctx.strokeStyle = G(1); ctx.lineWidth = 2 * U;
           ctx.beginPath(); ctx.arc(x, y, pr.r, 0, TAU); ctx.fill(); ctx.stroke();
         }
+      }
+      // your grapnel, fast in a wall: the chain taut from your fist while it hauls you in
+      const o = s.player, T = o && o.alive && o.tether;
+      if (T) {
+        const R = 15, ox = V.lerp(o.px, o.x, alpha), oy = V.lerp(o.py, o.y, alpha), h = PZ.Rigs.diggerHand(o, o.r), c = Math.cos(o.facing), sn = Math.sin(o.facing);
+        PZ.Rigs.heavyChain(ctx, ox + c * h.x - sn * h.y, oy + sn * h.x + c * h.y, T.x, T.y, R, G(0.75));
+        ctx.save(); ctx.translate(T.x, T.y); ctx.rotate(T.ang); PZ.Rigs.grapnel(ctx, 0, 0, R, G(0.75)); ctx.restore();
+        ctx.lineCap = 'round';
       }
     }
 

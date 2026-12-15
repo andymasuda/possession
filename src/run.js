@@ -13,6 +13,7 @@
       unlocks: opts.unlocks || null,
       rng: new PZ.RNG(PZ.hashString(seed + '|run')),
       perks: [], curses: [], relics: [], mods: null,
+      perkLv: {}, // perk id -> its level, once an ossuary has raised it (absent: level 1)
       essence: 0, floor: 1, nextType: 'combat', lastType: null,
       chain: [], seen: {}, carry: null, eternalUsed: false,
       shrineOffered: {}, // act -> the floor whose doors first offered a shrine
@@ -40,7 +41,7 @@
   }
 
   function recomputeMods(run) {
-    run.mods = PZ.buildMods(run.perks, run.relics, run.curses, run.nature);
+    run.mods = PZ.buildMods(run.perks, run.relics, run.curses, run.nature, run.perkLv);
   }
 
   // acts are bal.actLen floors long, the last one a boss (read from the base: no Grave tier changes it)
@@ -74,7 +75,7 @@
     const p = s.player;
     if (p.alive && p.body !== 'spirit') {
       run.carry = { body: p.body, hp: p.hp, maxHp: p.maxHp, elite: p.elite, warded: p.warded, noRot: !!p.noRot, hostFloors: s.hostFloors + 1, prevBody: s.prevBody };
-      if (run.mods.bulwark) { run.carry.maxHp += 1; run.carry.hp = Math.min(run.carry.maxHp, run.carry.hp + 1); }
+      if (run.mods.bulwark) { run.carry.maxHp += 1; run.carry.hp = Math.min(run.carry.maxHp, run.carry.hp + run.mods.bulwark); }
     } else {
       run.carry = { body: 'spirit', prevBody: s.prevBody };
     }
@@ -249,17 +250,28 @@
     recomputeMods(run);
     return true;
   }
-  // Ossuary reward: one free choice
-  function canOssuaryMend(run) {
-    const c = run.carry;
-    return !!(c && c.body !== 'spirit' && c.hp < c.maxHp);
+  // ---- ossuary: your host is healed, and you raise one perk you own by a level
+  function perkLevel(run, id) { return run.perkLv[id] || 1; }
+  function upgradable(run) { return run.perks.filter((id) => perkLevel(run, id) < PZ.perkMax(id)); }
+  // up to ossuaryOffers of the perks that can still rise
+  function makeOssuary(run) {
+    const pool = upgradable(run);
+    stream(run, 'ossuary').shuffle(pool);
+    return pool.slice(0, run.bal.ossuaryOffers);
   }
-  // the ossuary's essence keeps pace with what essence buys: it scales by act like shrine prices (3 / 5 / 6)
-  function ossuaryEssence(run) { return Math.round(run.bal.ossuaryEssence * run.bal.shrineActMul[actOf(run.floor)]); }
-  function ossuaryClaim(run, choice) {
-    if (choice === 'mend' && canOssuaryMend(run)) { run.carry.hp = Math.min(run.carry.maxHp, run.carry.hp + run.bal.ossuaryMend); return true; }
-    if (choice === 'essence') { run.essence += ossuaryEssence(run); return true; }
-    return false;
+  function upgradePerk(run, id) {
+    if (run.perks.indexOf(id) < 0 || perkLevel(run, id) >= PZ.perkMax(id)) return false;
+    run.perkLv[id] = perkLevel(run, id) + 1;
+    recomputeMods(run);
+    return true;
+  }
+  // the free heal: returns the HP it gave (0 for a bare spirit or a whole host)
+  function ossuaryMend(run) {
+    const c = run.carry;
+    if (!c || c.body === 'spirit') return 0;
+    const was = c.hp;
+    c.hp = Math.min(c.maxHp, c.hp + run.bal.ossuaryMend);
+    return c.hp - was;
   }
   // A pact: a few bargains, each a curse for a gift. The rares are drawn to fit your build, and one
   // bargain offers a relic instead (when one is left to offer). Refusing pays a little essence.
@@ -297,7 +309,7 @@
   PZ.Run = {
     newRun, recomputeMods, beginFloor, endFloor, makeDraft, takePerk, makeDoors, chooseDoor,
     makeShrine, shrineReroll, shrineBuy, shrineMend, shrinePurge, shrinePrice, makePact, takePact, refusePact, finishRestRoom,
-    canOssuaryMend, ossuaryClaim, ossuaryEssence,
+    perkLevel, upgradable, makeOssuary, upgradePerk, ossuaryMend,
     score, actOf, isBossFloor, resonanceInfo, formFits,
   };
 })();

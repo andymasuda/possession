@@ -57,16 +57,15 @@
     rotInterval: 9,
     shieldHits: 3, // a Warden's shield shatters after this many blocks...
     shieldRegrow: 4, // ...and is whole again this many world seconds after the last one (chips heal too)
-    masqueTime: 2, // Masquerade: world seconds its kind ignore you after a possession
     leapRange: 220, // Soul Leap: how far a host can swap
     pyreRadius: 82, // Pyre: a fading husk's burst (Corpse Bloom's size)
     pallbearerTime: 5, // Pallbearer: world seconds the host you left fights at your side
-    hookHeavyHp: 5, // a hook drags anything born with less HP to its thrower; at this or more (a boss, a carrier) it drags the thrower instead
     hookHold: 0.4, // world seconds a Gravedigger stands still to haul in what it caught
     hookFollow: 1.2, // your Gravedigger's hook: world seconds after a catch in which your next attack is the grapnel swing
+    hookWallCd: 0.5, // your hook bites a wall or pillar and hauls you to it: the share of its cooldown that leaves (1: no refund)
+    hookWallSpeed: 260, // ...the slowest you are hauled, px/s (it starts far faster)
     hookStun: 0.6, // your Gravedigger's hook: world seconds what it drags in is stunned (was the Undertow perk, 1 s)
     headhunterMax: 5, // Headhunter: most essence a Keyholder kill pays (1 for each enemy still standing)
-    concussionStun: 1, // Concussion: world seconds added to every stun you cause (parries, knells, a dazed beast, a broken guard)
     rotMul: 1.0,
 
     // dread
@@ -122,11 +121,11 @@
     shrineRareWeight: 0.5, // rares are stocked half as often as commons
     pactOffers: 3, // bargains on the table (one is a relic, when one is left)
     pactRefuseEssence: 3, // walking away isn't wasted
-    ossuaryMend: 2, // ossuary reward: heal your host...
-    ossuaryEssence: 3, // ...or take essence (act I; scales by act like shrine prices)
+    ossuaryMend: 2, // an ossuary heals your host this much...
+    ossuaryOffers: 3, // ...and offers this many of your perks, to raise one by a level (data/perks.js levels)
     revenantHpMax: 3, // revenant: +1 HP per perk it carried, up to this
     revenantEssence: 4,
-    roomWeights: { combat: 45, elite: 20, shrine: 15, pact: 10, ossuary: 10 },
+    roomWeights: { combat: 45, elite: 20, shrine: 15, pact: 10, ossuary: 15 },
 
     // bosses
     bossExtraPattern: false,

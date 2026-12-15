@@ -51,6 +51,15 @@ body { cursor: crosshair; }
 .perk-ico { width: 22px; height: 22px; border: 1px solid var(--fg); display: grid; place-items: center; font-size: 12px; letter-spacing: 0; position: relative; }
 .perk-ico.curse { background-image: repeating-linear-gradient(-45deg, var(--fg) 0 1px, transparent 1px 4px); }
 .perk-ico.relic { background: var(--fg); color: var(--bg); }
+/* a raised perk: a second frame at level II, a double one at III */
+.perk-ico.lv2 { outline: 1px solid var(--fg); outline-offset: 2px; }
+.perk-ico.lv3 { outline: 3px double var(--fg); outline-offset: 2px; }
+.b-perk .perk-ico { outline: none; } /* (the build list names the level) */
+.b-lv { display: inline-flex; align-items: center; gap: 6px; margin-left: 8px; }
+.b-lv .res-pips { gap: 2px; }
+.b-lv .res-pips i { width: 7px; height: 7px; }
+.perks .lv2, .sum-build .lv2 { margin: 0 3px; }
+.perks .lv3, .sum-build .lv3 { margin: 0 5px; }
 
 #hint { position: fixed; bottom: 14px; left: 0; right: 0; text-align: center; font-size: 11px; letter-spacing: .25em; text-transform: uppercase; pointer-events: none; z-index: 5; }
 #hint kbd { font-family: var(--mono); border: 1px solid var(--fg); padding: 1px 6px; margin: 0 2px; font-size: 10px; }
@@ -179,6 +188,9 @@ body { cursor: crosshair; }
 .door .d-glyph { position: relative; font-size: 38px; width: 70px; height: 70px; display: grid; place-items: center; background: var(--bg); border: 1px solid var(--fg); border-radius: 50%; margin-bottom: auto; margin-top: 72px; }
 .door .d-name { position: relative; background: var(--bg); padding: 4px 10px; font-weight: 700; letter-spacing: .3em; font-size: 12px; text-transform: uppercase; }
 .door .d-desc { position: relative; background: var(--bg); padding: 4px 8px; font-size: 10px; letter-spacing: .05em; line-height: 1.5; text-align: center; }
+.door.ossuary .d-glyph { flex: none; margin-top: 54px; }
+.door .d-note { position: relative; background: var(--fg); color: var(--bg); padding: 3px 8px; font-size: 10px; font-weight: 700; letter-spacing: .05em; }
+.door .d-note.none { background: var(--bg); color: var(--fg); border: 1px dashed var(--fg); font-weight: 400; }
 .door.boss { border-width: 2px; }
 .door.boss::before { background-image: repeating-linear-gradient(-45deg, var(--fg) 0 1.5px, transparent 1.5px 7px); }
 
@@ -193,6 +205,24 @@ body { cursor: crosshair; }
 .offer[disabled] { border-style: dotted; cursor: not-allowed; }
 .pact { display: flex; flex-direction: column; gap: 0; }
 .pact .offer + .offer { border-top: none; }
+
+/* ossuary: the free heal, then your perks before and after */
+.heal { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 8px 14px; font-size: 12px; border: 1px solid var(--fg); padding: 9px 16px; background: var(--bg); }
+.heal .glyph { width: 30px; height: 30px; }
+.heal .pip.new { animation: pip-pop .6s .45s var(--spring) backwards; }
+.raises { display: flex; flex-direction: column; gap: 12px; }
+.raise { display: grid; grid-template-columns: 1fr 40px 1.15fr; width: min(720px, 92vw); border: 1px solid var(--fg); background: var(--bg); color: var(--fg); font-family: var(--mono); text-align: left; padding: 0; cursor: pointer; transition: transform .3s var(--spring); animation: rise .5s var(--out) backwards; }
+.raise > div { padding: 14px 16px; }
+.raise .r-old { border-right: 1px dashed var(--fg); }
+.raise .r-old > * { opacity: .6; }
+.raise .r-arr { display: grid; place-items: center; font-size: 18px; padding: 0; }
+.raise .r-new { border-left: 1px solid var(--fg); }
+.raise .r-key { float: right; font-size: 11px; }
+.raise b { font-size: 12px; letter-spacing: .18em; text-transform: uppercase; }
+.raise p { margin: 6px 0 0; font-size: 11.5px; line-height: 1.5; }
+.raise:hover, .raise:focus-visible { transform: translateX(4px); outline: none; }
+.raise:hover .r-new, .raise:focus-visible .r-new, .raise:hover .r-arr, .raise:focus-visible .r-arr { background: var(--fg); color: var(--bg); }
+.raise.taken { animation: taken .5s var(--out) forwards; }
 
 /* summary */
 .sum-title { background: var(--bg); padding-top: .1em; padding-bottom: .1em; font-size: clamp(26px, 4.4vw, 54px); font-weight: 800; letter-spacing: .4em; padding-left: .4em; text-transform: uppercase; text-align: center; }

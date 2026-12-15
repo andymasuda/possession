@@ -32,7 +32,7 @@
         }
       }
       // pits block walkers unless being knocked
-      if (!floats(e) && e.knockT <= 0) {
+      if (!floats(e) && e.knockT <= 0 && !e.tether) {
         const pits = s.arena.pits;
         for (let i = 0; i < pits.length; i++) {
           V.pushOutOf(pits[i], e.x, e.y, e.r * 0.6, tmp);
@@ -54,7 +54,7 @@
   }
 
   function overPit(s, e) {
-    if (floats(e)) return false;
+    if (floats(e) || e.tether) return false; // (hauled along its chain, a Gravedigger clears them)
     const pits = s.arena.pits;
     for (let i = 0; i < pits.length; i++) if (V.pointInObstacle(pits[i], e.x, e.y, -2)) return true;
     return false;
