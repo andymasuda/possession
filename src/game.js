@@ -93,6 +93,8 @@
   function canHit(team, ownerId, b) {
     if (!b.alive || b.id === ownerId) return false;
     if (team === 'enemy') return b.body !== 'hollow';
+    // your allies never aim at you, but a blow of theirs that catches you lands (parry it, or stand clear)
+    if (team === 'ally' && b.isPlayer) return true;
     // player / ally
     return b.team === 'enemy';
   }
@@ -166,7 +168,7 @@
     if (t.vulnT > 0 && (srcTeam === 'player' || srcTeam === 'ally')) amount *= 2; // a broken guard
     // Parry (spirit or host)
     const guarded = dashGuard(s, t);
-    if (t.isPlayer && (t.parryT > 0 || guarded) && srcTeam === 'enemy' && canParry(s, t)) {
+    if (t.isPlayer && (t.parryT > 0 || guarded) && (srcTeam === 'enemy' || srcTeam === 'ally') && canParry(s, t)) {
       deflect(s, t, src, dirx, diry, opts.cause === 'a blast' ? knock : 0);
       return false;
     }
@@ -488,11 +490,13 @@
       // reel: the swing ends, no new one until the stun is over, then it turns on its own kind
       src.state = 'move'; src.st = 0; src.cd = Math.max(src.cd, stun);
       src.stunT = stun;
-      if (!src.def.unkillable) src.provokeT = (m.misdirect ? 6 : 3) + stun;
-      if (m.misdirect) src.misdirected = true;
+      if (!src.def.unkillable && src.team !== 'ally') {
+        src.provokeT = (m.misdirect ? 6 : 3) + stun;
+        if (m.misdirect) src.misdirected = true;
+      }
     } else if (!src.noReel) bossReel(s, src); // (the risen King does not reel from one parried blow: his poise does)
     if (!src.def.heavy) { src.kx += Math.cos(a) * 340; src.ky += Math.sin(a) * 340; src.knockT = 0.22; }
-    const dmg = host ? b.parryHostDamage : b.parryDamage;
+    const dmg = src.team === 'ally' ? 0 : host ? b.parryHostDamage : b.parryDamage; // (your own ally reels, unhurt)
     if (dmg > 0) damage(s, src, dmg, p, Math.cos(a), Math.sin(a), 0, { cause: 'a parry' });
   }
 
@@ -529,10 +533,15 @@
     const p = s.player;
     if (!s.bal.parryCue || !p.alive || s.startPhase || (p.body !== 'spirit' && !s.bal.parryHost)) return;
     for (const e of s.entities) {
-      if (!e.alive || e.team !== 'enemy' || e.state !== 'windup' || e.glinted || !e.atk) continue;
+      if (!e.alive || e.isPlayer || e.state !== 'windup' || e.glinted || !e.atk) continue;
       const a = e.atk, d = V.dist(e.x, e.y, p.x, p.y) - p.r - e.r;
       const reach = a.kind === 'arc' ? a.R : a.kind === 'dash' ? a.dist : a.kind === 'blast' || a.kind === 'detonate' ? a.R : a.kind === 'ring' ? a.r1 : 0;
       if (!reach || d > reach + 20) continue;
+      // one that isn't after you (an ally, or an enemy turned on its own) glints only if you stand in its blow's way
+      if ((a.kind === 'arc' || a.kind === 'dash') && (e.team === 'ally' || PZ.AI.turned(s, e))) {
+        const off = Math.abs(V.angDiff(e.adir, Math.atan2(p.y - e.y, p.x - e.x)));
+        if (off > (a.kind === 'arc' ? a.half : 0.1) + Math.asin(Math.min(1, (p.r + e.r) / (d + p.r + e.r || 1)))) continue;
+      }
       let impact = a.windup * (e.wmul || 1) - e.st;
       if (a.kind === 'dash') impact += Math.max(0, d) / (a.dist / a.strike);
       if (impact <= s.bal.parryCueLead) { e.glinted = true; ev(s, 'glint', { x: e.x, y: e.y, id: e.id, r: e.r }); }
@@ -1446,13 +1455,13 @@
           if (V.dist2(t.x, t.y, pr.x, pr.y) <= (t.r + pr.r) ** 2) {
             const sp = Math.sqrt(pr.vx * pr.vx + pr.vy * pr.vy) || 1;
             // a parrying spirit sends bolts back at whoever loosed them
-            if (t.isPlayer && (t.parryT > 0 || dashGuard(s, t)) && pr.team === 'enemy' && canParry(s, t) && pr.hook) {
+            if (t.isPlayer && (t.parryT > 0 || dashGuard(s, t)) && pr.team !== 'player' && canParry(s, t) && pr.hook) {
               deflect(s, t, null, pr.vx / sp, pr.vy / sp);
               hookSnap(s, pr, t);
               dead = true;
               break;
             }
-            if (t.isPlayer && (t.parryT > 0 || dashGuard(s, t)) && pr.team === 'enemy' && canParry(s, t)) {
+            if (t.isPlayer && (t.parryT > 0 || dashGuard(s, t)) && pr.team !== 'player' && canParry(s, t)) {
               const owner = entityById(s, pr.ownerId, true);
               const ang = owner ? Math.atan2(owner.y - pr.y, owner.x - pr.x) : Math.atan2(-pr.vy, -pr.vx);
               deflect(s, t, null, pr.vx / sp, pr.vy / sp);
@@ -1467,7 +1476,7 @@
             }
             // a Warden's shield spits back the bolts it blocks: yours as a parry would (never a boss's), and an enemy
             // Warden's back at you, at the damage they came with. Every bolt it throws back costs the shield a block.
-            const shieldFoe = t.isPlayer ? pr.team === 'enemy' : t.team === 'enemy' && (pr.team === 'player' || pr.team === 'ally');
+            const shieldFoe = t.isPlayer ? pr.team !== 'player' : t.team === 'enemy' && (pr.team === 'player' || pr.team === 'ally');
             if (shieldFoe && shieldUp(t) && t.state !== 'strike' && !pr.blade && !pr.hook &&
                 Math.abs(V.angDiff(t.facing, Math.atan2(pr.y - t.y, pr.x - t.x))) < t.def.shield) {
               const owner = entityById(s, pr.ownerId, true);

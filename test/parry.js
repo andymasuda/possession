@@ -369,6 +369,66 @@ function masqueScene(perk, opts) {
   check('  with no one else to fight, the fooled rats mill about (they do not freeze)', a.walked > 25 && a.hitYou.early === 0, 'moved ' + a.walked.toFixed(0) + ' px, hits ' + a.hitYou.early);
 }
 {
+  // Who is drawn black (AI.turned): any enemy not after you, and only while that is so
+  const turned = PZ.AI.turned;
+  const scene = () => {
+    const s = setup('spirit'); grant(s, 'masque');
+    const h = { id: 999, body: 'rat', elite: null, x: 640, y: 400, facing: 0, r: 11, t: 3, max: 3, born: 0 };
+    s.husks.push(h);
+    const rat = enemy(s, 'rat', 300, 0), hound = enemy(s, 'hound', -300, 0);
+    rat.hp = rat.maxHp = hound.hp = hound.maxHp = 99;
+    G.possess(s, h);
+    return { s, rat, hound };
+  };
+  const a = scene(), on = turned(a.s, a.rat), other = turned(a.s, a.hound);
+  run(a.s, () => { a.s.player.invuln = 99; }, () => !(a.s.player.maskT > 0), Math.round(4 / PZ.BALANCE_BASE.step));
+  check('Masquerade: only their kind turn to your side, and they turn back when it wears off', on && !other && a.rat.alive && !turned(a.s, a.rat), 'rat=' + on + ' hound=' + other + ' after=' + turned(a.s, a.rat));
+  const b = scene(), husk2 = { id: 998, body: 'brute', elite: null, x: 640, y: 400, facing: 0, r: 20, t: 3, max: 3, born: 0 };
+  b.s.husks.push(husk2); G.possess(b.s, husk2);
+  check('  and at once when you leave that body for another kind', b.s.player.body === 'brute' && b.s.player.maskT > 0 && !turned(b.s, b.rat), 'body=' + b.s.player.body + ' rat=' + turned(b.s, b.rat));
+  const c = setup('spirit'), r1 = enemy(c, 'rat', 200, 0), r2 = enemy(c, 'rat', 300, 0);
+  const before = turned(c, r1);
+  r1.provokeT = 1;
+  const during = turned(c, r1), bystander = turned(c, r2);
+  r2.alive = false; const alone = turned(c, r1); r2.alive = true;
+  run(c, () => { c.player.invuln = 99; }, () => !(r1.provokeT > 0), 900);
+  check('Provoke: the struck enemy is turned until it wears off, and not the others', !before && during && !bystander && r1.alive && r2.alive && !turned(c, r1), [before, during, bystander, turned(c, r1)].join());
+  check('  with no other enemy near it is still after you (not turned)', !alone);
+}
+{
+  // Allies never aim at you, but their blows land on you if you are in the way
+  const allyAt = (s, body, dx) => { const e = G.makeEntity(s, body, 640 + dx, 400, 'ally'); G.computeAtk(s, e); e.cd = 99; return e; };
+  const swing = (host, act, mask) => {
+    const s = setup(host);
+    const a = mask ? enemy(s, host, -30, 0) : allyAt(s, 'rat', -30);
+    if (mask) s.player.maskT = 9;
+    a.hp = a.maxHp = 5;
+    G.beginAttack(s, a, 0);
+    let pressed = false;
+    const hp0 = s.player.hp, host0 = s.player;
+    const evs = run(s, () => { if (act && !pressed && a.state === 'windup' && remaining(a) <= 0.05) { pressed = true; return { parry: true }; } }, () => a.state === 'recover' || a.stunT > 0, 600);
+    return { s, a, evs, lost: hp0 - host0.hp };
+  };
+  const h = swing('brute'), d = swing('spirit'), f = swing('rat', false, true), q = swing('spirit', true);
+  check('an ally\'s swing that catches your host hurts it', h.lost === 1, 'lost ' + h.lost);
+  check('  and kills a bare spirit', d.s.outcome === 'dead' && d.s.deathCause === 'Rat', d.s.outcome + ' ' + d.s.deathCause);
+  check('  a fooled enemy\'s swing lands on you as well', f.lost >= 1, 'lost ' + f.lost);
+  check('  it glints, and can be parried: your ally reels, unhurt, and does not turn', !q.s.outcome && has(q.evs, 'glint') && has(q.evs, 'deflect') && q.a.stunT > 0 && q.a.hp === 5 && !(q.a.provokeT > 0), 'outcome=' + q.s.outcome + ' stun=' + q.a.stunT + ' hp=' + q.a.hp);
+  const s = setup('brute'), rat = allyAt(s, 'rat', -60); rat.cd = 0; s.player.invuln = 0;
+  const evs = run(s, null, null, 400);
+  check('  with no enemies about, an ally never swings at you', !evs.some((e) => e.type === 'windup' && e.id === rat.id) && s.player.hp === s.player.maxHp);
+  const bolt = (parry) => {
+    const s = setup('spirit'), ar = allyAt(s, 'archer', -200); G.beginAttack(s, ar, 0);
+    let pressed = false;
+    const evs = run(s, () => { const pr = s.projs[0]; if (parry && !pressed && pr && s.player.x - pr.x < 40) { pressed = true; return { parry: true }; } }, () => !!s.outcome || s.t > 2.5, 900);
+    return { s, evs };
+  };
+  const b0 = bolt(false), b1 = bolt(true);
+  check('  an ally\'s bolt hits you too, and a parry claims it', b0.s.outcome === 'dead' && !b1.s.outcome && has(b1.evs, 'reflect'), b0.s.outcome + ' / ' + b1.s.outcome);
+  const p = setup('brute'), al = allyAt(p, 'brute', 40);
+  check('  your own blows still pass through your allies', !G.canHit('player', p.player.id, al) && !G.canHit('ally', -1, al));
+}
+{
   const s = setup('brute'), v0 = s.player.speed;
   const s2 = setup('brute'); grant(s2, 'lightstep');
   const host = G.makePlayerHost(s2, 'brute', 640, 400, null, null);

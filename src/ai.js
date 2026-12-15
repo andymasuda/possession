@@ -45,6 +45,14 @@
     return p;
   }
 
+  // An enemy that isn't after you just now: it is fooled (Masquerade), provoked or parried with another enemy near, or
+  // lured (Lure). The renderer draws it black, as it does your allies, and white again as soon as this is false.
+  function turned(s, e) {
+    const p = s.player;
+    if (!p || !p.alive || e.team !== 'enemy' || e.asleep || e.kneel || e.scriptMove || e.body === 'hollow') return false;
+    return pickTarget(s, e) !== p;
+  }
+
   // Masquerade, with no one left to fight: it mills about like one of its pack (ambling between nearby spots)
   function mill(s, e, wdt) {
     const ai = e.ai;
@@ -219,5 +227,5 @@
     e.facing = V.lerpAngle(e.facing, faceTo, 1 - Math.exp(-wdt * 10));
   }
 
-  PZ.AI = { update, recomputeFlow };
+  PZ.AI = { update, recomputeFlow, turned };
 })();

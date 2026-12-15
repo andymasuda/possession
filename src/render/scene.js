@@ -2308,8 +2308,10 @@
         } else {
           P = flash ? { fill: G(1), detail: G(0), outline: G(1), lw: 2.4 * U } : { fill: G(0), detail: G(1), outline: G(blink ? 0.45 : 1), lw: 2.4 * U };
         }
-      } else if (e.team === 'ally') {
-        P = { fill: G(0), detail: G(0.9), outline: G(0.9), lw: 1.6 * U };
+      } else if (e.team === 'ally' || PZ.AI.turned(s, e)) {
+        // black: it isn't after you (a blow of its can still catch you). Your raised allies, and any enemy turned on its
+        // own: fooled, provoked, parried or lured. Asked every frame, so it is white again the moment it turns back.
+        P = flash ? { fill: G(1), detail: G(0), outline: G(1), lw: 1.6 * U } : { fill: G(0), detail: G(0.9), outline: G(0.9), lw: 1.6 * U };
       } else if (e.body === 'shade') {
         P = flash ? { fill: G(1), detail: G(0), outline: G(1), lw: U } : { fill: G(0.3), detail: G(0), outline: G(0.85), lw: 1.2 * U, eye: G(1) };
       } else if (e.body === 'hollow') {
@@ -2537,7 +2539,7 @@
         }
         if (pr.hook) {
           // the Gravedigger's grapnel, its heavy chain back to the thrower's fist (yours: dimmer)
-          const col = G(pr.team === 'enemy' ? 1 : 0.75), o = PZ.Game.entityById(s, pr.ownerId, true), R = 15;
+          const col = G(pr.team !== 'player' ? 1 : 0.75), o = PZ.Game.entityById(s, pr.ownerId, true), R = 15;
           if (o) {
             const ox = V.lerp(o.px, o.x, alpha), oy = V.lerp(o.py, o.y, alpha), h = PZ.Rigs.diggerHand(o, o.r), c = Math.cos(o.facing), sn = Math.sin(o.facing);
             PZ.Rigs.heavyChain(ctx, ox + c * h.x - sn * h.y, oy + sn * h.x + c * h.y, x - ux * 0.25 * R, y - uy * 0.25 * R, R, col);
@@ -2562,7 +2564,7 @@
         const tx = x - ux * 26, ty = y - uy * 26;
         ctx.strokeStyle = G(0.55); ctx.lineWidth = pr.r * 1.2;
         ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(x, y); ctx.stroke();
-        if (pr.team === 'enemy') {
+        if (pr.team !== 'player') { // solid: it can hit you (an ally's can too); hollow: yours
           ctx.fillStyle = G(1); ctx.beginPath(); ctx.arc(x, y, pr.r, 0, TAU); ctx.fill();
         } else {
           ctx.fillStyle = '#000'; ctx.strokeStyle = G(1); ctx.lineWidth = 2 * U;
