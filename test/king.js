@@ -252,6 +252,29 @@ const strike = (s, h, n) => G.damage(s, h, n || 2, s.player, 0, -1, 0, { atk: tr
   check('  and a blow then lands double', hp0 - h2.hp === 4, 'took ' + (hp0 - h2.hp));
 }
 {
+  // his thrust ends in his next attack at once (like the Mother's lurch): the sentence if you're close, else blades
+  const follow = (far) => {
+    const s = kingFloor();
+    const h = king(s);
+    h.hp = Math.floor(h.maxHp * 2 / 3);
+    run(s, invincible(s), () => s.king.form === 2 && !(h.stunT > 0), 600);
+    quiet(s); s.projs.length = 0;
+    const p = s.player;
+    let thrusting = false, after = null, rested = false;
+    run(s, () => {
+      p.invuln = 1;
+      if (!thrusting) { p.x = p.px = h.x; p.y = p.py = Math.min(s.arena.H - 30, h.y + 380); if (h.pattern === 'thrust' && h.state === 'strike') thrusting = true; }
+      else if (far && h.state === 'strike') { p.x = p.px = h.x < 640 ? 1200 : 80; p.y = p.py = h.y; } // out of reach as it lands
+      if (thrusting && h.pattern === 'thrust' && h.state === 'recover') rested = true; // (a breather: no follow-up)
+      if (thrusting && h.pattern !== 'thrust') after = (rested ? 'after a rest: ' : '') + h.pattern + ':' + h.state;
+      return { wait: true };
+    }, () => after !== null || s.t > 12, 4000);
+    return after;
+  };
+  check('his thrust ends in his sentence at once if you are close', follow(false) === 'cut:windup', follow(false));
+  check('  in his crown of blades if you are not', follow(true) === 'blades:windup', follow(true));
+}
+{
   // the crown of blades: out, then back to him
   const s = kingFloor();
   const h = king(s);

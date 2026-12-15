@@ -17,7 +17,8 @@
   const B = PZ.BODIES;
 
   const NECRO = {
-    hp: 8, beastHp: 22, knightHp: 8, // his own HP is only for his last breath; the forms have their own
+    hp: 8, beastHp: 30, knightHp: 32, // his own HP is only for his last breath; the forms have their own (the King the tankiest)
+    spareOwn: true, // his spells (soul-fire, his bursts) pass through his own dead: his carriers fall only to you
     champWindup: 1.25, // his champions' wind-ups, on top of the Bone King's (bal.kingWindupMul): over 1 is slower
     // the steed's charge, gentler than the King's own: a longer wind-up whose aim stops following you halfway
     // through (lock: its fraction), so there's time to step out of the line; a slower dash (strike: s for its
@@ -35,17 +36,17 @@
     },
     // soul-fire from his lantern: a fan of bolts that fly on living time (they don't wait for you). Three go where
     // you are; two go where you're going (lead: s ahead of your motion), so a plain sidestep runs into them.
-    bolt: { every: [0, 2.8, 0, 0, 3.6], // (none while a champion stands: there he uses his newest art instead)
+    bolt: { every: [0, 2.8, 0, 0, 2.6], // (none while a champion stands: there he uses his newest art instead)
             tell: 0.75, n: [0, 3, 5, 5, 5], spread: [0, 0.26, 0.22, 0.22, 0.22], lead: 0.45, speed: [0, 230, 300, 300, 300], r: 8, life: 4.5 },
     // Each phase teaches him one more art, and he keeps them. While a champion stands he uses only the newest, slowly.
     // II · GRAVE HANDS: he points, and rings open on the floor where you are and where you're heading. They close on
     //      world time, like every raise (still, you freeze them; walking out runs their clock), and hands burst out.
-    hands: { from: 2, every: [0, 0, 10, 0, 7], first: 3, tell: 0.6, n: 3, r: 46, close: 1.1, ahead: 0.55, dmg: 1, knock: 260, cap: 6 },
+    hands: { from: 2, every: [0, 0, 8, 0, 5], first: 3, tell: 0.6, n: 4, r: 46, close: 1.1, ahead: 0.55, dmg: 1, knock: 260, cap: 6 },
     // III · THE LANTERN'S SWEEP: he lifts the lantern; a beam sweeps a fan of the floor on living time. Pillars block it.
-    sweep: { from: 3, every: [0, 0, 0, 14, 9], first: 6, tell: 0.9, arc: 1.9, reach: 400, time: 1.5, dmg: 2, knock: 300 },
+    sweep: { from: 3, every: [0, 0, 0, 11, 6.5], first: 6, tell: 0.9, arc: 1.9, reach: 400, time: 1.5, dmg: 2, knock: 300 },
     // IV · SOUL-SNATCH: his own soul leaves the lantern and hunts you on living time. If it touches your host, it tears
     //      you out of it (a bare spirit, it passes through). Parried, it flies home and hits him hard.
-    snatch: { from: 4, every: [0, 0, 0, 0, 12], first: 2.5, tell: 0.8, speed: 165, turn: 2.2, r: 12, life: 3.6, parryDmg: 3 },
+    snatch: { from: 4, every: [0, 0, 0, 0, 8], first: 2.5, tell: 0.8, speed: 185, turn: 2.2, r: 12, life: 3.6, parryDmg: 3 },
     // the mass raise: a crowd out of the floor at once (the rings wait on world time, like every raise)
     crowd: { first: 10, every: 21, tell: 1.3, n: [0, 4, 4, 3, 3], cap: 7, bodies: ['rat', 'rat', 'hound', 'leech', 'archer', 'brute', 'bomber', 'hound'] },
     champ: { tell: 1.0, delay: 1.7 }, // his kneel before the ring, and the ring's wait (world s)
@@ -395,6 +396,7 @@
       for (const an of angs) {
         const pr = Gm.spawnProj(s, ox, oy, an, speed, k.r, 1, 'enemy', n.id, 120);
         pr.life = k.life; pr.live = true; pr.soul = true; // living time: it flies whether you move or not
+        pr.spareOwn = NECRO.spareOwn;
       }
       Gm.ev(s, 'soulfire', { x: ox, y: oy, ang: a, id: n.id });
     } else if (c.kind === 'hands') hands(s);
@@ -409,8 +411,9 @@
       Gm.ev(s, 'snatch', { x: n.x, y: n.y - 30, id: n.id, pid: pr.id });
     } else if (c.kind === 'flare') {
       N.flareCd = NECRO.flare.cd;
-      if (carried(N)) Gm.blast(s, n.x, n.y, NECRO.pal.retort.R, 1, 340, n, 'enemy', n.id, { spare: (t) => t.carrier !== undefined });
-      else Gm.blast(s, n.x, n.y, NECRO.flare.R, 1, 340, n, 'enemy', n.id);
+      const spare = NECRO.spareOwn ? (t) => t.team === 'enemy' : (t) => t.carrier !== undefined;
+      if (carried(N)) Gm.blast(s, n.x, n.y, NECRO.pal.retort.R, 1, 340, n, 'enemy', n.id, { spare });
+      else Gm.blast(s, n.x, n.y, NECRO.flare.R, 1, 340, n, 'enemy', n.id, NECRO.spareOwn ? { spare } : undefined);
     } else crowd(s);
   }
   // a crowd out of the floor: rings at the hall's spawn places, away from you (bodies for you, no essence)

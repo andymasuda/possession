@@ -30,6 +30,32 @@ function toPhase(s, ph) {
   if (ph >= 4) { G.damage(s, N.champ, 999, s.player, 0, -1, 0, {}); run(s, safe(s), () => N.phase >= 4, 2000); }
 }
 
+// ---------------------------------------------------------------- his dead are spared his spells
+{
+  // a soul-fire bolt loosed straight through one of his dead (out on the open floor, asleep: it holds still)
+  const s = necroFloor('brute', 30), N = s.necro;
+  const c = G.makeEntity(s, 'brute', 300, 650, 'enemy'); G.computeAtk(s, c); c.asleep = true;
+  const hp0 = c.hp;
+  const pr = G.spawnProj(s, c.x - 60, c.y, 0, 300, NC.bolt.r, 1, 'enemy', N.unit.id, 120);
+  pr.life = 1; pr.live = true; pr.soul = true; pr.spareOwn = NC.spareOwn;
+  run(s, safe(s), () => !pr.alive || pr.x > c.x + 80, 400);
+  check('his soul-fire passes through his dead (his carriers fall only to you)', c.alive && c.hp === hp0 && pr.x > c.x + 40, 'hp ' + c.hp + '/' + hp0 + ' alive=' + c.alive);
+  // parried, the bolt is yours: then it hits them
+  const q = G.spawnProj(s, c.x - 60, c.y, 0, 300, NC.bolt.r, 1, 'enemy', N.unit.id, 120);
+  q.life = 1; q.live = true; q.soul = true; q.spareOwn = NC.spareOwn;
+  q.team = 'player'; q.ownerId = s.player.id; q.atk = true; // (parried: game.js claimBolt)
+  run(s, safe(s), () => !q.alive, 400);
+  check('  a bolt you turned does hit them', c.hp < hp0 || !c.alive, 'hp ' + c.hp + '/' + hp0);
+}
+{
+  // his burst when a carrier falls, and on foot his flare: they spare every one of his dead
+  const s = necroFloor('brute', 30), N = s.necro, n = N.unit;
+  const foe = G.makeEntity(s, 'hound', n.x + 40, n.y, 'enemy'); G.computeAtk(s, foe);
+  const hp0 = foe.hp;
+  G.blast(s, n.x, n.y, NC.flare.R, 1, 340, n, 'enemy', n.id, { spare: (t) => t.team === 'enemy' });
+  check('  his burst spares his dead (a hound beside him)', foe.alive && foe.hp === hp0, 'hp ' + foe.hp);
+}
+
 // ---------------------------------------------------------------- arrival
 {
   const s = necroFloor('brute', 9), N = s.necro, n = N.unit;

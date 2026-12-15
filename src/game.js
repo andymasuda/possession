@@ -1442,6 +1442,7 @@
       if (!dead) {
         for (const t of s.entities) {
           if (!canHit(pr.team, pr.ownerId, t)) continue;
+          if (pr.spareOwn && pr.team === 'enemy' && t.team === 'enemy') continue; // the Necromancer's soul-fire passes through his dead (parried, it is yours: it hits them)
           if (V.dist2(t.x, t.y, pr.x, pr.y) <= (t.r + pr.r) ** 2) {
             const sp = Math.sqrt(pr.vx * pr.vx + pr.vy * pr.vy) || 1;
             // a parrying spirit sends bolts back at whoever loosed them

@@ -132,6 +132,8 @@ function playRun(seed, tier, opts) {
           for (const ev of s.events) {
             if (ev.type === 'bossphase' && !(ev.phase in ns.at)) { ns.at[ev.phase] = s.realT; if (ev.phase === 2) ns.reraised = s.necro.reraised || 0; }
             if (ev.type === 'hit' && ev.player) ns.dmg[ph] = (ns.dmg[ph] || 0) + ev.amount;
+            // his carriers in the procession: who kills them (you, or his own dead and his soul-fire)
+            if (ev.type === 'death' && ph === 1) { const c = s.entities.find((o) => o.id === ev.id); if (c && c.carrier !== undefined) { const k = ev.byPlayer ? 'you' : ev.byEnemy ? 'enemy' : 'other'; NST.carrierKills = NST.carrierKills || {}; NST.carrierKills[k] = (NST.carrierKills[k] || 0) + 1; } }
           }
         }
         // BOSSTIME=1: when each boss phase turns and when the boss falls, in real seconds from the floor's start

@@ -296,6 +296,7 @@
     crack: { fuse: 0.6, w: 30 },
     crawl: { speed: 120, revive: 0.3, away: 260, roll: 0.7 }, // at its last wound the crown rolls `away` from you, past it
     maxProjs: 60, // shards, blades and storms never flood the floor
+    thrustFollow: true, // the risen King's thrust ends in his next attack at once: the sentence close in, else his blades
   };
   const FORM_LINES = {
     2: ['THE KING RISES', 'parry his sentence: all three blows break his guard'],
@@ -574,6 +575,12 @@
     switch (h.pattern) {
       case 'cut': kingBegin(s, h, 'counter'); break;
       case 'counter': kingBegin(s, h, 'cleave'); break;
+      case 'thrust': { // like the Mother's lurch: no breather after it
+        if (!KING.thrustFollow || !s.player.alive) break;
+        const p = s.player, d = V.dist(p.x, p.y, h.x, h.y) - p.r - h.r;
+        if (d < 170) { h.poise = 3; h.noReel = true; kingBegin(s, h, 'cut'); } else kingBegin(s, h, 'blades');
+        break;
+      }
       case 'pounce': case 'pounce2':
         if (h.pounces > 0) { h.pounces--; kingBegin(s, h, 'pounce2'); }
         else { G.blast(s, h.x, h.y, 120, 2, 300, h, 'enemy', h.id); G.ev(s, 'beastland', { x: h.x, y: h.y }); }
