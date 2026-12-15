@@ -1,5 +1,5 @@
 // Perks, relics, curses. Each modifies the run's `mods` object; game.js reads the flags.
-// Perks marked parry: true only work if you parry; drafts favour them once you do (run.js synergyWeight).
+// Perks marked parry: true only work if you parry (drafts don't weight them; the sim bot skips them if it doesn't parry).
 // Builds come from three layers:
 //   1. Archetype tags (hopper/anchor/puppeteer/wraith/carnage). Owning 3 perks of one tag
 //      awakens its RESONANCE: a rule-breaking capstone.

@@ -95,7 +95,7 @@
     return o;
   }
 
-  // Bodies the run has recently lived in (form perks for their shapes are favoured)
+  // Bodies the run has recently lived in
   function recentBodies(run) {
     const out = {};
     if (run.carry && run.carry.body && run.carry.body !== 'spirit') out[run.carry.body] = true;
@@ -104,21 +104,13 @@
     return out;
   }
 
-  // Draft weighting: rarity × synergy. Archetypes you've started on come up more often
-  // (until their resonance is awake), and forms that fit bodies you're using come up more.
-  function synergyWeight(run, q) {
-    const tags = run.mods.tags;
-    let w = 1;
-    const have = tags[q.tag] || 0;
-    if (PZ.RESONANCE[q.tag]) w *= have >= PZ.RES_AT ? 1.25 : 1 + run.bal.draftTagWeight * have;
-    if (q.kind) {
-      const fits = PZ.formBodies(q.kind);
-      const rec = recentBodies(run);
-      if (fits.some((b) => rec[b])) w *= 2;
-    }
-    // parry perks come up once you have been parrying this run, and rarely if you haven't
-    if (q.parry) w *= run.parry && run.parry.ok > 0 ? 0.7 : 0.35;
-    return w;
+  // Drafts are weighted by rarity alone: nothing leans toward your build, your bodies or your parrying.
+  // (Removed 2026-12-14: the archetype lean, x1.25 once resonant, x2 for forms fitting a recent body,
+  // and parry perks at x0.7 / x0.35.) formFits is kept for the sim bot's drafting.
+  function formFits(run, q) {
+    if (!q.kind) return false;
+    const rec = recentBodies(run);
+    return PZ.formBodies(q.kind).some((b) => rec[b]);
   }
 
   // An elite floor's draft is a normal one whose first eliteRareSlots cards are sure to be rare.
@@ -137,7 +129,7 @@
         if (kind === 'relic') return 1;
         if (rareOnly && q.rarity !== 'rare') return 0;
         if ((tagN[q.tag] || 0) >= 2) return 0.0001; // keep drafts varied
-        return (q.rarity === 'rare' && !rareOnly ? run.bal.draftRareWeight : 70) * synergyWeight(run, q);
+        return (q.rarity === 'rare' && !rareOnly ? run.bal.draftRareWeight : 70);
       });
       out.push(p.id);
       tagN[p.tag] = (tagN[p.tag] || 0) + 1;
@@ -209,7 +201,7 @@
     const stock = [];
     const rng = stream(run, 'shrine|' + (rolls || 0));
     while (stock.length < 2 && pool.length) {
-      const p = rng.weighted(pool, (q) => synergyWeight(run, q) * (q.rarity === 'rare' ? run.bal.shrineRareWeight : 1));
+      const p = rng.weighted(pool, (q) => (q.rarity === 'rare' ? run.bal.shrineRareWeight : 1));
       stock.push(p.id); pool.splice(pool.indexOf(p), 1);
     }
     return { stock, bought: {}, rolls: rolls || 0 };
@@ -281,7 +273,7 @@
     const gifts = [];
     if (relics.length) gifts.push(rng.pick(relics).id);
     while (gifts.length < run.bal.pactOffers && perks.length) {
-      const p = rng.weighted(perks, (q) => synergyWeight(run, q));
+      const p = rng.pick(perks);
       gifts.push(p.id); perks.splice(perks.indexOf(p), 1);
     }
     const out = [];
@@ -306,6 +298,6 @@
     newRun, recomputeMods, beginFloor, endFloor, makeDraft, takePerk, makeDoors, chooseDoor,
     makeShrine, shrineReroll, shrineBuy, shrineMend, shrinePurge, shrinePrice, makePact, takePact, refusePact, finishRestRoom,
     canOssuaryMend, ossuaryClaim, ossuaryEssence,
-    score, actOf, isBossFloor, resonanceInfo, synergyWeight,
+    score, actOf, isBossFloor, resonanceInfo, formFits,
   };
 })();

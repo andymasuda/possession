@@ -34,7 +34,7 @@ function value(run, id) {
   if (id === 'tongue') v = 0.3 + (parrying() ? 1.0 : 0) + (run.perks.indexOf('riposte') >= 0 ? 1.5 : 0) + (run.carry && run.carry.body === 'warden' ? 1.0 : 0) + (shoots ? 1.0 : 0);
   const ri = PZ.Run.resonanceInfo(run, id);
   if (ri && !ri.awake) v += ri.completes ? 3 : ri.have === 1 ? 0.8 : 0.3; // resonances are the big payoffs
-  if (p.kind) v *= PZ.Run.synergyWeight(run, p) >= 2 ? 1.3 : 0.6; // forms only matter in fitting bodies
+  if (p.kind) v *= PZ.Run.formFits(run, p) ? 1.3 : 0.6; // forms only matter in fitting bodies
   if (p.tag === 'economy') v *= Math.max(0.2, 1 - (run.floor - 1) / (run.bal.floors - 1)); // essence matters less late
   if (TAGW[p.tag] !== undefined) v *= TAGW[p.tag];
   return v;
