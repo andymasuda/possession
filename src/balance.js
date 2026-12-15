@@ -122,7 +122,7 @@
     shrineRareWeight: 0.5, // rares are stocked half as often as commons
     pactOffers: 3, // bargains on the table (one is a relic, when one is left)
     pactRefuseEssence: 3, // walking away isn't wasted
-    draftTagWeight: 0.67, // drafts: each perk you hold of an archetype makes its perks this much likelier (x1.67, x2.34) until its resonance wakes (was 0.75)
+    draftTagWeight: 0, // drafts: each perk you hold of an archetype makes its perks this much likelier until its resonance wakes (0: off, offers don't lean toward your build; was 0.67, 0.75)
     ossuaryMend: 2, // ossuary reward: heal your host...
     ossuaryEssence: 3, // ...or take essence (act I; scales by act like shrine prices)
     revenantHpMax: 3, // revenant: +1 HP per perk it carried, up to this
