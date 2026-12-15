@@ -173,9 +173,19 @@ const keepTime = () => ({ wait: true });
   check('move during the flicker (watching it) and it holds where it was', st.blink && st.x === x0, 'blink pending=' + !!st.blink);
 }
 {
-  // the Waking reaps after a charge when you are close
+  // its first charge of the fight comes alone
   const s = twinsFloor();
   const wk = waking(s); still(s).wakeIn = 1e9;
+  wk.x = wk.px = s.player.x; wk.y = wk.py = s.player.y - 250; wk.cd = 0;
+  const evs = [];
+  run(s, () => { s.player.invuln = 1; s.player.x = 640; s.player.y = 600; return keepTime(); }, () => wk.charges === 1 && wk.state === 'recover', 3000, evs);
+  const d = V.dist(wk.x, wk.y, s.player.x, s.player.y) - wk.r - s.player.r;
+  check('the Reaper\'s first charge comes alone: no reap after it, however close you are', wk.charges === 1 && d < 150 && wk.pattern === 'charge', 'gap ' + d.toFixed(0) + ', ' + wk.pattern);
+}
+{
+  // after that, the Waking reaps after a charge when you are close
+  const s = twinsFloor();
+  const wk = waking(s); still(s).wakeIn = 1e9; wk.charges = 1;
   wk.x = wk.px = s.player.x; wk.y = wk.py = s.player.y - 250; wk.cd = 0;
   const evs = [];
   run(s, () => { s.player.invuln = 1; s.player.x = 640; s.player.y = 600; return keepTime(); }, () => evs.filter((e) => e.type === 'strike' && e.id === wk.id).length >= 2 || s.t > 8, 3000, evs);

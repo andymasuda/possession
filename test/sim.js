@@ -22,6 +22,14 @@ for (const k in process.env) if (k.startsWith('KING_') && k.slice(5) in PZ.Bosse
 for (const k in process.env) if (k.startsWith('NECRO_') && k.slice(6) in PZ.Necro.NECRO) PZ.Necro.NECRO[k.slice(6)] = JSON.parse(process.env[k]);
 // WATCH_<key>=<json> overrides the Still's watching rule (WATCH_pace=0.5)
 for (const k in process.env) if (k.startsWith('WATCH_') && k.slice(6) in PZ.Bosses.WATCH) PZ.Bosses.WATCH[k.slice(6)] = JSON.parse(process.env[k]);
+// GRAB_<key> / BLINK_<key>=<json> override the Widow's reach and her flicker (GRAB_reach=24)
+for (const k in process.env) if (k.startsWith('GRAB_') && k.slice(5) in PZ.Bosses.GRAB) PZ.Bosses.GRAB[k.slice(5)] = JSON.parse(process.env[k]);
+for (const k in process.env) if (k.startsWith('BLINK_') && k.slice(6) in PZ.Bosses.BLINK) PZ.Bosses.BLINK[k.slice(6)] = JSON.parse(process.env[k]);
+// BODY_<body>_<key>=<json> overrides a number of a body (BODY_mother_hp=55, BODY_brute_speed=140); BODY_<body>_atk_<key>
+// one of its attack (BODY_rat_atk_windup=0.6)
+for (const k in process.env) { const m = /^BODY_([A-Za-z]+)_(atk_)?([A-Za-z]+)$/.exec(k); if (m && PZ.BODIES[m[1]]) { const o = m[2] ? PZ.BODIES[m[1]].attack : PZ.BODIES[m[1]]; if (o && m[3] in o) o[m[3]] = JSON.parse(process.env[k]); } }
+// SUMMARY=1: one JSON line at the end for test/lab.js (with the Necromancer's phases and the boss fight lengths)
+if (process.env.SUMMARY) { process.env.NECROSTAT = process.env.NECROSTAT || '1'; process.env.BOSSTIME = process.env.BOSSTIME || '1'; }
 // LV_<perk>=<number> sets that perk's number at every level (LV_reach=1.5), to try values: test/sweep.js uses it
 for (const k in process.env) if (k.startsWith('LV_') && (PZ.PERK_BY_ID[k.slice(3)] || {}).levels) for (const l of PZ.PERK_BY_ID[k.slice(3)].levels) l.v = parseFloat(process.env[k]);
 // same overrides as the ?parry...= URL params, from the environment (parryHost=false node test/sim.js)
@@ -66,6 +74,7 @@ const HST = {};
 const NST = {};
 const BT = {}; // BOSSTIME: per act, boss fight lengths and phase turns in real seconds
 let maxCombo = 0;
+const SUM = { deep: [], realS: 0, essLeft: 0, offered: {}, taken: {}, perkRuns: {}, perkWins: {}, floorCauses: {} };
 // TRACE=1: a hash of the floor every 120 steps (tools/watch.html?trace=1 prints the same, to find where two engines part)
 function traceHash(s) { let h = 0; for (const e of s.entities) if (e.alive) h = (h * 31 + Math.round(e.x * 100) + Math.round(e.y * 100) * 7 + e.hp) | 0; return h; }
 function playRun(seed, tier, opts) {
@@ -85,6 +94,8 @@ function playRun(seed, tier, opts) {
     const d = PZ.Run.makeDraft(run, kind);
     if (!d.length) return;
     const id = pol.draft(run, d, kind);
+    for (const o of d) SUM.offered[o] = (SUM.offered[o] || 0) + 1;
+    if (id) SUM.taken[id] = (SUM.taken[id] || 0) + 1;
     if (id) PZ.Run.takePerk(run, id); else run.essence += run.bal.skipDraftEssence;
   };
   // STARTFLOOR=N: draft a build for floors 1..N-1 (relics on boss floors), then begin at floor N in a fresh host
@@ -115,6 +126,10 @@ function playRun(seed, tier, opts) {
       if (o) PZ.Run.takePact(run, o); else PZ.Run.refusePact(run);
       PZ.Run.finishRestRoom(run);
     } else {
+      if (type === 'ossuary') { // (its level comes before its crowd)
+        const up = PZ.Run.makeOssuary(run);
+        if (up.length) { const id = pol.ossuary(run, up); PZ.Run.upgradePerk(run, id); const k = id + ' ' + PZ.Run.perkLevel(run, id); UPC[k] = (UPC[k] || 0) + 1; UPC.n++; }
+      }
       const s = PZ.Run.beginFloor(run);
       const bot = makeBot(s);
       let steps = 0;
@@ -193,6 +208,7 @@ function playRun(seed, tier, opts) {
       }
       for (const e of s.entities) if (e.alive) log.hash = (log.hash * 31 + Math.round(e.x * 10) + Math.round(e.y * 10)) | 0;
       log.floors.push({ floor: run.floor, type, t: s.t, outcome: s.outcome });
+      SUM.realS += s.realT;
       const fs_ = FS[run.floor] || (FS[run.floor] = { n: 0, t: 0, ej: 0, dmg: 0, enemies: 0, kills: 0, toll: 0 });
       fs_.n++; fs_.t += s.t; fs_.ej += s.stats.ejections; fs_.dmg += s.stats.damageTaken; fs_.kills += s.stats.kills; fs_.toll += s.dreadTolled ? 1 : 0;
       if (s.outcome === 'dead') run.autopsy = PZ.Autopsy.snapshot(s);
@@ -216,12 +232,7 @@ function playRun(seed, tier, opts) {
       }
       const r = PZ.Run.endFloor(run, s);
       if (r === 'dead' || r === 'victory') break;
-      if (r === 'ossuary') {
-        PZ.Run.ossuaryMend(run);
-        const up = PZ.Run.makeOssuary(run);
-        if (up.length) { const id = pol.ossuary(run, up); PZ.Run.upgradePerk(run, id); const k = id + ' ' + PZ.Run.perkLevel(run, id); UPC[k] = (UPC[k] || 0) + 1; UPC.n++; }
-      }
-      if (r === 'draft' || r === 'draft-rare' || r === 'relic') takeDraft(r);
+      if (r === 'draft' || r === 'draft-rare' || r === 'relic' || r === 'ossuary') takeDraft(r); // (an ossuary: a smaller hand)
     }
     const doors = PZ.Run.makeDoors(run);
     const pref = process.env.DOORPREF;
@@ -237,7 +248,7 @@ function playRun(seed, tier, opts) {
   const misses = PZ.Autopsy.nearMisses(run, run.autopsy, { best: 6, score: 1 }, []);
   log.autopsy = PZ.Autopsy.epitaph(run, run.autopsy) + (misses.length ? '  | ' + misses.join(' | ') : '');
   log.morgue = PZ.Autopsy.morgue(run);
-  if (!log.autopsy || /undefined|NaN/.test(log.autopsy + log.morgue)) errors.push('autopsy text: ' + log.autopsy + ' / ' + log.morgue);
+  if (!log.autopsy || /undefined|NaN/.test(log.autopsy + log.morgue + PZ.Autopsy.tip(run, run.autopsy))) errors.push('autopsy text: ' + log.autopsy + ' / ' + log.morgue);
   return { run, errors, log };
 }
 
@@ -316,6 +327,10 @@ for (let i = 0; i < RUNS; i++) {
   catch (err) { errCount++; errSamples.add('CRASH ' + err.stack.split('\n').slice(0, 3).join(' | ')); continue; }
   const { run, errors, log } = res;
   for (const e of errors) { errCount++; errSamples.add(e); }
+  SUM.deep.push(run.outcome === 'victory' ? FLOORS + 1 : run.deathFloor);
+  SUM.essLeft += run.essence || 0;
+  for (const id of run.perks.concat(run.relics)) { SUM.perkRuns[id] = (SUM.perkRuns[id] || 0) + 1; if (run.outcome === 'victory') SUM.perkWins[id] = (SUM.perkWins[id] || 0) + 1; }
+  if (run.outcome !== 'victory') { const fc = SUM.floorCauses[run.deathFloor] || (SUM.floorCauses[run.deathFloor] = {}); fc[run.deathCause] = (fc[run.deathCause] || 0) + 1; }
   // per act: runs that entered it, and runs that beat its boss (acts skipped by STARTFLOOR don't count)
   for (let a = 1; a <= 3; a++) {
     if (L * a < parseInt(process.env.STARTFLOOR || '1', 10)) continue;
@@ -383,6 +398,15 @@ if (process.env.REVENANT) console.log('revenant: met', REV.met, ' slain', REV.sl
 if (process.env.DEEDHIST) for (const id in DEEDH) console.log('  ' + id.padEnd(10), JSON.stringify(DEEDH[id]));
 console.log('autopsy samples:');
 for (const a of autopsySamples) console.log('  ', a);
+if (process.env.SUMMARY) {
+  const reach = {}; for (const f in FS) reach[f] = FS[f].n;
+  const necro = { fights: 0, died: {}, len: {} };
+  for (const k in NST) { const m = /^(died|timeout|won) in (\d)$/.exec(k); if (!m) continue; necro.fights += NST[k]; if (m[1] !== 'won') necro.died[m[2]] = (necro.died[m[2]] || 0) + NST[k]; }
+  if (NST.ph) for (let ph = 1; ph <= 4; ph++) necro.len[ph] = NST.ph[ph].map((x) => +x.toFixed(1));
+  const bossT = {}; for (const a in BT) bossT[a] = BT[a].won.map((x) => +x.toFixed(0));
+  console.log('SUMMARY ' + JSON.stringify({ runs: SUM.deep.length, wins, bad: errCount + timeouts, deep: SUM.deep, deaths, reach, causes, floorCauses: SUM.floorCauses, necro: necro.fights ? necro : undefined, bossT,
+    realMin: +(SUM.realS / 60).toFixed(2), essLeft: SUM.essLeft, offered: SUM.offered, taken: SUM.taken, perkRuns: SUM.perkRuns, perkWins: SUM.perkWins }));
+}
 console.log('invariant errors:', errCount);
 for (const e of [...errSamples].slice(0, 8)) console.log('  ', e);
 if (errCount) process.exitCode = 1;

@@ -1,0 +1,219 @@
+// Scripted scenarios for the rules around a fight: glints, held parries, frenzy, named deaths, the numbers of the
+// perks that were raised together, the ossuary's draft, the Graves. Usage: node test/rules.js
+const { PZ, G, STEP, setup, enemy, run, remaining, has, check, grant, summary } = require('./harness');
+const V = PZ.V, BASE = PZ.BALANCE_BASE;
+const ids = (evs, type, id) => evs.filter((e) => e.type === type && (id === undefined || e.id === id));
+const bossFloor = (floor, body) => {
+  const r = PZ.Run.newRun('rules-' + floor, 0);
+  r.floor = floor; r.nextType = 'boss'; if (body !== 'spirit') r.carry = { body, hp: 9, maxHp: 9, elite: null, rot: 0 };
+  const s = PZ.Run.beginFloor(r);
+  s.startPhase = false; if (body === 'spirit') s.husks.length = 0;
+  return s;
+};
+
+// ---------------------------------------------------------------- glints
+{
+  // a bolt glints as it comes due, wherever it was loosed from
+  const s = setup('brute'), a = enemy(s, 'archer', 420, 0), evs = [];
+  G.beginAttack(s, a, Math.PI);
+  let at = null;
+  run(s, () => ({}), () => { if (at === null && has(evs, 'glint')) at = s.t; return s.player.hp < s.player.maxHp; }, 900, evs);
+  const g = ids(evs, 'glint');
+  check('a bolt from across the room glints once, in flight', g.length === 1 && g[0].bolt === true, g.length + ' glints');
+  check('  ' + BASE.parryCueLead + ' s before it lands', at !== null && Math.abs(s.t - at - BASE.parryCueLead) < 0.04, (s.t - at).toFixed(3) + ' s');
+}
+{
+  // point-blank, the archer itself glints, and its bolt doesn't glint again
+  const s = setup('brute'), a = enemy(s, 'archer', 70, 0), evs = [];
+  G.beginAttack(s, a, Math.PI);
+  run(s, null, () => s.player.hp < s.player.maxHp, 900, evs);
+  check('  from close by the archer glints instead, once', ids(evs, 'glint', a.id).length === 1 && ids(evs, 'glint').length === 1, ids(evs, 'glint').length + ' glints');
+}
+{
+  const s = setup('brute'), a = enemy(s, 'archer', 420, 0), evs = [];
+  G.spawnProj(s, a.x, a.y + 60, Math.PI, 420, 5, 1, 'enemy', a.id); // (it passes 60 px below you)
+  run(s, null, () => s.t > 1.5, 900, evs);
+  check('  one that will miss you does not', !has(evs, 'glint'));
+}
+{
+  const s = setup('brute'), d = enemy(s, 'digger', 200, 0), evs = [];
+  G.beginAttack(s, d, Math.PI);
+  run(s, null, () => has(evs, 'hooked'), 900, evs);
+  check('a Gravedigger\'s hook glints', ids(evs, 'glint').length === 1);
+}
+{
+  // a glint answered in a person's time is a parry: click 0.2 s after it
+  const s = setup('spirit'), a = enemy(s, 'archer', 420, 0), evs = [];
+  G.beginAttack(s, a, Math.PI);
+  let at = null;
+  run(s, () => { if (at === null && has(evs, 'glint')) at = s.realT; return at !== null && s.realT - at >= 0.2 && s.realT - at < 0.21 ? { parry: true } : {}; }, () => has(evs, 'deflect') || s.outcome, 900, evs);
+  check('  clicking 0.2 s after the glint parries it', has(evs, 'deflect') && !s.outcome);
+}
+{
+  // the King's cleave: a line fixed at its start
+  const at = (y) => {
+    const s = bossFloor(12, 'brute'); s.entities = s.entities.filter((e) => e.isPlayer || e.body === 'necro'); s.arena.obstacles.length = 0;
+    const h = G.makeEntity(s, 'kingRisen', 300, 400, 'enemy'), evs = []; h.scripted = true; h.cd = 99;
+    const p = s.player; p.x = p.px = 520; p.y = p.py = 400;
+    PZ.Bosses.kingBegin(s, h, 'cleave'); p.y = p.py = 400 + y;
+    run(s, () => { p.invuln = 1; s.necro.boltT = s.necro.crowdT = 99; return {}; }, () => h.state !== 'windup', 900, evs);
+    return ids(evs, 'glint', h.id).length;
+  };
+  check('the King\'s cleave glints if you stand in its line', at(0) === 1 && at(200) === 0, 'in it ' + at(0) + ', out of it ' + at(200));
+}
+{
+  // the Widow's hands
+  const s = bossFloor(8, 'brute'), [wk, st] = s.bossUnits, p = s.player, evs = [];
+  wk.alive = false; st.wakeIn = 0; st.grabCd = 0; st.x = st.px = p.x + p.r + st.r + 20; st.y = st.py = p.y;
+  run(s, null, () => has(evs, 'glint') || has(evs, 'grab'), 900, evs);
+  check('the Widow\'s hands glint before they close', ids(evs, 'glint', st.id).length === 1 && !has(evs, 'grab'));
+  run(s, (q, i) => (i === Math.round(0.2 / STEP) ? { parry: true } : {}), () => has(evs, 'grab'), 400, evs);
+  check('  and a parry refuses them', has(evs, 'deflect') && p.alive && p.body === 'brute', 'body ' + s.player.body);
+}
+
+// ---------------------------------------------------------------- a parry pressed in frozen time
+{
+  const still = (s) => run(s, () => ({ wait: false }), () => s.timeScale < 0.01, 400);
+  const s = setup('spirit'), evs = [];
+  still(s);
+  run(s, (q, i) => (i === 0 ? { wait: false, parry: true } : { wait: i > 12 }), () => has(evs, 'parry'), 60, evs);
+  check('a parry pressed in frozen time waits, and goes live as the world moves', has(evs, 'parry') && !has(evs, 'toostill'));
+  const s2 = setup('spirit'), ev2 = [];
+  still(s2);
+  run(s2, (q, i) => ({ wait: false, parry: i === 0 }), null, Math.round((BASE.parryHold + 0.2) / STEP), ev2);
+  run(s2, null, null, 60, ev2);
+  check('  but not for long: after ' + BASE.parryHold + ' s it is refused', has(ev2, 'toostill') && !has(ev2, 'parry'));
+}
+
+// ---------------------------------------------------------------- frenzy
+{
+  const ratio = (floor, type, perk) => {
+    const r = PZ.Run.newRun('fz', 0); r.floor = floor; r.nextType = type;
+    const s = PZ.Run.beginFloor(r); if (perk) { PZ.Run.takePerk(r, perk); s.mods = r.mods; }
+    return G.frenzy(s);
+  };
+  check('against a bare spirit wind-ups are shorter; less so on act I\'s floors', ratio(2, 'combat') === BASE.frenzyMulAct1 && ratio(6, 'combat') === BASE.frenzyMul, ratio(2, 'combat') + ' / ' + ratio(6, 'combat'));
+  check('  (not before the Mother)', ratio(4, 'boss') === BASE.frenzyMul);
+  check('  Calm Dead takes a third of it back', Math.abs(1 - ratio(6, 'combat', 'calm') - (1 - BASE.frenzyMul) * 2 / 3) < 1e-9, ratio(6, 'combat', 'calm').toFixed(3));
+}
+
+// ---------------------------------------------------------------- deaths with a name
+{
+  const dead = (floor, hit) => {
+    const s = bossFloor(floor, 'spirit'); s.player.invuln = 0; hit(s);
+    const run = s.run; run.outcome = 'dead'; run.autopsy = PZ.Autopsy.snapshot(s);
+    return { run, s, text: PZ.Autopsy.epitaph(run, run.autopsy) };
+  };
+  const necro = (s) => s.necro.unit;
+  const hands = dead(12, (s) => G.damage(s, s.player, 1, necro(s), 0, 1, 0, { cause: 'the grave\'s hands' }));
+  check('the grave hands are named on the death screen', /by the Necromancer's grave hands/.test(hands.text), hands.text);
+  const beam = dead(12, (s) => G.damage(s, s.player, 1, necro(s), 0, 1, 0, { cause: 'his lantern' }));
+  check('  his lantern too', /the Necromancer's lantern/.test(beam.text), beam.text);
+  const widow = dead(8, (s) => G.damage(s, s.player, 1, s.bossUnits[1], 0, 1, 0, { cause: 'the Widow' }));
+  check('  and the Widow', /by the Widow/.test(widow.text), widow.text);
+  const steed = dead(12, (s) => G.damage(s, s.player, 1, G.makeEntity(s, 'kingBeast', 300, 300, 'enemy'), 0, 1, 0, { atk: true }));
+  check('  the steed is the King\'s Steed, not the King', /by the King's Steed/.test(steed.text) && steed.s.deathCause === 'The King\'s Steed', steed.text);
+  check('  (in the old fight that body is the King)', G.nameOf({ finalBoss: 'king' }, 'kingBeast') === 'The Bone King');
+  const own = dead(4, (s) => G.damage(s, s.player, 1, G.makeEntity(s, 'rat', 300, 300, 'ally'), 0, 1, 0, { atk: true }));
+  check('  a blow from your own ally says so', /by your own Rat/.test(own.text), own.text);
+  const meta = { bodyStats: {} };
+  PZ.Meta.recordBodies(meta, own.run);
+  check('    and is not counted as a death to Rats', !meta.bodyStats.rat || !meta.bodyStats.rat.killedBy);
+}
+{
+  // a vengeful body's last bolts are its own, though it is gone
+  const s = setup('spirit'), v = enemy(s, 'hound', 120, 0, 'vengeful');
+  G.kill(s, v, null);
+  check('a dead enemy\'s bolts remember whose they were', s.projs.length === 8 && s.projs.every((pr) => pr.srcBody === 'hound'), s.projs.map((pr) => pr.srcBody).join(','));
+}
+
+// ---------------------------------------------------------------- perks raised together
+{
+  const s = setup('brute'); grant(s, 'vamp'); s.player.hp = 1;
+  const hp = [];
+  for (let i = 0; i < 4; i++) { G.kill(s, enemy(s, 'rat', 300, 100 * i - 150), s.player); hp.push(s.player.hp); }
+  check('Gorge: every ' + BASE.gorgeEvery + 'nd kill of your host\'s heals it 1', hp.join() === '1,2,2,3', hp.join());
+}
+{
+  const left = (hp, dx) => {
+    const s = setup('spirit'); grant(s, 'chain');
+    const e = enemy(s, 'brute', dx, 0); e.hp = hp;
+    s.husks.push({ id: 900, body: 'rat', elite: null, x: 640, y: 400, facing: 0, r: 11, t: 2, max: 2 });
+    G.possess(s, s.husks[0]);
+    return e.alive;
+  };
+  check('Chain Husk kills an enemy with 2 HP, not 3, and only close by', !left(2, 150) && left(3, 150) && left(2, 400));
+}
+{
+  const s = setup('spirit'); grant(s, 'swift', 'fresh');
+  s.husks.push({ id: 900, body: 'rat', elite: null, x: 640, y: 400, facing: 0, r: 11, t: 2, max: 2 });
+  G.possess(s, s.husks[0]);
+  check('Swift Possession: ' + BASE.swiftGrace + ' s of grace; Fresh Start: ' + BASE.freshPause + ' s without rot', s.player.invuln === BASE.swiftGrace && s.player.rotPause === BASE.freshPause);
+}
+{
+  // Stand Fast and Misdirect, off one parry
+  const s = setup('brute'); grant(s, 'standfast', 'misdirect');
+  const b = enemy(s, 'brute', 70, 0), p = s.player, o = enemy(s, 'brute', 70, 130); o.asleep = true;
+  p.hp = 2; p.rot = 5; G.beginAttack(s, b, Math.PI);
+  const evs = run(s, () => (remaining(b) < 0.06 ? { parry: true } : {}), () => p.parryHit, 600);
+  check('Stand Fast: a host\'s parry heals it and starts its rot over', has(evs, 'deflect') && p.hp === 2 + BASE.standFastHeal && p.rot < 0.1, 'hp ' + p.hp + ' rot ' + p.rot.toFixed(2));
+  check('Misdirect: what you parry fights its own for ' + BASE.misdirectTime + ' s', b.misdirected && Math.abs(b.provokeT - BASE.misdirectTime - BASE.parryStagger) < 0.1, 'provokeT ' + b.provokeT.toFixed(1));
+  o.hp = o.maxHp; const hp0 = o.hp; G.damage(s, o, 1, b, 1, 0, 0, { atk: true });
+  check('  with +' + BASE.misdirectDmg + ' damage', hp0 - o.hp === 1 + BASE.misdirectDmg, 'took ' + (hp0 - o.hp));
+}
+{
+  const s = setup('brute'); grant(s, 'echo');
+  const e = enemy(s, 'brute', 90, 0); e.maxHp = e.hp = 40; e.stunT = 99; e.anchored = true;
+  run(s, (q, i) => ({ attack: i === 1, ax: 800, ay: 400 }), () => s.t > 1.5, 600);
+  const lost = 40 - e.hp, own = s.player.atk.dmg;
+  check('Echo: the ghost deals ' + BASE.echoDmg, lost === own + BASE.echoDmg, 'lost ' + lost + ' (your blow ' + own + ')');
+}
+{
+  const r = PZ.Run.newRun('ward', 0);
+  check('Ward is a relic: never in a draft or a shrine', PZ.PERK_BY_ID.ward.rarity === 'relic' && PZ.RELICS.some((p) => p.id === 'ward') && !PZ.PERKS.some((p) => p.id === 'ward'));
+  PZ.Run.takePerk(r, 'marked');
+  check('Marked adds 2 elites; Thin Veil takes a second off husks', r.mods.extraElites === 2 && (PZ.Run.takePerk(r, 'thinveil'), r.mods.huskTimeAdd === -1));
+}
+
+// ---------------------------------------------------------------- the ossuary
+{
+  const r = PZ.Run.newRun('oss', 0), d = PZ.Run.makeDraft(r, 'ossuary');
+  check('an ossuary is followed by a draft of ' + BASE.ossuaryDraft, d.length === BASE.ossuaryDraft && new Set(d).size === d.length, d.join());
+  check('  (the same one if asked again)', PZ.Run.makeDraft(r, 'ossuary').join() === d.join());
+}
+
+// ---------------------------------------------------------------- the Graves
+{
+  const b = (t) => PZ.balanceFor(t);
+  check('Graves: husks first, then fewer bodies, then rot', b(1).huskTime === 1.8 && b(1).rotMul === 1 && b(2).startHusks === 2 && b(2).rotMul === 1 && b(3).rotMul === 1.25);
+  const w = (t, k) => (k === 'act' ? b(t).windupMulByAct[2] / BASE.windupMulByAct[2] : b(t)[k] / BASE[k]);
+  const all = (t, x) => ['act', 'kingWindupMul', 'reaperWindupMul'].every((k) => Math.abs(w(t, k) - x) < 1e-9);
+  check('  wind-ups shorten in two steps: 8% at Grave 5, 15% from Grave 8, bosses and all', all(4, 1) && all(5, 0.92) && all(7, 0.92) && all(8, 0.85) && all(10, 0.85), w(10, 'act').toFixed(3));
+  check('  every Grave changes something, and keeps what came before', PZ.TIERS.every((t, i) => !i || JSON.stringify(Object.assign(b(i), { tier: 0 })) !== JSON.stringify(Object.assign(b(i - 1), { tier: 0 }))) && b(10).draftSize === 2 && b(10).dreadDelay === 20 && b(10).finalHpMul === 1.25);
+}
+
+// ---------------------------------------------------------------- the words on screen: one term for each thing
+{
+  const texts = [];
+  const add = (from, list, get) => { for (const o of list) for (const x of [].concat(get(o))) if (x) texts.push([from + ' ' + (o.id || o.name || ''), x]); };
+  add('perk', PZ.PERKS.concat(PZ.RELICS, PZ.CURSES), (p) => (p.levels ? p.levels.map((l) => l.desc) : p.desc));
+  add('resonance', Object.values(PZ.RESONANCE), (r) => r.desc);
+  add('nature', PZ.NATURES, (n) => n.desc);
+  add('deed', PZ.DEEDS, (d) => d.hint);
+  add('grave', PZ.TIERS, (g) => g.desc);
+  add('elite', Object.values(PZ.ELITES), (e) => e.desc);
+  add('body', PZ.ROSTER.map((b) => PZ.BODIES[b]), (b) => b.desc);
+  add('boss', [1, 2, 3].map((a) => ({ name: PZ.Bosses.NAMES[a], d: PZ.Bosses.DESCS[a] })), (b) => b.d);
+  const USE = [ // [a word that drifted, the one to use]
+    [/\bstrikes?\b|\bstruck\b/i, 'attack / hit'], [/\bbursts?\b/i, 'explode'], [/\bhurt\b(?! the Bone King| him)|\bsafe\b|\bgrace\b/i, 'hit / invulnerable'],
+    [/\bslay|\bslain\b|\bfalls\b(?!, reach)/i, 'kill'], [/\bmend|\bpurge/i, 'heal / remove'], [/\bbare spirit|\bghost\b/i, 'spirit'], [/\brecharge/i, 'cooldown'],
+    [/\bthe way\b/i, 'portal'], [/\bejects?\b|\bejection\b/i, 'your host dies'], [/\bfurther\b/i, 'farther'], [/\bsealed\b/i, 'locked'], [/—/, 'a full stop'],
+  ];
+  const bad = [];
+  for (const [from, x] of texts) for (const [re, use] of USE) if (re.test(x)) bad.push(from + ': "' + x + '" (use ' + use + ')');
+  check('descriptions use one term for each thing (' + texts.length + ' texts)', !bad.length, bad.join(' | '));
+  const long = texts.filter(([, x]) => x.length > 150).map(([from, x]) => from + ' ' + x.length);
+  check('  and none is longer than 150 letters', !long.length, long.join(', '));
+}
+
+summary('rule scenarios');

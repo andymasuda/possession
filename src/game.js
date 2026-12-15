@@ -99,6 +99,15 @@
     return b.team === 'enemy';
   }
 
+  // Frenzy: how much shorter an enemy's wind-up is against a bare spirit (act I's ordinary floors go easier; Calm Dead
+  // takes a third of it back)
+  function frenzy(s) {
+    const f = s.act === 1 && !s.boss ? s.bal.frenzyMulAct1 : s.bal.frenzyMul;
+    return s.mods.calmDead ? f + (1 - f) / 3 : f;
+  }
+  // a body's name in this fight (the unthroned King and the Necromancer's steed share a body)
+  function nameOf(bal, body) { return body === 'kingBeast' && bal.finalBoss === 'king' ? B.kingRisen.name : B[body] ? B[body].name : body; }
+
   // ------------------------------------------------------------------ events
   function ev(s, type, o) { o = o || {}; o.type = type; s.events.push(o); return o; }
 
@@ -146,7 +155,7 @@
     }
     const base = opts.base !== undefined ? opts.base : amount;
     if (src && src.team === 'enemy' && t.team === 'enemy' && m.discord) amount *= 2;
-    if (src && src.misdirected && src.provokeT > 0 && t.team === 'enemy' && t !== src) amount += 1; // Misdirect
+    if (src && src.misdirected && src.provokeT > 0 && t.team === 'enemy' && t !== src) amount += s.bal.misdirectDmg; // Misdirect
     // attack bonuses: only direct hits from your host's own attacks
     if (opts.atk && src && src.isPlayer && t.team === 'enemy') {
       if (m.grudge) amount += Math.min(2, s.hostFloors);
@@ -190,8 +199,9 @@
       t.hp = 0;
       t.alive = false;
       s.outcome = 'dead';
-      s.deathCause = src ? (B[src.body] ? B[src.body].name : src.body) : opts.cause || 'the dark';
-      s.killer = src && B[src.body] ? { body: src.body, elite: src.elite || null, revenant: src.revenant || null } : null;
+      // (own: a body of yours did it; how: the blow's own name, where it has one: 'his lantern', 'a blast')
+      s.deathCause = src ? nameOf(s.bal, src.body) : opts.cause || 'the dark';
+      s.killer = src && B[src.body] ? { body: src.body, elite: src.elite || null, revenant: src.revenant || null, own: srcTeam === 'ally' || srcTeam === 'player', how: opts.cause || null } : null;
       s.hitStop = Math.max(s.hitStop, 0.12);
       ev(s, 'spiritdeath', { x: t.x, y: t.y, dirx, diry, id: t.id });
       return true;
@@ -263,7 +273,8 @@
     return true;
   }
 
-  // opts: { small: corpse-bloom-sized burst, shock: knockback wave (not an explosion) }
+  // opts: { small: corpse-bloom-sized burst, shock: knockback wave (not an explosion), atk: somebody's own attack (a
+  // Bomber's: your attack perks apply to it) }
   function blast(s, x, y, R, dmg, knock, src, team, skipId, opts) {
     opts = opts || {};
     ev(s, 'blast', { x, y, R, small: !!opts.small, shock: !!opts.shock, player: team === 'player' });
@@ -275,7 +286,7 @@
       if (opts.spare && opts.spare(t)) continue; // (a caster's own: the Necromancer's burst spares his carriers)
       if (!V.circleInCircle(t.x, t.y, t.r, x, y, R)) continue;
       const a = Math.atan2(t.y - y, t.x - x);
-      damage(s, t, dmg, src, Math.cos(a), Math.sin(a), knock, { team, cause: 'a blast' });
+      damage(s, t, dmg, src, Math.cos(a), Math.sin(a), knock, { team, cause: 'a blast', atk: !!opts.atk });
     }
     if (team === 'player' && s.mods.shrapnel && !opts.small) { // (Grand Entrance's shockwave counts too)
       for (let i = 0; i < 6; i++) {
@@ -345,7 +356,7 @@
     if (src && src.alive && src.def.healOnKill) { src.hp = Math.min(src.maxHp, src.hp + src.def.healOnKill); ev(s, 'heal', { id: src.id, x: src.x, y: src.y }); }
     if (src && src.isPlayer && m.gorge) {
       s.gorgeCount++;
-      if (s.gorgeCount % 3 === 0 && src.hp < src.maxHp) { src.hp++; ev(s, 'heal', { id: src.id, x: src.x, y: src.y }); }
+      if (s.gorgeCount % s.bal.gorgeEvery === 0 && src.hp < src.maxHp) { src.hp++; ev(s, 'heal', { id: src.id, x: src.x, y: src.y }); }
     }
     // death effects
     if (e.def.deathBlast && !e.noDeathBlast) {
@@ -465,10 +476,10 @@
     s.parryCd = 0;
     const host = p.body !== 'spirit';
     const m = s.mods;
-    if (m.spite) s.spiteReady = true; // En Garde (id spite): your next strike, in this body or the next one, deals +2
+    if (m.spite) s.spiteReady = true; // En Garde (id spite): your next strike, in this body or the next one, deals more
     if (host) {
       p.cd = 0; p.reaperReady = false; // the counter: your next attack is ready now
-      if (m.standFast) { p.rot = 0; ev(s, 'heal', { id: p.id, x: p.x, y: p.y }); }
+      if (m.standFast) { p.rot = 0; p.hp = Math.min(p.maxHp, p.hp + b.standFastHeal); ev(s, 'heal', { id: p.id, x: p.x, y: p.y }); }
     }
     // consecutive parries climb (world time: standing still keeps the streak)
     s.parryChain = s.t - (s.parryLastT === undefined ? -99 : s.parryLastT) < 3 ? (s.parryChain || 0) + 1 : 1;
@@ -491,7 +502,7 @@
       src.state = 'move'; src.st = 0; src.cd = Math.max(src.cd, stun);
       src.stunT = stun;
       if (!src.def.unkillable && src.team !== 'ally') {
-        src.provokeT = (m.misdirect ? 6 : 3) + stun;
+        src.provokeT = (m.misdirect ? b.misdirectTime : 3) + stun;
         if (m.misdirect) src.misdirected = true;
       }
     } else if (!src.noReel) bossReel(s, src); // (the risen King does not reel from one parried blow: his poise does)
@@ -534,17 +545,27 @@
     if (!s.bal.parryCue || !p.alive || s.startPhase || (p.body !== 'spirit' && !s.bal.parryHost)) return;
     for (const e of s.entities) {
       if (!e.alive || e.isPlayer || e.state !== 'windup' || e.glinted || !e.atk) continue;
-      const a = e.atk, d = V.dist(e.x, e.y, p.x, p.y) - p.r - e.r;
-      const reach = a.kind === 'arc' ? a.R : a.kind === 'dash' ? a.dist : a.kind === 'blast' || a.kind === 'detonate' ? a.R : a.kind === 'ring' ? a.r1 : 0;
+      const a = e.atk, d = V.dist(e.x, e.y, p.x, p.y) - p.r - e.r, bolt = a.kind === 'shot' || a.kind === 'hook';
+      const reach = a.kind === 'arc' ? a.R : a.kind === 'dash' ? a.dist : a.kind === 'blast' || a.kind === 'detonate' ? a.R : a.kind === 'ring' ? a.r1 : a.kind === 'cleave' ? a.dist : bolt ? a.range || 0 : 0;
       if (!reach || d > reach + 20) continue;
       // one that isn't after you (an ally, or an enemy turned on its own) glints only if you stand in its blow's way
       if ((a.kind === 'arc' || a.kind === 'dash') && (e.team === 'ally' || PZ.AI.turned(s, e))) {
         const off = Math.abs(V.angDiff(e.adir, Math.atan2(p.y - e.y, p.x - e.x)));
         if (off > (a.kind === 'arc' ? a.half : 0.1) + Math.asin(Math.min(1, (p.r + e.r) / (d + p.r + e.r || 1)))) continue;
       }
+      if (a.kind === 'cleave' && !V.circleInCapsule(p.x, p.y, p.r, e.x, e.y, e.x + Math.cos(e.adir) * a.dist, e.y + Math.sin(e.adir) * a.dist, a.width)) continue; // (its line is fixed: it glints if you stand in it)
       let impact = a.windup * (e.wmul || 1) - e.st;
+      if (bolt) impact += Math.max(0, d) / a.projSpeed; // (from farther off, the bolt itself glints in flight: below)
       if (a.kind === 'dash') impact += Math.max(0, d) / (a.dist / a.strike);
       if (impact <= s.bal.parryCueLead) { e.glinted = true; ev(s, 'glint', { x: e.x, y: e.y, id: e.id, r: e.r }); }
+    }
+    // a bolt in flight glints as it comes due (one that would hit you where you stand; its own time: soul-fire is live)
+    for (const pr of s.projs) {
+      if (!pr.alive || pr.glinted || pr.team === 'player' || pr.ownerId === p.id || (pr.snatch && p.body === 'spirit')) continue;
+      const dx = p.x - pr.x, dy = p.y - pr.y, sp = Math.sqrt(pr.vx * pr.vx + pr.vy * pr.vy) || 1, along = (dx * pr.vx + dy * pr.vy) / sp, R = p.r + pr.r;
+      if (along <= 0 || (along - R) / sp > s.bal.parryCueLead || Math.abs(dx * pr.vy - dy * pr.vx) / sp > R) continue;
+      pr.glinted = true;
+      ev(s, 'glint', { x: pr.x, y: pr.y, id: pr.id, r: pr.r, bolt: true });
     }
   }
 
@@ -609,12 +630,12 @@
     e.facing = husk.facing;
     e.px = husk.x; e.py = husk.y;
     if (m.swiftPossess) {
-      e.invuln = 1.0;
+      e.invuln = s.bal.swiftGrace;
     } else {
       e.invuln = s.bal.possessInvuln + 0.25;
       s.possessT = s.bal.possessTime;
     }
-    if (m.freshStart) e.rotPause = 6;
+    if (m.freshStart) e.rotPause = s.bal.freshPause;
     if (m.masque) e.maskT = m.masque; // Masquerade: its kind take you for one of their own (ai.js)
     s.possessAt = s.t;
     s.husks.splice(s.husks.indexOf(husk), 1);
@@ -634,7 +655,7 @@
     if (m.entrance) blast(s, husk.x, husk.y, 125, m.entrance, 340, e, 'player', e.id, { shock: true });
     if (m.chainHusk) {
       let best = null, bd = 240;
-      for (const o of s.entities) if (o.alive && o.team === 'enemy' && o.hp <= 1 && !o.def.boss && !o.def.unkillable) {
+      for (const o of s.entities) if (o.alive && o.team === 'enemy' && o.hp <= s.bal.chainHp && !o.def.boss && !o.def.unkillable) {
         const d = V.dist(o.x, o.y, e.x, e.y);
         if (d < bd) { bd = d; best = o; }
       }
@@ -655,7 +676,7 @@
     e.momentumHit = false;
     e.strikeBonus = 0;
     if (e.retaliateReady) { e.strikeBonus = 2; e.retaliateReady = false; }
-    if (e.isPlayer && s.spiteReady) { e.strikeBonus += 2; s.spiteReady = false; } // En Garde (id spite): the strike any parry readied (it took in Counter)
+    if (e.isPlayer && s.spiteReady) { e.strikeBonus += s.bal.spiteDmg; s.spiteReady = false; } // En Garde (id spite): the strike any parry readied (it took in Counter)
     if (e.isPlayer && s.mods.momentum) {
       const sp = Math.sqrt(e.vx * e.vx + e.vy * e.vy);
       e.momentumHit = sp >= e.speed * 0.8;
@@ -666,8 +687,10 @@
   function spawnProj(s, x, y, ang, speed, r, dmg, team, ownerId, knock) {
     const p = {
       id: s.nextId++, x, y, px: x, py: y, vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed,
-      r, dmg, team, ownerId, life: 2.2, knock: knock || 60, alive: true, owner: null,
+      r, dmg, team, ownerId, life: 2.2, knock: knock || 60, alive: true, owner: null, glinted: false, srcBody: null,
     };
+    const o = entityById(s, ownerId); // (whose it was, for the death screen, once its thrower is gone)
+    if (o) p.srcBody = o.body;
     if (team === 'player' && s.mods.ricochet) { p.bounces = s.mods.ricochet; p.life *= s.mods.boltRange; } // Ricochet: every bolt you own, from any body
     s.projs.push(p);
     return p;
@@ -725,7 +748,7 @@
         for (let i = 0; i < n; i++) {
           const ang = e.adir + (i - (n - 1) / 2) * spread;
           const p = spawnProj(s, e.x + Math.cos(ang) * (e.r + 4), e.y + Math.sin(ang) * (e.r + 4), ang, a.projSpeed, a.projR, dmg, side, e.id, a.knock);
-          p.range = a.range; p.srcBody = e.body;
+          p.range = a.range; p.glinted = e.glinted;
           if (a.count > 1) p.life = a.range / a.projSpeed;
           if (e.isPlayer) p.atk = true;
         }
@@ -735,13 +758,13 @@
       case 'hook': {
         // a hook on a chain (the Gravedigger): it flies to its range; a catch drags (hookCatch)
         const p = spawnProj(s, e.x + ca * (e.r + 4), e.y + sa * (e.r + 4), e.adir, a.projSpeed, a.projR, a.dmg, side, e.id, 0);
-        p.hook = true; p.life = a.range / a.projSpeed; p.srcBody = e.body; p.bounces = 0; // (Ricochet: a hook on a chain doesn't bounce)
+        p.hook = true; p.life = a.range / a.projSpeed; p.glinted = e.glinted; p.bounces = 0; // (Ricochet: a hook on a chain doesn't bounce)
         if (e.isPlayer) p.atk = true;
         e.hookOut = true; // (its hand is empty until the hook is gone: rigs.js)
         break;
       }
       case 'blast':
-        blast(s, e.x, e.y, a.R * (e.scale || 1), a.dmg * (e.isPlayer ? s.mods.dmgMul : 1), a.knock, e, side, e.id);
+        blast(s, e.x, e.y, a.R * (e.scale || 1), a.dmg, a.knock, e, side, e.id, { atk: true });
         if (e.isPlayer) {
 
           if (s.mods.echo) s.echoes.push({ t: s.t + 0.3, kind: 'blast', x: e.x, y: e.y, R: a.R });
@@ -761,7 +784,7 @@
       }
       case 'detonate':
         e.noDeathBlast = true;
-        blast(s, e.x, e.y, a.R, a.dmg * (e.isPlayer ? s.mods.dmgMul : 1), a.knock, e, side, e.id); // (Millstone doubles your Bomber's blast)
+        blast(s, e.x, e.y, a.R, a.dmg, a.knock, e, side, e.id, { atk: true });
         kill(s, e, e, 'its own blast');
         break;
       case 'summon': {
@@ -882,9 +905,9 @@
     fireEcho(s, ec);
   }
 
-  // Echo relic: replay an attack as a ghost that deals 1 (Death Throes: its full damage)
+  // Echo relic: replay an attack as a ghost that deals bal.echoDmg (Death Throes: its full damage)
   function fireEcho(s, ec) {
-    const p = s.player, dmg = ec.dmg || 1;
+    const p = s.player, dmg = ec.dmg || s.bal.echoDmg;
     ev(s, 'echo', { kind: ec.kind, x: ec.x, y: ec.y, x1: ec.x1, y1: ec.y1, ang: ec.ang, R: ec.R, half: ec.half, w: ec.w, throes: !!ec.throes });
     const hitIf = (test) => {
       for (const t of s.entities.slice()) {
@@ -1081,7 +1104,7 @@
     while (budget > 0 && guard++ < 200) {
       const options = avail.filter((b) => B[b].cost <= budget);
       if (!options.length) break;
-      const b = rng.weighted(options, (k) => (B[k].act === act ? 1.7 : 1) * (k === 'caller' ? 0.6 : 1) * (1 + bal.formCall * Math.min(2, fit[k] || 0)));
+      const b = rng.weighted(options, (k) => (B[k].act === act ? 1.7 : 1) * (k === 'caller' ? 0.6 : 1) * (type === 'ossuary' ? Math.pow(B[k].cost, -bal.ossuaryCheap) : 1) * (1 + bal.formCall * Math.min(2, fit[k] || 0)));
       let elite = null;
       if (b !== 'rat' && (forced > 0 || rng.chance(chance))) {
         elite = rng.pick(PZ.eliteKeys(act));
@@ -1355,14 +1378,18 @@
 
     if (!p.alive) return; // detonated
     // parry: right-click / K, as a spirit or a host. A host must be between swings to parry.
-    const wantParry = input.parry;
+    // (pressed in frozen time, it is held a moment, parryHold real s: it goes live as soon as the world moves)
+    if (p.parryHold > 0) p.parryHold -= dt;
+    const wantParry = input.parry || p.parryHold > 0;
     const free = p.body === 'spirit' || (s.bal.parryHost && p.state === 'move');
     if (wantParry && free && !(s.possessT > 0) && !(s.parryCd > 0) && !parrying && canParry(s, p) && s.timeScale < s.bal.parryMinTime) {
-      // too still: time is (nearly) frozen. Refused, with a tell, and no cost
-      s.consumed.parry = true;
-      tooStill(s, p);
+      // too still: time is (nearly) frozen. Held for a moment; if the world doesn't move by then, refused, with a tell and no cost
+      if (input.parry) { s.consumed.parry = true; p.parryHold = Math.max(s.bal.parryHold, 1e-6); p.parryHeld = true; }
+    } else if (p.parryHeld && !(p.parryHold > 0) && !wantParry) {
+      p.parryHeld = false;
+      if (s.timeScale < s.bal.parryMinTime) tooStill(s, p);
     } else if (wantParry && free && !(s.possessT > 0) && !(s.parryCd > 0) && !parrying && canParry(s, p)) {
-      s.consumed.parry = true;
+      s.consumed.parry = true; p.parryHold = 0; p.parryHeld = false;
       p.parryT = p.parryMax = s.bal.parryWindow * s.mods.parryWindowMul; p.parryHit = false; // Stopped Clock: wider
       s.parryCd = s.bal.parryCooldown * s.mods.parryCdMul; // Leaden Hand: slower to come back
       if (s.run) (s.run.parry || (s.run.parry = { press: 0, ok: 0, lead: 0 })).press++;
@@ -1493,7 +1520,7 @@
                   if (s.mods.blackTongue) { pr.dmg += 1; pr.pierce = true; pr.hits = null; } // Black Tongue
                   claimBolt(s, pr, t.id);
                 } else {
-                  pr.team = 'enemy'; pr.ownerId = t.id; pr.atk = false; pr.pierce = false; pr.hits = null; pr.bounces = 0;
+                  pr.team = 'enemy'; pr.ownerId = t.id; pr.srcBody = t.body; pr.glinted = false; pr.atk = false; pr.pierce = false; pr.hits = null; pr.bounces = 0;
                 }
                 chipShield(s, t, ang);
                 ev(s, 'reflect', { x: pr.x, y: pr.y, ang });
@@ -1687,7 +1714,7 @@
 
   PZ.Game = {
     createFloor, step, makeEntity, computeAtk, applyElite, damage, kill, blast, beginAttack,
-    updateAttack, spawnProj, summonRat, fooled, raise, landRaise, cancelRaises, pendingRaises, makeHusk, canHit, ev, openPortal, possess, huskVitality, spawnRevenant,
+    updateAttack, spawnProj, summonRat, fooled, raise, landRaise, cancelRaises, pendingRaises, makeHusk, canHit, ev, openPortal, possess, huskVitality, spawnRevenant, frenzy, nameOf,
     entityById, makePlayerHost, stunAdd, leapTarget,
   };
 })();

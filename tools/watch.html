@@ -141,6 +141,10 @@
             PZ.Run.finishRestRoom(run);
             takeDoor(); continue;
           }
+          if (type === 'ossuary') { // (its level comes before its crowd)
+            const up = PZ.Run.makeOssuary(run);
+            if (up.length) { const id = pol.ossuary(run, up); PZ.Run.upgradePerk(run, id); log('Ossuary: <b>' + pname(id) + '</b> raised to level ' + PZ.Run.perkLevel(run, id) + ' <span class="dim">(of ' + up.map(pname).join(', ') + ')</span>'); }
+          }
           me.s = PZ.Run.beginFloor(run);
           bot = makeBot(me.s); steps = 0; me.pending = [];
           log('Floor ' + run.floor + ' · ' + (me.s.boss ? me.s.bossName : type), 'floor');
@@ -165,12 +169,7 @@
         if (s.outcome === 'dead') run.autopsy = PZ.Autopsy.snapshot(s);
         const r = PZ.Run.endFloor(run, s);
         if (r === 'dead' || r === 'victory') { me.done = true; return; }
-        if (r === 'ossuary') {
-          const healed = PZ.Run.ossuaryMend(run), up = PZ.Run.makeOssuary(run);
-          if (healed) log('  ossuary: host healed ' + healed);
-          if (up.length) { const id = pol.ossuary(run, up); PZ.Run.upgradePerk(run, id); log('  ossuary: <b>' + pname(id) + '</b> raised to level ' + PZ.Run.perkLevel(run, id) + ' <span class="dim">(of ' + up.map(pname).join(', ') + ')</span>'); }
-        }
-        if (r === 'draft' || r === 'draft-rare' || r === 'relic') takeDraft(r);
+        if (r === 'draft' || r === 'draft-rare' || r === 'relic' || r === 'ossuary') takeDraft(r);
         takeDoor();
         me.nextRoom();
       };

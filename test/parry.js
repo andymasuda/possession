@@ -69,7 +69,7 @@ function bomberDetonates(playerBody, at, opts) {
   const evs = run(s, (s, i) => {
     if (phase === 0 && remaining(b) <= 0.1) { phase = 1; return { wait: true }; }
     if (phase === 1) { phase = 2; return { wait: false }; } // stop: let the world freeze
-    if (phase >= 2 && phase < 60) { phase++; return phase === 50 ? { wait: false, parry: true } : { wait: false }; }
+    if (phase >= 2 && phase < 90) { phase++; return phase === 50 ? { wait: false, parry: true } : { wait: false }; }
     return { wait: true };
   }, () => !b.alive && s.t > 1.8, 900);
   check('parry while time is frozen is refused (and you die to the blast)', has(evs, 'toostill') && !has(evs, 'deflect') && s.outcome === 'dead', 'fail=' + has(evs, 'toostill') + ' outcome=' + s.outcome);
@@ -490,10 +490,10 @@ function masqueScene(perk, opts) {
 }
 {
   const r = parryBrute('spirit', ['spite']);
-  check('En Garde: a spirit parry readies +2 on your next strike', r.s.spiteReady === true && !r.br.painMark, 'ready=' + r.s.spiteReady);
+  check('En Garde: a spirit parry readies more damage on your next strike', r.s.spiteReady === true && !r.br.painMark, 'ready=' + r.s.spiteReady);
   const h = parryBrute('rat', ['spite']);
   G.beginAttack(h.s, h.p, 0);
-  check('  so does a host parry, and the next strike carries it (once)', h.p.strikeBonus === 2 && !h.s.spiteReady, 'bonus=' + h.p.strikeBonus);
+  check('  so does a host parry, and the next strike carries it (once)', h.p.strikeBonus === PZ.BALANCE_BASE.spiteDmg && !h.s.spiteReady, 'bonus=' + h.p.strikeBonus);
   const n = parryBrute('rat', []);
   check('  without En Garde, a parry readies nothing', !n.s.spiteReady);
 }
@@ -878,6 +878,24 @@ const huskAt = (s, body, dx, dy) => { const e = enemy(s, body, dx, dy || 0); G.k
     return { ax: 900, ay: 400 };
   }, () => s.player.body === 'rat' || s.t > 2, 600);
   check('  pressed in the recovery after a swing, the leap goes through', inRecover && s.player.body === 'rat', 'body=' + s.player.body);
+}
+
+{
+  // your Bomber's explosion is its attack: "your attacks" perks apply to it, and once each
+  const dealt = (...perks) => {
+    const s = setup('bomber'); grant(s, ...perks);
+    const br = enemy(s, 'brute', 50, 0); br.maxHp = br.hp = 40; br.stunT = 9;
+    run(s, () => ({ attack: true, wait: true, ax: br.x, ay: br.y }), () => s.player.body === 'spirit', 400);
+    return { n: 40 - br.hp, turned: br.provokeT > 0 };
+  };
+  const D = PZ.BODIES.bomber.attack.dmg, plain = dealt(), oss = dealt('ossify'), mill = dealt('millstone'), all = dealt('ossify', 'mercies', 'millstone');
+  check('your Bomber\'s explosion takes "+damage" perks (Ossify)', plain.n === D && oss.n === D + 1, plain.n + ' -> ' + oss.n);
+  check('  Millstone doubles it once, bonuses included', mill.n === D * 2 && all.n === (D + 2) * 2, mill.n + ', ' + all.n);
+  check('  Provoke turns whoever it hits', dealt('provoke').turned && !plain.turned);
+  const s = setup('brute'); grant(s, 'haunt', 'ossify');
+  const br = enemy(s, 'brute', 60, 0); br.maxHp = br.hp = 40;
+  G.kill(s, s.player, br, 'x');
+  check('  Haunt\'s explosion is no attack: it stays at 1', 40 - br.hp === 1, 'dealt ' + (40 - br.hp));
 }
 
 summary('parry scenarios');

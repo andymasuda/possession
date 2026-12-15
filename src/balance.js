@@ -32,6 +32,10 @@
     possessTime: 0.35, // real seconds of choreography (world frozen-ish)
     possessInvuln: 0.35,
     frenzyMul: 0.45, // enemy wind-ups vs. your exposed spirit
+    frenzyMulAct1: 0.55, // ...on act I's ordinary floors, where you are still learning to run (her boss floor keeps frenzyMul)
+    swiftGrace: 2, // Swift Possession: s of grace after you possess
+    freshPause: 10, // Fresh Start: world s rot waits after you possess
+    chainHp: 2, // Chain Husk: possessing kills the nearest enemy with this much HP or less
     swapCooldown: 8, // world seconds between host-to-host swaps (spirit possession is always free)
     carrionCut: 3, // Carrion: world seconds a husk eaten takes off the swap's recharge
 
@@ -40,7 +44,8 @@
     parryWindow: 0.125, // world seconds the parry is live (7.5 frames at 60 fps)
     parryMinTime: 0.5, // the world must be moving at least this fast (time scale) to parry: no frozen-time parries
     parryCue: true, // attackers glint (and tink) shortly before their blow lands
-    parryCueLead: 0.2, // world seconds before impact the glint fires (a warning, earlier than the window itself)
+    parryCueLead: 0.3, // world seconds before impact the glint fires: long enough to react to (it was 0.2, shorter than a person's reaction)
+    parryHold: 0.2, // real seconds a parry pressed in frozen time waits for the world to move, before it is refused
     parryRecover: 0.3, // whiffed parry: slowed, time flowing, exposed
     parryCooldown: 0.6, // between parries (refunded on success)
     parryInvuln: 0.5, // grace after a successful parry
@@ -51,6 +56,10 @@
     parrySlowmo: 0.35, // real seconds of slow world after, to make your move
     parryCharges: 0, // 0 = unlimited; N = successful parries per ejection
     parryHost: true, // hosts parry too (right-click / K); their reward is a readied counterattack
+    misdirectTime: 10, // Misdirect: world s a parried enemy fights its own side (3 without it)...
+    misdirectDmg: 2, // ...and the extra damage its blows deal them
+    spiteDmg: 3, // En Garde: your next strike after a parry
+    standFastHeal: 1, // Stand Fast: what a host's parry heals it (and its rot starts over)
     parryHostDamage: 0, // a host's parry stuns and knocks back but deals this much (the counter is yours to land)
 
     // rot
@@ -58,7 +67,9 @@
     shieldHits: 3, // a Warden's shield shatters after this many blocks...
     shieldRegrow: 4, // ...and is whole again this many world seconds after the last one (chips heal too)
     leapRange: 220, // Soul Leap: how far a host can swap
-    pyreRadius: 82, // Pyre: a fading husk's burst (Corpse Bloom's size)
+    pyreRadius: 110, // Pyre: a fading husk's burst (wider than Corpse Bloom's 82)
+    gorgeEvery: 2, // Gorge: every this many kills of your host's heal it 1
+    echoDmg: 2, // Echo: the ghost's damage
     pallbearerTime: 5, // Pallbearer: world seconds the host you left fights at your side
     hookHold: 0.4, // world seconds a Gravedigger stands still to haul in what it caught
     hookFollow: 1.2, // your Gravedigger's hook: world seconds after a catch in which your next attack is the grapnel swing
@@ -84,7 +95,8 @@
     budgetPerFloor: 2.5, // per floor of a 4-floor act (longer acts scale it, so each act's last floor stays as full)
     budgetActAdd: [0, 0, 0, 0], // extra enemy budget by act (more enemies mostly meant more essence, not more danger)
     eliteBudgetMul: 1.35,
-    ossuaryBudgetMul: 0.6,
+    ossuaryBudgetMul: 1.6, // an ossuary is a crowd: this much more to fight (and so more essence)...
+    ossuaryCheap: 1, // ...made of small bodies: each is this much (a power of its cost) likelier the cheaper it is
     windupMulByAct: [0, 1.0, 0.75, 0.58],
     eliteChanceByAct: [0, 0.0, 0.25, 0.55],
     extraElites: 0,
@@ -121,8 +133,8 @@
     shrineRareWeight: 0.5, // rares are stocked half as often as commons
     pactOffers: 3, // bargains on the table (one is a relic, when one is left)
     pactRefuseEssence: 3, // walking away isn't wasted
-    ossuaryMend: 2, // an ossuary heals your host this much...
-    ossuaryOffers: 3, // ...and offers this many of your perks, to raise one by a level (data/perks.js levels)
+    ossuaryOffers: 3, // an ossuary offers this many of your perks, to raise one by a level (data/perks.js levels)...
+    ossuaryDraft: 2, // ...before its crowd; and after it, a draft of this many cards
     revenantHpMax: 3, // revenant: +1 HP per perk it carried, up to this
     revenantEssence: 4,
     roomWeights: { combat: 45, elite: 20, shrine: 15, pact: 10, ossuary: 15 },
@@ -130,8 +142,9 @@
     // bosses
     bossExtraPattern: false,
     finalBoss: 'necro', // act III's boss: 'necro' (the Necromancer) or 'king' (the Bone King alone); ?finalBoss=king for the old fight
-    finalHpMul: 1, // the final boss's HP multiplier (Grave 10 raises it)
-    kingWindupMul: 0.85, // the Bone King's wind-ups (the other bosses keep act I's 1.0; Grave 5 shortens this too)
+    finalHpMul: 1, // the final boss's HP multiplier (Grave 9 raises it)
+    kingWindupMul: 0.85, // the Bone King's wind-ups
+    reaperWindupMul: 1, // the Reaper's (the Mother keeps act I's windupMulByAct; Graves 5 and 8 shorten all three)
 
     // relics
     lanternRadius: 160, // Grave Lantern: husks this close to you do not fade
@@ -151,18 +164,20 @@
     bellWindup: 1.0,
   };
 
+  // every wind-up in the game (floors and bosses) times k
+  function quicken(b, k) { b.windupMulByAct = b.windupMulByAct.map((v) => v * k); b.kingWindupMul *= k; b.reaperWindupMul *= k; }
   const TIERS = [
-    { name: 'Grave 0', desc: 'The standard descent.', apply: () => {} },
-    { name: 'Grave 1', desc: 'Elites appear in act I.', apply: (b) => { b.eliteChanceByAct = b.eliteChanceByAct.slice(); b.eliteChanceByAct[1] = 0.1; } },
-    { name: 'Grave 2', desc: 'Rot works 25% faster.', apply: (b) => { b.rotMul *= 1.25; } },
-    { name: 'Grave 3', desc: 'Husks last 1.8 s.', apply: (b) => { b.huskTime = 1.8; } },
-    { name: 'Grave 4', desc: 'Only 2 starting husks.', apply: (b) => { b.startHusks = 2; } },
-    { name: 'Grave 5', desc: 'Wind-ups are 15% shorter.', apply: (b) => { b.windupMulByAct = b.windupMulByAct.map((v) => v * 0.85); b.kingWindupMul *= 0.85; } },
-    { name: 'Grave 6', desc: 'The bell tolls at 30 s.', apply: (b) => { b.dreadDelay = 30; } },
-    { name: 'Grave 7', desc: 'Shrines cost 50% more. Drafts offer 2 perks.', apply: (b) => { b.shrinePerk = 9; b.shrineReroll = 3; b.shrineMend = 5; b.shrinePurge = 9; b.draftSize = 2; } },
-    { name: 'Grave 8', desc: 'Bosses gain a new pattern.', apply: (b) => { b.bossExtraPattern = true; } },
-    { name: 'Grave 9', desc: 'Ejection grace is 0.3 s.', apply: (b) => { b.ejectInvuln = 0.3; } },
-    { name: 'Grave 10', desc: '+1 elite on every floor. The final boss has 25% more HP.', apply: (b) => { b.extraElites += 1; b.finalHpMul = 1.25; } },
+    { name: 'Grave 0', desc: 'Standard difficulty.', apply: () => {} },
+    { name: 'Grave 1', desc: 'Husks last 1.8 s (was 2.5). Elites appear in act I.', apply: (b) => { b.huskTime = 1.8; b.eliteChanceByAct = b.eliteChanceByAct.slice(); b.eliteChanceByAct[1] = 0.1; } },
+    { name: 'Grave 2', desc: 'You start with 2 husks to choose from (was 3).', apply: (b) => { b.startHusks = 2; } },
+    { name: 'Grave 3', desc: 'Rot is 25% faster.', apply: (b) => { b.rotMul *= 1.25; } },
+    { name: 'Grave 4', desc: 'You choose from 2 perks (was 3). Shrines cost 50% more.', apply: (b) => { b.draftSize = 2; b.shrinePerk = 9; b.shrineReroll = 3; b.shrineMend = 5; b.shrinePurge = 9; } },
+    { name: 'Grave 5', desc: 'Enemy wind-ups are 8% shorter.', apply: (b) => quicken(b, 0.92) },
+    { name: 'Grave 6', desc: 'When your host dies, you are invulnerable for 0.3 s (was 0.5). Bosses gain an attack.', apply: (b) => { b.ejectInvuln = 0.3; b.bossExtraPattern = true; } },
+    { name: 'Grave 7', desc: '+1 elite on every floor.', apply: (b) => { b.extraElites += 1; } },
+    { name: 'Grave 8', desc: 'Enemy wind-ups are 15% shorter (was 8%).', apply: (b) => quicken(b, 0.85 / 0.92) },
+    { name: 'Grave 9', desc: 'The final boss has 25% more HP.', apply: (b) => { b.finalHpMul = 1.25; } },
+    { name: 'Grave 10', desc: 'Shades appear after 20 s (was 45).', apply: (b) => { b.dreadDelay = 20; } },
   ];
 
   function balanceFor(tier) {

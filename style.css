@@ -61,12 +61,13 @@ body { cursor: crosshair; }
 .perks .lv2, .sum-build .lv2 { margin: 0 3px; }
 .perks .lv3, .sum-build .lv3 { margin: 0 5px; }
 
-#hint { position: fixed; bottom: 14px; left: 0; right: 0; text-align: center; font-size: 11px; letter-spacing: .25em; text-transform: uppercase; pointer-events: none; z-index: 5; }
-#hint kbd { font-family: var(--mono); border: 1px solid var(--fg); padding: 1px 6px; margin: 0 2px; font-size: 10px; }
+#hint { position: fixed; bottom: 13px; left: 0; right: 0; text-align: center; font-size: 12px; letter-spacing: .16em; text-transform: uppercase; pointer-events: none; z-index: 5; }
+#hint.over { z-index: 7; }
+#hint kbd { font-family: var(--mono); border: 1px solid var(--fg); padding: 0 6px; margin: 0 2px; font-size: 11px; }
 
 /* boss bar */
 #bossbar { position: fixed; bottom: 34px; left: 50%; transform: translateX(-50%); width: min(560px, 70vw); text-align: center; font-size: 11px; letter-spacing: .4em; text-transform: uppercase; z-index: 5; pointer-events: none; }
-.boss-name { display: none; } /* name already shown in the top HUD; the gap below the arena is too tight */
+.boss-name { display: none; } /* its name and phase are in the top HUD; the gap below the arena is too tight */
 .boss-track { height: 8px; border: 1px solid var(--fg); padding: 1px; }
 .boss-fill { height: 100%; background: var(--fg); transition: width .25s var(--out); }
 .boss-cores { margin-top: 0; display: flex; gap: 8px; justify-content: center; }
@@ -155,13 +156,12 @@ body { cursor: crosshair; }
 .card .c-key { font-size: 10px; letter-spacing: .3em; margin-top: auto; }
 /* build info: resonance progress + bodies a form fits */
 .card .c-res { border-top: 1px dashed var(--fg); padding-top: 10px; display: flex; flex-direction: column; gap: 5px; }
-.c-res-row { display: flex; justify-content: space-between; align-items: center; font-size: 10px; letter-spacing: .3em; text-transform: uppercase; }
+.c-res-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; }
 .res-pips { display: flex; gap: 4px; }
 .res-pips i { width: 9px; height: 9px; border: 1px solid var(--fg); display: block; }
 .res-pips i.on { background: var(--fg); }
-.res-pips i.next { background-image: repeating-linear-gradient(-45deg, var(--fg) 0 1px, transparent 1px 3px); animation: blink 0.9s steps(2) infinite; }
-@keyframes blink { 50% { opacity: .35; } }
-.c-res-name { font-size: 11px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; }
+.res-pips i.next { background-image: repeating-linear-gradient(-45deg, var(--fg) 0 1px, transparent 1px 3px); animation: next-pip 0.9s steps(2) infinite; }
+@keyframes next-pip { 50% { opacity: .35; } }
 .c-res-desc { font-size: 10.5px; line-height: 1.5; letter-spacing: .03em; opacity: .85; }
 .card .c-res.completes { border: 1px solid var(--fg); padding: 8px; background: var(--fg); color: var(--bg); }
 .card .c-res.completes .res-pips i { border-color: var(--bg); }
@@ -188,7 +188,7 @@ body { cursor: crosshair; }
 .door .d-glyph { position: relative; font-size: 38px; width: 70px; height: 70px; display: grid; place-items: center; background: var(--bg); border: 1px solid var(--fg); border-radius: 50%; margin-bottom: auto; margin-top: 72px; }
 .door .d-name { position: relative; background: var(--bg); padding: 4px 10px; font-weight: 700; letter-spacing: .3em; font-size: 12px; text-transform: uppercase; }
 .door .d-desc { position: relative; background: var(--bg); padding: 4px 8px; font-size: 10px; letter-spacing: .05em; line-height: 1.5; text-align: center; }
-.door.ossuary .d-glyph { flex: none; margin-top: 54px; }
+.door.noted .d-glyph { flex: none; margin-top: 54px; }
 .door .d-note { position: relative; background: var(--fg); color: var(--bg); padding: 3px 8px; font-size: 10px; font-weight: 700; letter-spacing: .05em; }
 .door .d-note.none { background: var(--bg); color: var(--fg); border: 1px dashed var(--fg); font-weight: 400; }
 .door.boss { border-width: 2px; }
@@ -201,15 +201,13 @@ body { cursor: crosshair; }
 .offer .o-body { flex: 1; }
 .offer .o-name { font-weight: 700; letter-spacing: .2em; font-size: 12px; text-transform: uppercase; }
 .offer .o-desc { font-size: 11px; margin-top: 5px; line-height: 1.5; }
-.offer .o-cost { font-weight: 700; letter-spacing: .1em; }
+.offer .o-cost { font-weight: 700; letter-spacing: .1em; text-align: right; }
+.offer .o-key { font-weight: 400; font-size: 10px; margin-left: 6px; }
 .offer[disabled] { border-style: dotted; cursor: not-allowed; }
 .pact { display: flex; flex-direction: column; gap: 0; }
 .pact .offer + .offer { border-top: none; }
 
-/* ossuary: the free heal, then your perks before and after */
-.heal { display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 8px 14px; font-size: 12px; border: 1px solid var(--fg); padding: 9px 16px; background: var(--bg); }
-.heal .glyph { width: 30px; height: 30px; }
-.heal .pip.new { animation: pip-pop .6s .45s var(--spring) backwards; }
+/* ossuary: each perk on offer, as it is and as it would be */
 .raises { display: flex; flex-direction: column; gap: 12px; }
 .raise { display: grid; grid-template-columns: 1fr 40px 1.15fr; width: min(720px, 92vw); border: 1px solid var(--fg); background: var(--bg); color: var(--fg); font-family: var(--mono); text-align: left; padding: 0; cursor: pointer; transition: transform .3s var(--spring); animation: rise .5s var(--out) backwards; }
 .raise > div { padding: 14px 16px; }
@@ -237,7 +235,8 @@ body { cursor: crosshair; }
 .stats b { display: block; font-size: 20px; letter-spacing: .1em; margin-bottom: 6px; }
 .stats.three { grid-template-columns: repeat(3, minmax(150px, 1fr)); }
 .sum { gap: 22px; }
-.hook { background: var(--bg); padding: 4px 14px; font-size: 11px; letter-spacing: .16em; text-transform: uppercase; border-left: 2px solid var(--fg); max-width: 760px; text-align: center; }
+.tip { background: var(--bg); padding: 4px 14px; font-size: 12px; line-height: 1.6; letter-spacing: .04em; max-width: 760px; text-align: center; }
+.hook { line-height: 1.7; background: var(--bg); padding: 4px 14px; font-size: 11px; letter-spacing: .16em; text-transform: uppercase; border-left: 2px solid var(--fg); max-width: 760px; text-align: center; }
 .hook.big { background: var(--fg); color: var(--bg); border-left: none; padding: 6px 16px; letter-spacing: .2em; }
 .chain .lnk b { font-size: 10px; letter-spacing: .05em; }
 .sum-build { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; max-width: 560px; }
@@ -313,6 +312,7 @@ body { cursor: crosshair; }
 
 /* pause */
 .pause-help { font-size: 11px; letter-spacing: .12em; line-height: 2; text-align: center; }
+.pause-help ul { margin: 12px auto 0; padding-left: 18px; max-width: 620px; text-align: left; letter-spacing: .04em; line-height: 1.8; }
 /* build panel (pause / summary) */
 .build { width: min(820px, 94vw); display: flex; flex-direction: column; gap: 10px; background: var(--bg); }
 .b-resos { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
@@ -333,3 +333,8 @@ body { cursor: crosshair; }
 #fps.perf { white-space: pre; text-align: right; letter-spacing: .05em; line-height: 1.5; background: var(--bg); padding: 4px 6px; border: 1px solid var(--fg); }
 
 ::-webkit-scrollbar { width: 6px; } ::-webkit-scrollbar-thumb { background: var(--fg); } ::-webkit-scrollbar-track { background: var(--bg); }
+
+/* Settings > Reduce motion: nothing slides, tracks, tilts or blinks */
+body.rm *, body.rm *::before, body.rm *::after { animation-duration: .01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition-duration: .01s !important; }
+body.rm #banner.show { animation: none !important; opacity: 1; }
+body.rm #banner.show .b-title { animation: none !important; }

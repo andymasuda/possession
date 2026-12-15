@@ -6,23 +6,23 @@
   const NATURES = [
     {
       id: 'drifter', name: 'Drifter', glyph: '◌',
-      desc: 'No bargain. The spirit as it has always been.',
+      desc: 'Standard rules.',
       apply: () => {},
     },
     {
       id: 'wisp', name: 'Wisp', glyph: '≈',
-      desc: 'Your spirit moves 15% faster. Husks fade 0.8 s sooner.',
+      desc: 'Your spirit moves 15% faster. Husks last 0.8 s less.',
       apply: (m) => { m.spiritSpeedMul *= 1.15; m.huskTimeAdd -= 0.8; },
     },
     {
       id: 'tether', name: 'Tether', glyph: '⊸',
-      desc: 'Start in a Rat with +1 HP that never rots. You can\'t swap: you change bodies only when yours dies.',
+      desc: 'You start in a Rat with 2 HP that doesn\'t rot. You can\'t swap.',
       apply: (m) => { m.noSwap = true; },
       start: (run) => { run.carry = { body: 'rat', hp: 2, maxHp: 2, elite: null, rot: 0, noRot: true }; run.chain.push('rat'); run.seen.rat = true; },
     },
     {
       id: 'gravebound', name: 'Gravebound', glyph: '⚰',
-      desc: 'Husks of enemies you kill last 1.5 s longer. Husks of enemies slain any other way fade 1 s sooner.',
+      desc: 'Husks of enemies you kill last 1.5 s longer. Other husks last 1 s less.',
       apply: (m) => { m.ownHuskAdd += 1.5; m.foreignHuskSub += 1; },
     },
   ];

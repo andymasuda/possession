@@ -16,7 +16,7 @@
   const input = {
     keys: Object.create(null), mx: 0, my: 0, mouseDown: false, rightDown: false,
     attackBuf: 0, altBuf: 0, parryBuf: 0, possessBuf: 0, lastMouse: 0, kbAim: false,
-    skip: false, // (boss entrances can't be skipped: nothing sets this; the sim keeps it for the tests)
+    skip: false, // (end the boss's entrance: see App.canSkip)
   };
   const inp = { mx: 0, my: 0, ax: 0, ay: 0, attack: false, alt: false, parry: false, possess: false, wait: false, skip: false };
   const MOVE = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
@@ -30,6 +30,7 @@
     input.keys[ev.code] = true;
     if (ev.code === 'F3') { PERF = !PERF; document.getElementById('fps').classList.toggle('hidden', !PERF && !App.store.settings.fps); document.getElementById('fps').classList.toggle('perf', PERF); ev.preventDefault(); }
     if (App.state === 'play') {
+      if (!ev.repeat && App.canSkip() && (ev.code === 'Space' || ev.code === 'Enter' || ev.code === 'NumpadEnter' || ev.code === 'KeyE')) input.skip = true;
       if (ev.code === 'KeyE') input.possessBuf = 0.12;
       if (ev.code === 'KeyJ') { input.attackBuf = 0.12; input.kbAim = performance.now() - input.lastMouse > 1500; }
       if (ev.code === 'KeyK') input.parryBuf = 0.12;
@@ -50,7 +51,7 @@
   window.addEventListener('mousemove', (ev) => { input.mx = ev.clientX; input.my = ev.clientY; input.lastMouse = performance.now(); input.kbAim = false; });
   window.addEventListener('mousedown', (ev) => {
     if (App.state !== 'play') return;
-    if (ev.button === 0) { input.mouseDown = true; input.attackBuf = 0.12; }
+    if (ev.button === 0) { if (App.canSkip()) input.skip = true; input.mouseDown = true; input.attackBuf = 0.12; }
     if (ev.button === 1) { input.altBuf = 0.12; ev.preventDefault(); }
     if (ev.button === 2) { input.rightDown = true; input.parryBuf = 0.12; }
   });
@@ -139,7 +140,7 @@
 
     applySettings() {
       const st = this.store.settings;
-      document.body.className = 'pal-' + st.palette;
+      document.body.className = 'pal-' + st.palette + (st.reduceMotion ? ' rm' : '');
       document.getElementById('fps').classList.toggle('hidden', !st.fps && !PERF);
       document.getElementById('fps').classList.toggle('perf', PERF);
       PZ.Audio.setVolume(st.volume);
@@ -181,22 +182,37 @@
     },
 
     // ---- transitions: dissolve to the background color, swap, dissolve back
+    // While the old screen dissolves a second request is dropped (a double press); while the new one appears it
+    // waits its turn, so a fast choice is never lost.
     transition(fn, outT, inT) {
-      if (this.transitioning) return;
+      const T = this.trans;
+      if (T) { if (T.done && !this.transNext) this.transNext = [fn, outT, inT]; return; }
       this.transitioning = true;
-      const r = this.renderer;
-      outT = outT || 0.32; inT = inT || 0.45;
-      const t0 = performance.now();
-      const tick = () => {
-        const t = (performance.now() - t0) / 1000;
-        if (t < outT) { r.wipe = V.ease.inQuad(t / outT); requestAnimationFrame(tick); return; }
-        if (!tick.done) { tick.done = true; r.wipe = 1; fn(); }
-        if (!tick.sfx) { tick.sfx = true; PZ.Audio.uiSound('wipe'); }
-        const u = (t - outT) / inT;
-        if (u < 1) { r.wipe = 1 - V.ease.outCubic(u); requestAnimationFrame(tick); return; }
-        r.wipe = 0; this.transitioning = false;
-      };
-      requestAnimationFrame(tick);
+      this.trans = { fn, outT: outT || 0.32, inT: inT || 0.45, t0: performance.now(), done: false };
+    },
+    // once a frame, before it is drawn
+    stepTransition() {
+      const T = this.trans, r = this.renderer;
+      if (!T) return;
+      const t = (performance.now() - T.t0) / 1000;
+      if (t < T.outT) { r.wipe = V.ease.inQuad(t / T.outT); return; }
+      if (!T.done) { T.done = true; r.wipe = 1; T.fn(); PZ.Audio.uiSound('wipe'); } // (done first: fn may ask for the next one)
+      const u = (t - T.outT) / T.inT;
+      if (u < 1) { r.wipe = 1 - V.ease.outCubic(u); return; }
+      r.wipe = 0; this.trans = null; this.transitioning = false;
+      const next = this.transNext;
+      if (next) { this.transNext = null; this.transition(next[0], next[1], next[2]); }
+    },
+    // A boss's entrance plays in full the first time you meet it; after that a press ends it
+    canSkip() { const s = this.s; return !!(this.state === 'play' && s && s.intro && this.run && this.run.introSeen && this.run.introSeen[s.intro.id]); },
+    // The first runs: the parry's button, named as a blow glints
+    teachParry(s) {
+      if (this.store.runs > 3 || (this.run.parryTaught || 0) >= 6 || this.renderer.flashText) return;
+      for (const ev of s.events) if (ev.type === 'glint') {
+        this.run.parryTaught = (this.run.parryTaught || 0) + 1;
+        this.renderer.flashText = { text: 'RIGHT-CLICK TO PARRY', t: 0.8 };
+        return;
+      }
     },
 
     // ---- title with a living background
@@ -282,13 +298,15 @@
       }, 0.4, 0.6);
     },
     deedMisses(run) { return PZ.Meta.nearest(this.store.meta, run); },
-    beginFloor() {
+    // armed: an ossuary's perk is already raised
+    beginFloor(armed) {
       const run = this.run;
       const type = PZ.Run.isBossFloor(run.floor) ? 'boss' : run.nextType;
       UI.clear(); UI.keys(null);
       if (type === 'shrine') { this.state = 'menu'; this.showShrine(); return; }
       if (type === 'pact') { this.state = 'menu'; this.showPact(); return; }
-      // a boss's entrance: the whole cut, every time (skippable)
+      if (type === 'ossuary' && !armed && this.showOssuary()) return;
+      // a boss's entrance: the whole cut, every time (skippable once you have seen it)
       run.intro = 'full'; run.introSeen = PZ.Meta.introSeen(this.store.meta);
       this.s = PZ.Run.beginFloor(run);
       this.renderer.reset();
@@ -309,7 +327,7 @@
       if (s.revenant) cx.foes.revenant = true;
       if (s.revenant) {
         const rv = run.revenant;
-        UI.banner(rv.name + ' walks again', `${PZ.BODIES[rv.body].name} · fell on floor ${rv.floor} · run ${rv.runNo}`);
+        UI.banner(rv.name, `revenant · your ${PZ.BODIES[rv.body].name} from run ${rv.runNo}`);
         PZ.Audio.uiSound('resonance');
       } else if (s.boss && s.intro) {
         // its entrance shows the title on its own beat (renderer.onBanner), or when it ends if skipped before that
@@ -319,7 +337,7 @@
         setTimeout(() => UI.letterbox(false), 2600);
         this.renderer.camera.punch(0.06);
       } else if (run.floor === 1) {
-        UI.banner('Floor 1', s.player.body === 'spirit' ? 'choose your first body' : 'tethered to a ' + PZ.BODIES[s.player.body].name.toLowerCase());
+        UI.banner('Floor 1', s.player.body === 'spirit' ? 'choose a husk' : 'your host is a ' + PZ.BODIES[s.player.body].name);
       } else {
         UI.banner('Floor ' + run.floor, UI.ROOM[s.type].name);
       }
@@ -344,19 +362,16 @@
       this.transition(() => {
         UI.showHUD(false);
         this.state = 'menu';
-        if (r === 'draft' || r === 'draft-rare' || r === 'relic') {
-          const ids = PZ.Run.makeDraft(run, r);
-          ids.forEach((id) => this.codexPerk(id));
-          if (!ids.length) { this.showDoors(); return; }
-          const pick = (id) => { PZ.Run.takePerk(run, id); this.codexPerk(id); this.transition(() => this.showDoors(), 0.25, 0.35); };
-          const skip = () => { run.essence += run.bal.skipDraftEssence; this.transition(() => this.showDoors(), 0.25, 0.35); };
-          UI.draft(this, ids, r, pick, skip);
-        } else if (r === 'ossuary') {
-          const healed = PZ.Run.ossuaryMend(run), ids = PZ.Run.makeOssuary(run);
-          const on = () => this.transition(() => this.showDoors(), 0.25, 0.35);
-          UI.ossuary(this, ids, healed, (id) => { if (id) PZ.Run.upgradePerk(run, id); on(); });
-        } else this.showDoors();
+        if (r === 'draft' || r === 'draft-rare' || r === 'relic' || r === 'ossuary') this.showDraft(r);
+        else this.showDoors();
       });
+    },
+    showDraft(kind) {
+      const run = this.run, ids = PZ.Run.makeDraft(run, kind);
+      ids.forEach((id) => this.codexPerk(id));
+      if (!ids.length) { this.showDoors(); return; }
+      const on = () => this.transition(() => this.showDoors(), 0.25, 0.35);
+      UI.draft(this, ids, kind, (id) => { PZ.Run.takePerk(run, id); on(); }, () => { run.essence += run.bal.skipDraftEssence; on(); });
     },
     showDoors() {
       const run = this.run;
@@ -366,6 +381,15 @@
         PZ.Run.chooseDoor(run, t);
         this.transition(() => this.beginFloor(), 0.35, 0.55);
       });
+    },
+    // an ossuary raises a perk before its crowd (false: none can rise, so straight to the fight)
+    showOssuary() {
+      const run = this.run, ids = PZ.Run.makeOssuary(run);
+      if (!ids.length) return false;
+      this.state = 'menu';
+      UI.showHUD(false);
+      UI.ossuary(this, ids, (id) => { UI.keys(null); PZ.Run.upgradePerk(run, id); this.transition(() => this.beginFloor(true), 0.35, 0.55); });
+      return true;
     },
     showShrine() {
       const run = this.run;
@@ -436,6 +460,7 @@
     frame(dt, now) {
       const t0 = performance.now();
       const r = this.renderer;
+      this.stepTransition();
       let s = null, alpha = 1, mode = 'menu';
       if (this.state === 'title' && this.demo) {
         s = this.demo; mode = 'title';
@@ -466,8 +491,9 @@
         const cam = r.camera;
         if (!input.kbAim) { r.aimX = cam.toWorldX(input.mx * r.dpr); r.aimY = cam.toWorldY(input.my * r.dpr); }
         else { r.aimX = inp.ax; r.aimY = inp.ay; }
+        if (this.store.runs <= 3) { UI.teach(this.run, s.events); this.teachParry(s); }
         r.consume(s);
-        UI.updateHUD(s, this.run);
+        UI.updateHUD(s, this.run, !!s.intro && this.canSkip(), this.store.runs <= 3);
         // floor end
         if (s.outcome && !this.transitioning) {
           this.endT += dt;
@@ -492,7 +518,7 @@
       const dq = this.run && this.run.deeds && this.run.deeds.queue;
       if (dq && dq.length && this.state === 'play' && !this.transitioning && performance.now() - (this.bannerAt || 0) > 2800) {
         const d = PZ.DEED_BY_ID[dq.shift()];
-        UI.banner('DEED · ' + d.name.toUpperCase(), d.reward ? PZ.Meta.rewardText(d) + ' opens for your next descent' : d.hint);
+        UI.banner('DEED · ' + d.name.toUpperCase(), d.reward ? 'unlocked · ' + PZ.Meta.rewardText(d) : d.hint);
         PZ.Audio.uiSound('resonance');
         this.bannerAt = performance.now();
       }

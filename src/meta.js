@@ -6,17 +6,17 @@
   // reward kinds: nature | relic | palette (no reward = a mark in the codex)
   const DEEDS = [
     { id: 'crowded', name: 'Crowded House', hint: 'Possess 4 different bodies on one floor', goal: 4, reward: { kind: 'nature', id: 'wisp' } },
-    { id: 'grudge', name: 'Old Grudge', hint: 'Carry one host through a whole floor', goal: 2, reward: { kind: 'nature', id: 'tether' } },
-    { id: 'massacre', name: 'Massacre', hint: 'Kill 4 enemies yourself in one multi-kill', goal: 4, reward: { kind: 'nature', id: 'gravebound' } },
-    { id: 'mother', name: 'Broken Mother', hint: 'Defeat the Ossuary Mother', goal: 1, reward: { kind: 'relic', id: 'echo' } },
-    { id: 'lances', name: 'Opposite Hours', hint: 'Defeat the Reaper and the Widow', goal: 1, reward: { kind: 'relic', id: 'knell' } },
-    { id: 'gasp', name: 'Last Gasp', hint: 'Possess a husk with under 0.25 s left', goal: 1, reward: { kind: 'palette', id: 'ash' } },
-    { id: 'ascend', name: 'Ascension', hint: 'Defeat the final boss', goal: 1, reward: { kind: 'palette', id: 'moss' } },
-    { id: 'skewer', name: 'Skewered', hint: 'Kill 3 enemies with one dash', goal: 3, reward: { kind: 'palette', id: 'rust' } },
+    { id: 'grudge', name: 'Old Grudge', hint: 'Finish 2 floors in a row in the same host', goal: 2, reward: { kind: 'nature', id: 'tether' } },
+    { id: 'massacre', name: 'Massacre', hint: 'Kill 4 enemies yourself, each within 1.2 s of the last', goal: 4, reward: { kind: 'nature', id: 'gravebound' } },
+    { id: 'mother', name: 'Broken Mother', hint: 'Kill the Ossuary Mother', goal: 1, reward: { kind: 'relic', id: 'echo' } },
+    { id: 'lances', name: 'Opposite Hours', hint: 'Kill the Reaper and the Widow', goal: 1, reward: { kind: 'relic', id: 'knell' } },
+    { id: 'gasp', name: 'Last Gasp', hint: 'Possess a husk with less than 0.25 s left', goal: 1, reward: { kind: 'palette', id: 'ash' } },
+    { id: 'ascend', name: 'Ascension', hint: 'Kill the final boss', goal: 1, reward: { kind: 'palette', id: 'moss' } },
+    { id: 'skewer', name: 'Skewered', hint: 'Kill 3 enemies with one dash attack', goal: 3, reward: { kind: 'palette', id: 'rust' } },
     { id: 'feast', name: "Puppeteer's Feast", hint: 'Have 8 enemies killed by other enemies on one floor', goal: 8, reward: { kind: 'palette', id: 'verdigris' } },
-    { id: 'untouched', name: 'Untouched', hint: 'Clear an elite floor without your host being hit', goal: 1, reward: { kind: 'palette', id: 'sepia' } },
-    { id: 'rest', name: 'Laid to Rest', hint: 'Slay a revenant, the ghost of one of your deaths', goal: 1, reward: { kind: 'palette', id: 'ecto' } },
-    { id: 'guard', name: 'Unbroken Guard', hint: 'Parry 4 blows in a row, each within 3 s of the last', goal: 4, reward: { kind: 'palette', id: 'phosphor' } },
+    { id: 'untouched', name: 'Untouched', hint: 'Finish an elite floor without being hit (rot doesn\'t count)', goal: 1, reward: { kind: 'palette', id: 'sepia' } },
+    { id: 'rest', name: 'Laid to Rest', hint: 'Kill a revenant, a host from a past run', goal: 1, reward: { kind: 'palette', id: 'ecto' } },
+    { id: 'guard', name: 'Unbroken Guard', hint: 'Parry 4 times in a row, each within 3 s of the last', goal: 4, reward: { kind: 'palette', id: 'phosphor' } },
   ];
   const DEED_BY_ID = {};
   const LOCKED = {}; // reward id -> deed
@@ -95,7 +95,7 @@
     for (const b of run.chain) if (PZ.BODIES[b] && b !== 'spirit') get(b).possessed++;
     for (const b in run.bodyKills || {}) get(b).kills += run.bodyKills[b];
     const k = run.outcome === 'dead' && run.autopsy && run.autopsy.killer;
-    if (k && PZ.ROSTER.indexOf(k.body) >= 0) get(k.body).killedBy++;
+    if (k && !k.own && PZ.ROSTER.indexOf(k.body) >= 0) get(k.body).killedBy++; // (not one of your own allies)
   }
 
   // Locks: run.unlocks null = everything open (daily and custom seeds)
@@ -104,7 +104,7 @@
   function knownDone(meta) { const o = {}; for (const id in meta.deeds) if (meta.deeds[id].done) o[id] = true; return o; }
 
   function rewardText(d) {
-    if (!d.reward) return 'a mark in the codex';
+    if (!d.reward) return '';
     const r = d.reward;
     if (r.kind === 'nature') return 'Nature: ' + PZ.NATURE_BY_ID[r.id].name;
     if (r.kind === 'relic') return 'Relic: ' + PZ.PERK_BY_ID[r.id].name;

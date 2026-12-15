@@ -9,13 +9,13 @@
   const SUBTITLES = { 1: 'she births the dead', 2: 'she moves when you look away', 3: 'all the dead kneel' };
   // codex lines
   const DESCS = {
-    1: 'Rats pour from her: husks for you. She blasts close and rings you from afar; wounded, she lurches.',
-    2: 'The Reaper hunts you while you move. The Widow moves while you stand still, or look away: keep her in sight, and out of reach.',
-    3: 'Only his subjects may touch him: wear one. Parry his sentences. When the crown falls, reach it first.',
+    1: 'Her Rats leave husks. She blasts up close and fires rings from range. Below half HP, she lunges.',
+    2: 'The Reaper moves when you move. The Widow moves when you stand still or aim away from her.',
+    3: 'Only Royal hosts can hurt him. Parry all three blows to break his guard. When his crown falls, reach it first.',
   };
   // act III's boss is the Necromancer unless bal.finalBoss says 'king' (doors and the codex follow the switch)
   const NECRO_TXT = { name: 'The Necromancer', sub: 'the only living thing down here',
-    desc: 'His dead freeze when you stop; he does not. Kill his carriers, lure the King\'s steed into a pillar, parry the King he raises. At his last breath, take his body.' };
+    desc: 'He keeps moving when you stop. Kill his carriers, then the King\'s steed, then the King, then him.' };
   const isNecro = () => PZ.BALANCE_BASE.finalBoss === 'necro';
   const KING_TXT = { name: NAMES[3], sub: SUBTITLES[3], desc: DESCS[3] };
   for (const [o, k] of [[NAMES, 'name'], [SUBTITLES, 'sub'], [DESCS, 'desc']]) Object.defineProperty(o, 3, { get: () => (isNecro() ? NECRO_TXT : KING_TXT)[k], enumerable: true });
@@ -113,7 +113,7 @@
   function bossBegin(s, e, atk, pattern) {
     const p = s.player;
     e.atk = atk; e.pattern = pattern;
-    const frenzy = p.body === 'spirit' ? (s.mods.calmDead ? s.bal.frenzyMul + (1 - s.bal.frenzyMul) / 3 : s.bal.frenzyMul) : 1;
+    const frenzy = p.body === 'spirit' ? PZ.Game.frenzy(s) : 1;
     PZ.Game.beginAttack(s, e, Math.atan2(p.y - e.y, p.x - e.x), frenzy);
   }
 
@@ -141,11 +141,11 @@
   const EXCHANGE = { every: 13, tell: 0.8 };
 
   function wakingAtk(s, e, name) {
-    const wm = s.bal.windupMulByAct[1] * (e.enraged ? 0.75 : 1);
+    const wm = s.bal.reaperWindupMul * (e.enraged ? 0.75 : 1);
     switch (name) {
       case 'sweep': return { kind: 'arc', R: 118, half: 80 * Math.PI / 180, windup: 0.95 * wm, strike: 0.12, recover: 0.45, cd: 1.1, dmg: 2, knock: 320, lunge: 30 };
       case 'charge': return { kind: 'dash', dist: 340, width: 22, windup: 1.0 * wm, strike: 0.26, recover: 0.5, cd: 1.1, dmg: 2, knock: 300 };
-      // after a charge, if you're close: a full turn of the scythe
+      // after a charge (never the fight's first), if you're close: a full turn of the scythe
       case 'reap': return { kind: 'arc', R: 150, half: Math.PI, windup: 0.55 * wm, strike: 0.14, recover: 0.6, cd: 1.2, dmg: 2, knock: 360, lunge: 0 };
       // wounded, from range: a crescent of wide blades
       case 'wave': return { kind: 'shot', count: 5, spread: 0.24, range: 720, projSpeed: 320, projR: 11, windup: 0.9 * wm, strike: 0.05, recover: 0.35, cd: 1.6, dmg: 2, knock: 220 };
@@ -154,7 +154,7 @@
   function wakingBegin(s, e, name) {
     const p = s.player;
     e.atk = wakingAtk(s, e, name); e.pattern = name;
-    const frenzy = p.body === 'spirit' ? (s.mods.calmDead ? s.bal.frenzyMul + (1 - s.bal.frenzyMul) / 3 : s.bal.frenzyMul) : 1;
+    const frenzy = p.body === 'spirit' ? PZ.Game.frenzy(s) : 1;
     PZ.Game.beginAttack(s, e, Math.atan2(p.y - e.y, p.x - e.x), frenzy);
   }
   function wakingUpdate(s) {
@@ -173,7 +173,9 @@
         const a = Math.atan2(p.y - e.y, p.x - e.x), n = e.enraged && s.bal.bossExtraPattern ? 5 : 3;
         for (let i = 0; i < n; i++) G.spawnProj(s, e.x, e.y, a + (i - (n - 1) / 2) * 0.22, 420, 6, 1, 'enemy', e.id, 90);
       }
-      if (V.dist(p.x, p.y, e.x, e.y) - p.r - e.r < 150) wakingBegin(s, e, 'reap');
+      // its first charge of the fight comes alone: you see the charge before you learn what can follow it
+      e.charges = (e.charges || 0) + 1;
+      if (e.charges > 1 && V.dist(p.x, p.y, e.x, e.y) - p.r - e.r < 150) wakingBegin(s, e, 'reap');
     }
   }
 
@@ -244,6 +246,8 @@
     if (st.grabT > 0) {
       // reaching: if you are still in reach when its hands close, it tears you out of your body
       st.grabT += sdt * mul;
+      // (a glint before its hands close, as every blow has: a parry refuses it)
+      if (s.bal.parryCue && !st.glinted && d < GRAB.reach + 12 && (GRAB.windup - st.grabT) / mul <= s.bal.parryCueLead) { st.glinted = true; G.ev(s, 'glint', { x: st.x, y: st.y, id: st.id, r: st.r }); }
       if (st.grabT >= GRAB.windup) {
         st.grabT = 0; st.grabCd = 1.0;
         const torn = d < GRAB.reach + 12;
@@ -252,7 +256,7 @@
       }
       return;
     }
-    if (d < GRAB.reach && !(st.grabCd > 0)) { st.grabT = 1e-4; G.ev(s, 'grabwindup', { x: st.x, y: st.y, id: st.id }); return; }
+    if (d < GRAB.reach && !(st.grabCd > 0)) { st.grabT = 1e-4; st.glinted = false; G.ev(s, 'grabwindup', { x: st.x, y: st.y, id: st.id }); return; }
     if (st.stillFor >= (wounded ? BLINK.atWounded : BLINK.at) && !(st.blinkCd > 0) && d > GRAB.reach + 60) {
       // behind you: on your far side from where it stands now
       const r = p.r + st.r + GRAB.reach * 0.6;
@@ -299,8 +303,8 @@
     thrustFollow: true, // the risen King's thrust (the old fight only: the Necromancer's King burrows instead) ends in his next attack at once: the sentence close in, else his blades
   };
   const FORM_LINES = {
-    2: ['THE KING RISES', 'parry his sentence: all three blows break his guard'],
-    3: ['THE CROWN FALLS', 'lure the beast into the pillars'],
+    2: ['THE KING RISES', 'parry all three blows to break his guard'],
+    3: ['THE CROWN FALLS', 'lure the steed into a pillar to stun it'],
   };
   const DECREES = {
     rows: 'BY RANK', checker: 'BY HALVES', hunt: 'SEIZE THEM', cross: 'NO QUARTER',
@@ -530,7 +534,7 @@
       case 'decree': {
         if (K.form === 1) {
           decree(s, s.rng.pick(['rows', 'checker', 'hunt', 'cross']));
-          if (s.bal.bossExtraPattern) decree(s, 'hunt'); // Grave 8: two at once
+          if (s.bal.bossExtraPattern) decree(s, 'hunt'); // Grave 6: two at once
         } else decree(s, s.rng.chance(0.5) ? 'hunt' : 'cross');
         break;
       }
@@ -550,7 +554,7 @@
           G.damage(s, t, a.dmg, h, ca, sa, a.knock, { atk: true });
           if (h.state !== 'strike') break; // parried hard enough to break his guard
         }
-        // the cleave leaves a crack in the floor that bursts a moment later (Grave 8: it forks)
+        // the cleave leaves a crack in the floor that bursts a moment later (Grave 6: it forks)
         K.cracks.push({ x0, y0, x1, y1, w: KING.crack.w, t: 0, fuse: KING.crack.fuse });
         if (s.bal.bossExtraPattern) {
           for (const sd of [-1, 1]) {
@@ -655,7 +659,7 @@
       const d = V.dist(x, y, p.x, p.y);
       if (d > bd) { bd = d; c.tx = x; c.ty = y; }
     }
-    phaseTurn(s, h, 4, 'IT CRAWLS FOR THE CROWN', 'strike it, or reach the crown first');
+    phaseTurn(s, h, 4, 'IT CRAWLS FOR THE CROWN', 'kill it, or reach the crown first');
   }
   function crawlUpdate(s, h, wdt) {
     const G = PZ.Game, K = s.king, c = K.crown, p = s.player;
@@ -675,7 +679,7 @@
       h.hp = Math.max(1, Math.round(h.maxHp * KING.crawl.revive));
       G.ev(s, 'crownrise', { x: h.x, y: h.y, id: h.id });
       h.recrowned = true;
-      phaseTurn(s, h, 5, 'HE IS CROWNED AGAIN', 'one last time');
+      phaseTurn(s, h, 5, 'HE IS CROWNED AGAIN', '');
       return;
     }
     const a = Math.atan2(c.y - h.y, c.x - h.x), step = KING.crawl.speed * wdt;
@@ -748,10 +752,10 @@
     if (s.necro) return PZ.Necro.hint(s);
     const K = s.king;
     if (!K) return '';
-    if (K.crawl) return 'Strike it, or reach the crown first';
-    if (K.form === 1) return 'Only a royal body can wound him · kill his court and wear it · <kbd>Right-click</kbd> parry his lance home, and his wave';
-    if (K.form === 2) return '<kbd>Right-click</kbd> parry his sentence · all three blows break his guard';
-    return 'Lure the beast into a pillar · the pillar breaks and stuns it';
+    if (K.crawl) return 'Kill it, or reach the crown first';
+    if (K.form === 1) return 'Only Royal hosts can hurt him · kill his court for their husks';
+    if (K.form === 2) return 'Parry all three blows to break his guard';
+    return 'Lure the steed into a pillar to stun it';
   }
 
   function allDead(s) {
@@ -779,7 +783,7 @@
         u.enraged = true;
         u.speed *= 1.3;
         PZ.Game.computeAtk(s, u);
-        phaseTurn(s, u, 3, u.body === 'waking' ? 'THE REAPER RAGES' : 'THE WIDOW RAGES', u.body === 'waking' ? 'it is alone now, and faster' : 'she is alone now, and faster');
+        phaseTurn(s, u, 3, u.body === 'waking' ? 'THE REAPER RAGES' : 'THE WIDOW RAGES', u.body === 'waking' ? 'it is faster' : 'she is faster');
       }
       // both twins down: the squires scatter (no essence for stragglers)
       if (allDead(s)) { for (const o of s.entities) if (o.alive && o.squire && o.team === 'enemy') { o.summoned = true; PZ.Game.kill(s, o, null); } PZ.Game.cancelRaises(s, (r) => r.team === 'enemy'); }
@@ -812,7 +816,7 @@
       if (!m.blastAtk) { m.blastAtk = m.atk; m.ringAtk = ringAtk(s); m.lurchAtk = lurchAtk(s); }
       if (m.phase === 1 && m.hp <= m.maxHp / 2) {
         m.phase = 2;
-        phaseTurn(s, m, 2, 'SHE SCREAMS', 'and now she lurches at you');
+        phaseTurn(s, m, 2, 'SHE SCREAMS', 'she lunges at you now');
       }
       // her blast close in, her ring from afar; once she screams, she lurches across the floor too
       const p = s.player;
@@ -835,7 +839,7 @@
     } else if (s.act === 2) {
       // wounded twins turn a phase: the Waking throws its blades, the Still notices sooner
       const [wk, st] = s.bossUnits;
-      if (wk.alive && !wk.woundTurn && wk.hp <= wk.maxHp * 0.6) { wk.woundTurn = true; phaseTurn(s, wk, 2, 'THE REAPER HUNGERS', 'it throws its blades now'); }
+      if (wk.alive && !wk.woundTurn && wk.hp <= wk.maxHp * 0.6) { wk.woundTurn = true; phaseTurn(s, wk, 2, 'THE REAPER HUNGERS', 'it throws blades now'); }
       if (st.alive && !st.woundTurn && st.hp <= st.maxHp / 2) { st.woundTurn = true; phaseTurn(s, st, 2, 'THE WIDOW STIRS', 'she notices you sooner'); }
       wakingUpdate(s);
       exchangeUpdate(s, wdt);

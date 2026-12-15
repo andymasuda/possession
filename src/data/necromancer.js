@@ -9,9 +9,10 @@
 //      sentence (three blows; parry all three to break his guard) and his blades. Far from you he doesn't dash:
 //      the Necromancer's lantern blazes up, the King sinks into the floor and climbs out beside you.
 //      While his champion stands, a thread of his will wards him.
-//  IV · LAST BREATH: alone and frail, he backs away, casting faster. At his last breath the world goes
+//  IV · LAST BREATH: alone and frail, he backs away, casting almost without a pause. At his last breath the world goes
 //      still and you take the last living body down here: the run ends, ascended.
-// Throughout I–III he raises a crowd now and then: rings everywhere, bodies (yours to take, no essence).
+// Throughout I–III he raises a crowd now and then: rings everywhere, bodies (yours to take, no essence). In IV only
+// when you are a bare spirit and no husk is left.
 (function () {
   const PZ = (globalThis.PZ = globalThis.PZ || {});
   const V = PZ.V;
@@ -41,19 +42,25 @@
       retort: { R: 190, tell: 0.75 }, // a carrier falls: the procession halts and a burst leaves the palanquin (real s)
       reraise: 10, reraiseAdd: 4, // real s from a carrier's death to a ring for a new one in its place (each time longer)
     },
+    // How he casts: every spell has its own clock (`every`: real s between casts, by phase; 0: not in it), and all of
+    // them run on while he casts, so they come thicker from phase to phase; alone, he hardly stops. The longest overdue
+    // goes first, and the next may start in the last `overlap` s of the one before (two at once, never three). The
+    // warning before each (tell) is never cut short for it. While he casts he stands still: that is your chance at him.
+    overlap: 0.3,
     // soul-fire from his lantern: a fan of bolts that fly on living time (they don't wait for you). Three go where
     // you are; two go where you're going (lead: s ahead of your motion), so a plain sidestep runs into them.
-    bolt: { every: [0, 2.8, 0, 0, 2.6], // (none while a champion stands: there he uses his newest art instead)
-            tell: 0.75, n: [0, 3, 5, 5, 5], spread: [0, 0.26, 0.22, 0.22, 0.22], lead: 0.45, speed: [0, 230, 300, 300, 300], r: 8, life: 4.5 },
-    // Each phase teaches him one more art, and he keeps them. While a champion stands he uses only the newest, slowly.
+    bolt: { every: [0, 2, 5, 4.5, 2], // (fewer and slower while a champion stands)
+            tell: 0.75, n: [0, 3, 3, 3, 5], spread: [0, 0.26, 0.26, 0.26, 0.22], lead: 0.45, speed: [0, 230, 240, 240, 300], r: 8, life: 4.5 },
+    // His arts: the hands come with the steed; alone, at the last, he uses every one. (Beside the King: soul-fire only.)
     // II · GRAVE HANDS: he points, and rings open on the floor where you are and where you're heading. They close on
     //      world time, like every raise (still, you freeze them; walking out runs their clock), and hands burst out.
-    hands: { from: 2, every: [0, 0, 8, 0, 5], first: 3, tell: 0.6, n: 4, r: 46, close: 1.1, ahead: 0.55, dmg: 1, knock: 260, cap: 6 },
-    // III · THE LANTERN'S SWEEP: he lifts the lantern; a beam sweeps a fan of the floor on living time. Pillars block it.
-    sweep: { from: 3, every: [0, 0, 0, 11, 6.5], first: 6, tell: 0.9, arc: 1.9, reach: 400, time: 1.5, dmg: 2, knock: 300 },
+    hands: { from: 2, every: [0, 0, 5.5, 0, 4], first: 3, tell: 0.6, n: 4, r: 46, close: 1.1, ahead: 0.55, dmg: 1, knock: 260, cap: 6 },
+    // IV · THE LANTERN'S SWEEP: he lifts the lantern; a beam sweeps a fan of the floor on living time. Pillars block it.
+    //      (Not while the King stands: his sentence and a beam together left nowhere to be.)
+    sweep: { from: 4, every: [0, 0, 0, 0, 6], tell: 0.9, arc: 1.9, reach: 400, time: 1.5, dmg: 2, knock: 300 },
     // IV · SOUL-SNATCH: his own soul leaves the lantern and hunts you on living time. If it touches your host, it tears
     //      you out of it (a bare spirit, it passes through). Parried, it flies home and hits him hard.
-    snatch: { from: 4, every: [0, 0, 0, 0, 8], first: 2.5, tell: 0.8, speed: 185, turn: 2.2, r: 12, life: 3.6, parryDmg: 3 },
+    snatch: { from: 4, every: [0, 0, 0, 0, 7], first: 1.5, tell: 0.8, speed: 185, turn: 2.2, r: 12, life: 3.6, parryDmg: 3 },
     // the mass raise: a crowd out of the floor at once (the rings wait on world time, like every raise)
     crowd: { first: 10, every: 21, tell: 1.3, n: [0, 4, 4, 3, 3], cap: 7, bodies: ['rat', 'rat', 'hound', 'leech', 'archer', 'brute', 'bomber', 'hound'] },
     champ: { tell: 1.0, delay: 1.7 }, // his kneel before the ring, and the ring's wait (world s)
@@ -63,6 +70,8 @@
     end: { gutter: 1.3, out: 2.2, leave: 2.7, wear: 4.2, stand: 5.3, raise: 6.5, exit: 8.0 },
   };
   const LABELS = ['', 'the procession', 'the king\'s steed', 'the bone king', 'last breath', 'last breath'];
+
+  const SPELLS = ['snatch', 'sweep', 'hands', 'bolt']; // each with its clock, N[kind + 'T'] (the newest first, when two come due together)
 
   const G = () => PZ.Game;
 
@@ -84,7 +93,7 @@
       phase: 1, unit: n, champ: null,
       pal: { u: u0, x: px, y: py, h: Math.PI / 2, tilt: 0, fallen: false, fallT: 0 },
       slots: P.slots.map((sl, i) => ({ i, body: P.bodies[i], unit: null, t: 0, pend: null })),
-      boltT: 2.2, crowdT: NECRO.crowd.first, cast: null, flareCd: 0, stunT: 0, endT: -1, worn: false,
+      boltT: 2.2, crowdT: NECRO.crowd.first, cast: null, late: null, flareCd: 0, stunT: 0, endT: -1, worn: false,
       handsT: 0, sweepT: 0, snatchT: 0, hands: [], beam: null, // his later arts (see NECRO.hands / sweep / snatch)
     };
     for (const sl of N.slots) { const e = G().makeEntity(s, sl.body, 0, 0, 'enemy', { facing: N.pal.h }); makeCarrier(s, e, sl); }
@@ -134,7 +143,7 @@
     if (alive <= P.fallAt) { fall(s); return; }
     // the palanquin: slower, and listing toward its empty places, as its carriers fall (and halted while he
     // answers a fallen carrier, so his burst lands where its ring showed)
-    const k = (N.cast && N.cast.kind === 'flare') ? 0 : alive / 6;
+    const k = (N.cast && N.cast.kind === 'flare') || (N.late && N.late.kind === 'flare') ? 0 : alive / 6;
     if (k) pl.u += (P.speed * (0.35 + 0.65 * k) * wdt) / ((P.rx + P.ry) / 2);
     pl.x = P.cx + Math.cos(pl.u) * P.rx; pl.y = P.cy + Math.sin(pl.u) * P.ry;
     pl.h = Math.atan2(Math.cos(pl.u) * P.ry, -Math.sin(pl.u) * P.rx);
@@ -174,7 +183,7 @@
     }
     G().cancelRaises(s, (r) => r.opts.carrier !== undefined);
     n.anchored = false; n.pose = 'kneel';
-    N.cast = null; N.stunT = 1.3; N.retort = 0;
+    N.cast = N.late = null; N.stunT = 1.3; N.retort = 0;
     G().ev(s, 'palfall', { x: pl.x, y: pl.y, h: pl.h, id: n.id });
     PZ.Bosses.phaseTurn(s, n, 2, 'THE PROCESSION FALLS', 'he raises the King\'s steed');
     N.next = 'kingBeast';
@@ -202,8 +211,8 @@
     N.champ = e; N.pendChamp = null;
     N.phase = beast ? 2 : 3;
     N.unit.pose = 'idle';
-    // a new art with each champion: the grave hands with the steed, the lantern's sweep with the King
-    if (beast) N.handsT = NECRO.hands.first; else N.sweepT = NECRO.sweep.first;
+    if (beast) N.handsT = NECRO.hands.first; // a new art with the steed: the grave hands
+    N.boltT = beast ? 5 : 4;
   }
   // the champion's next pattern (the King's own choices, without his decrees or his crown)
   function champUpdate(s, h) {
@@ -216,7 +225,7 @@
     if (K.form === 2) {
       if (d < 170) { h.poise = 3; h.noReel = true; BS.kingBegin(s, h, 'cut'); return; } // the sentence
       // far off he burrows to you (never twice running, nor while the Necromancer's hands are full: it is his lantern)
-      const free = h.pattern !== 'burrow' && !s.necro.cast && !s.necro.beam;
+      const free = h.pattern !== 'burrow' && !s.necro.cast && !s.necro.late && !s.necro.beam;
       const burrow = d > NECRO.burrow.far && K.n % 3 && free;
       BS.kingBegin(s, h, burrow ? 'burrow' : 'blades');
       if (burrow) G().ev(s, 'burrowtell', { x: h.x, y: h.y, id: h.id });
@@ -271,23 +280,23 @@
     G().ev(s, 'champfall', { x: e.x, y: e.y, id: e.id, body: e.body, r: e.r });
     if (e.body === 'kingBeast') {
       // its bones stand up whole: the King
-      PZ.Bosses.phaseTurn(s, n, 3, 'THE KING RISES', 'parry his sentence: all three blows break his guard');
-      N.phase = 2.5; N.stunT = 1.0; N.next = 'kingRisen'; N.nextAt = [e.x, e.y];
+      PZ.Bosses.phaseTurn(s, n, 3, 'THE KING RISES', 'parry all three blows to break his guard');
+      N.phase = 2.5; N.stunT = 1.0; N.cast = N.late = null; N.next = 'kingRisen'; N.nextAt = [e.x, e.y];
     } else {
       // alone
       N.phase = 4;
       n.necroWard = false;
-      N.boltT = 1.4; N.crowdT = 9; N.cast = null;
+      N.boltT = 0.8; N.crowdT = 9; N.cast = N.late = null;
       // alone, every art he has, staggered so they come one at a time (the snatch first: it is new)
-      N.snatchT = NECRO.snatch.first; N.handsT = NECRO.snatch.first + 2.5; N.sweepT = NECRO.snatch.first + 5;
-      PZ.Bosses.phaseTurn(s, n, 4, 'HIS LAST BREATH', 'he is only a man');
+      N.snatchT = NECRO.snatch.first; N.handsT = NECRO.snatch.first + 1.5; N.sweepT = NECRO.snatch.first + 3;
+      PZ.Bosses.phaseTurn(s, n, 4, 'HIS LAST BREATH', 'he can be hurt now');
     }
   }
 
   // his last wound: the world goes still, his dead fall, and you take his living body (a cinematic: see NECRO.end)
   function lastBreath(s, n) {
     const N = s.necro;
-    N.phase = 5; N.endT = 0; N.left = false; N.cast = null; s.cine = true;
+    N.phase = 5; N.endT = 0; N.left = false; N.cast = N.late = null; s.cine = true;
     n.necroWard = true; n.dying = true; n.pose = 'kneel'; n.vx = n.vy = 0;
     for (let i = 0, k = s.entities.length; i < k; i++) { const o = s.entities[i]; if (o.alive && o.team === 'enemy' && o !== n) { o.summoned = true; G().kill(s, o, null, 'unmade'); } }
     G().cancelRaises(s, (r) => r.team === 'enemy');
@@ -340,8 +349,16 @@
       return;
     }
     if (!n.alive || !p.alive || s.outcome) return;
+    // his spells' clocks (they run on while he casts; not through a phase turn, or while he kneels to raise a champion)
+    const ph = Math.floor(N.phase), whole = Number.isInteger(N.phase);
+    const stranded = ph === 4 && p.body === 'spirit' && !s.husks.length;
+    if (whole && !(n.stunT > 0) && !(N.stunT > 0) && !N.pendChamp) {
+      for (const k of SPELLS) if (NECRO[k].every[ph]) N[k + 'T'] -= dt;
+      if (ph <= 3 || stranded) N.crowdT -= dt;
+      if (N.flareCd > 0) N.flareCd -= dt;
+    }
     // the lantern's sweep, once loosed, runs to its end (living time: standing still doesn't stop it); he holds it
-    if (N.beam) { stepBeam(s, dt); return; }
+    if (N.beam) { stepBeam(s, dt); if (N.beam && NECRO.sweep.time - N.beam.t > NECRO.overlap) return; }
     // a phase turn holds him, as it holds everyone (its slow-motion is not you standing still)
     if (n.stunT > 0) { n.stunT -= dt; return; }
     if (N.stunT > 0) {
@@ -371,28 +388,29 @@
     const d = V.dist(p.x, p.y, n.x, n.y);
     n.facing = a;
     // a cast in progress: soul-fire, a crowd, or (on foot) the flare
+    // (late: the cast before it, in its last moments: see NECRO.overlap)
+    if (N.late) { const c = N.late; c.t += dt; if (c.t >= c.tell) { N.late = null; release(s, c); } }
     if (N.cast) {
       const c = N.cast;
       c.t += dt;
-      if (c.t >= c.tell) { N.cast = null; release(s, c); }
-      return;
+      if (c.t >= c.tell) { N.cast = null; release(s, c); return; }
+      if (N.late || c.kind === 'sweep' || c.tell - c.t > NECRO.overlap) return; // (the sweep: not until its beam is ending)
     }
+    const casting = !!(N.cast || N.late || N.beam); // the next may begin, but he doesn't move
     // carried: each carrier you've killed, he answers with a burst from the palanquin
     if (carried(N) && N.retort > 0) { N.retort--; begin(s, 'flare'); return; }
     // on foot (from the beast on): he keeps his distance, behind his champion if he has one
-    if (!carried(N)) walk(s, n, dt, d, a);
+    if (!carried(N) && !casting) walk(s, n, dt, d, a);
     if (N.phase === 4 && d < NECRO.flare.near + p.r && !(N.flareCd > 0)) { begin(s, 'flare'); return; }
-    if (N.flareCd > 0) N.flareCd -= dt;
-    const ph = Math.floor(N.phase);
-    if (ph <= 3 && Number.isInteger(N.phase)) { N.crowdT -= dt; if (N.crowdT <= 0) { N.crowdT = NECRO.crowd.every; begin(s, 'crowd'); return; } }
-    // his arts: each from its phase on (every[ph] 0: not in this phase), the newest first
-    if (Number.isInteger(N.phase)) for (const k of ARTS) {
-      const every = NECRO[k].every[ph];
-      if (!every) continue;
-      N[k + 'T'] -= dt;
-      if (N[k + 'T'] <= 0) { N[k + 'T'] = every; begin(s, k); return; }
-    }
-    if (Number.isInteger(N.phase) && NECRO.bolt.every[ph]) { N.boltT -= dt; if (N.boltT <= 0) { N.boltT = NECRO.bolt.every[ph]; begin(s, 'bolt'); } }
+    // the mass raise: through III; alone at the last, only while you are a bare spirit with no husk to run to
+    if ((ph <= 3 || stranded) && whole && N.crowdT <= 0) { N.crowdT = NECRO.crowd.every; begin(s, 'crowd'); return; }
+    // his spells: the one longest overdue. Not into the King's sentence (you need room to answer it), nor while his
+    // lantern is busy taking the King under the floor
+    const h = N.champ, busy = h && h.alive && (burrowing(h) || (h.pattern === 'cut' && (h.state === 'windup' || h.state === 'strike')));
+    if (!whole || busy) return;
+    let due = null;
+    for (const k of SPELLS) if (NECRO[k].every[ph] && N[k + 'T'] <= 0 && (!due || N[k + 'T'] < N[due + 'T'])) due = k;
+    if (due) { N[due + 'T'] = NECRO[due].every[ph]; begin(s, due); }
   }
   function walk(s, n, dt, d, a) {
     const N = s.necro, h = N.champ;
@@ -416,6 +434,7 @@
     const N = s.necro, n = N.unit;
     const ret = kind === 'flare' && carried(N);
     const tell = kind === 'crowd' ? NECRO.crowd.tell : ret ? NECRO.pal.retort.tell : kind === 'flare' ? NECRO.flare.tell : NECRO[kind].tell;
+    if (N.cast) N.late = N.cast;
     N.cast = { kind, t: 0, tell };
     n.pose = kind === 'crowd' || kind === 'sweep' || ret ? 'raise' : 'cast';
     const evo = { x: n.x, y: n.y, id: n.id, kind, tell, R: ret ? NECRO.pal.retort.R : kind === 'flare' ? NECRO.flare.R : 0 };
@@ -429,7 +448,7 @@
   }
   function release(s, c) {
     const N = s.necro, n = N.unit, p = s.player, Gm = G();
-    n.pose = 'idle';
+    if (!N.cast) n.pose = 'idle'; // (else his hand is already up for the next)
     if (c.kind === 'bolt') {
       // three where you are, the rest where you're going (if you're still, those close the fan's middle)
       const k = NECRO.bolt, ph = Math.floor(N.phase), cnt = k.n[ph] || 3, spread = k.spread[ph] || 0.26, speed = k.speed[ph] || 230, ox = n.x, oy = n.y - 30;
@@ -444,7 +463,7 @@
       Gm.ev(s, 'soulfire', { x: ox, y: oy, ang: a, id: n.id });
     } else if (c.kind === 'hands') hands(s);
     else if (c.kind === 'sweep') {
-      N.beam = { a0: c.a0, a: c.a0, dir: c.dir, t: 0, hit: false };
+      N.beam = { a0: c.a0, a: c.a0, pa: c.a0, dir: c.dir, t: 0, hit: false }; // (pa: its angle a step ago, for the renderer)
       n.pose = 'raise';
       Gm.ev(s, 'sweep', { x: n.x, y: n.y, id: n.id, a0: c.a0, dir: c.dir, arc: NECRO.sweep.arc, reach: NECRO.sweep.reach, time: NECRO.sweep.time });
     } else if (c.kind === 'snatch') {
@@ -480,13 +499,12 @@
   }
 
   // ---------------------------------------------------------------- his later arts
-  const ARTS = ['snatch', 'sweep', 'hands']; // (the newest first, when two come due together)
   // the grave hands: rings where you are and where you're heading (still: one under you, two beside it)
   function hands(s) {
     const N = s.necro, n = N.unit, p = s.player, H = NECRO.hands, W = s.arena.W, Hh = s.arena.H;
     const vx = p.vx || 0, vy = p.vy || 0, sp = Math.hypot(vx, vy), pts = [[p.x, p.y]];
     if (sp > 40) for (let k = 1; k < H.n; k++) pts.push([p.x + vx * H.ahead * k, p.y + vy * H.ahead * k]);
-    else { const a = Math.atan2(p.y - n.y, p.x - n.x); for (let k = 1; k < H.n; k++) { const b = a + (k % 2 ? 1 : -1) * Math.PI / 2; pts.push([p.x + Math.cos(b) * H.r * 1.7, p.y + Math.sin(b) * H.r * 1.7]); } }
+    else { const a = Math.atan2(p.y - n.y, p.x - n.x); for (let k = 1; k < Math.min(3, H.n); k++) { const b = a + (k % 2 ? 1 : -1) * Math.PI / 2; pts.push([p.x + Math.cos(b) * H.r * 1.7, p.y + Math.sin(b) * H.r * 1.7]); } }
     while (N.hands.length + pts.length > H.cap) N.hands.shift();
     for (const [x0, y0] of pts) {
       const x = V.clamp(x0, 40, W - 40), y = V.clamp(y0, 40, Hh - 40);
@@ -511,7 +529,7 @@
   // unless a pillar stands between you
   function stepBeam(s, dt) {
     const N = s.necro, n = N.unit, p = s.player, S = NECRO.sweep, b = N.beam;
-    const prev = b.a;
+    const prev = b.pa = b.a;
     b.t += dt;
     b.a = b.a0 + b.dir * S.arc * Math.min(1, b.t / S.time);
     n.pose = 'raise';
@@ -549,22 +567,24 @@
   }
 
   // ---------------------------------------------------------------- the HUD
-  function label(s) { const N = s.necro; return N ? ' · ' + LABELS[Math.floor(N.phase)] : ''; }
+  function label(s) { const N = s.necro; return N ? ' · ' + LABELS[Math.ceil(N.phase)] : ''; } // (between champions, the one he is raising)
   function hint(s) {
     const N = s.necro;
     if (!N) return '';
-    if (N.phase < 2) return 'He can\'t be reached up there · kill his carriers · he keeps moving when you stop';
-    if (N.phase < 3) return 'Lure the steed into a pillar · while it stands, he can\'t be hurt';
-    if (N.phase < 4) return '<kbd>Right-click</kbd> parry the King\'s sentence · all three blows break his guard';
-    return 'He is only a man · he keeps moving when you stop';
+    const ph = Math.ceil(N.phase);
+    if (ph < 2) return 'Kill his carriers to bring him down';
+    if (ph < 3) return 'Lure the steed into a pillar to stun it';
+    if (ph < 4) return 'Parry all three blows to break the King\'s guard';
+    return 'He keeps moving when you stop';
   }
   // the boss bar: carriers left above the fall in the procession, then whoever you are fighting
   function bar(s) {
     const N = s.necro;
-    if (N.phase < 2) { const P = NECRO.pal; return [Math.max(0, carriersAlive(N) - P.fallAt), 6 - P.fallAt]; }
+    if (N.phase === 1) { const P = NECRO.pal; return [Math.max(0, carriersAlive(N) - P.fallAt), 6 - P.fallAt]; }
     const h = N.champ && N.champ.alive ? N.champ : null;
     if (h) return [h.hp, h.maxHp];
-    if (N.phase < 4) return [0, 1];
+    // between champions: the next one's bar, filling as he raises it (never an empty bar)
+    if (N.phase < 4) { const k = N.pendChamp ? 1 - V.clamp(N.pendChamp.t / Math.max(0.01, N.pendChamp.max || NECRO.champ.delay), 0, 1) : 0.04; return [Math.max(0.04, k), 1]; }
     return [Math.max(0, N.unit.alive ? N.unit.hp - 1 : 0), N.unit.maxHp - 1];
   }
   // who to go for (the sim bot's focus)

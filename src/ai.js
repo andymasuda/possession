@@ -159,7 +159,7 @@
         let ang = Math.atan2(dy, dx);
         if (e.atk.kind === 'summon') ang += e.ai.side * 1.2;
         // Frenzy: an exposed soul makes enemies strike faster
-        const frenzy = t.isPlayer && t.body === 'spirit' && e.team === 'enemy' ? (s.mods.calmDead ? s.bal.frenzyMul + (1 - s.bal.frenzyMul) / 3 : s.bal.frenzyMul) : 1;
+        const frenzy = t.isPlayer && t.body === 'spirit' && e.team === 'enemy' ? PZ.Game.frenzy(s) : 1;
         PZ.Game.beginAttack(s, e, ang, frenzy);
         if (isToken) s.attackers++;
         return;

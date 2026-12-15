@@ -16,15 +16,22 @@ itself to `globalThis.PZ`. The tests load the same sim files into Node with `vm.
 
 ## Commands
 ```
-node test/parry.js        # each scenario file: parry, bosses, economy, twins, king, necromancer, deeds, levels
+node test/parry.js        # each scenario file: parry, bosses, economy, twins, king, necromancer, deeds, levels, gravedigger, intro, rules
 node test/sim.js [runs=150] [tier=0]
 ```
 Scenario files print `PASS`/`FAIL` lines and exit nonzero on failure. `test/sim.js` exits nonzero on a
 determinism mismatch, invariant errors or a crash. Its environment knobs:
 - `BAL_<key>=<json>` overrides any number in `PZ.BALANCE_BASE`; `KING_<key>` and `WATCH_<key>` do the same for
   the Bone King and the Still's watching rule; `parry<Name>=...` mirrors the `?parry...=` URL params.
-- `BOTSTILL=1` makes the bot pause to think, like a person (the realistic baseline). `BOTPICK=random` restores
-  the old coin-flip drafting (legacy comparisons only).
+- `BOT=regular|novice|expert|legacy` picks the bot's persona (`test/bot.js`). `regular` is the default and the
+  reference: it reacts in 0.22 s, pauses to think, and parries only as a last resort (timed right about 35% of
+  the time). `novice` never parries; `expert` parries everything. `legacy` is the bot from before the personas
+  (with it, `BOTSTILL=1` adds the thinking pauses). `REACT`, `PARRYWHEN`, `PARRYSKILL` override a persona.
+- `BOTPICK=random` restores the old coin-flip drafting (legacy comparisons only).
+- `node test/lab.js <matrix.json>` runs a matrix of experiments (cells of overrides on the same seeds) and compares
+  each cell with the first, run for run. It caps sim jobs at 10 across every lab on the machine. `SUMMARY=1` is the
+  JSON line it reads from `test/sim.js`. More overrides: `NECRO_<key>`, `GRAB_<key>`, `BLINK_<key>`,
+  `BODY_<body>_<key>`, `BODY_<body>_atk_<key>`.
 - `PERKS=a,b` / `BUILD=<tag>` grant perks from the start (`PERKS=quick:3` at level 3; `LV_<perk>=<n>` tries a number); `NATURE=<id>`; `REVENANT=1`; `STARTFLOOR=<n>`.
 - `SEEDBASE=<x>` picks a different seed set; `SEEDS=a,b` runs exactly those seeds.
 - `node test/sweep.js mix <outdir>` measures what each perk level is worth (about 4,000 runs, 20 min).
@@ -38,7 +45,7 @@ determinism mismatch, invariant errors or a crash. Its environment knobs:
 - **Verify headlessly.** Use the scenario tests and `test/sim.js`; don't drive browser tools, and never read or
   write the player's localStorage save. Ask the user to playtest anything visual or UI.
 - **Mock up new visuals first** as a `tools/*-preview.html` page, and get the user's pick before building.
-- **Balance targets**, measured with the smart bot and `BOTSTILL=1`: about 20–25% wins at Grave 0, and each
+- **Balance targets**, measured with the `regular` bot: about 20–25% wins at Grave 0, and each
   boss (floors 4, 8 and 12) kills 15–35% of the runs that reach it. The bot dodges almost perfectly, so it can't
   judge regular floors: tune bosses with the bot and regular floors from the user's play. Use `/balance`.
 - **Firefox at 165 FPS.** The user plays in Firefox, whose Canvas2D has slow paths Chrome hides. Avoid `clip()`
@@ -49,4 +56,9 @@ determinism mismatch, invariant errors or a crash. Its environment knobs:
   (`getImageData`), `willReadFrequently` canvases redrawn and blitted each frame, canvases resized or snapshotted
   every frame, `shadowBlur`/`filter`, per-frame garbage. Run the `chrome-perf-reviewer` agent alongside the Firefox
   one.
+- **Text on screen is short and plain.** Say what a thing does, with its number; no flavour lines, and nothing the
+  screen already shows. One word for each thing: *attack* (not strike, blow), *hit*, *kill*, *explode* (not burst),
+  *invulnerable* (not safe, grace), *husk* (a body to take), *host* (the body you wear), *spirit* (you without one),
+  *body* (the kind: Rat, Brute), *possess* (enter any husk), *swap* (possess from a host), *cooldown*, *heal*,
+  *upgrade*, *portal*, *reflect* (send a bolt back), "your host dies" (not ejected). `test/rules.js` checks it.
 - New mechanics, bosses and perks get a scripted scenario file in `test/` (the `new-scenario` skill).

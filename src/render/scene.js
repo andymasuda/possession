@@ -33,7 +33,7 @@
   // Firefox draws every dashed stroke on the CPU and uploads it: a frame of telegraphs, halos and marked husks
   // spends milliseconds there. So in Firefox the scene context lays dashes itself: it keeps a polyline copy of the
   // path as it is built (arcs, curves and rects flattened finely enough not to show), and a dashed stroke() strokes
-  // the dashes of that copy as one plain path, then puts the real path back for any fill() that follows. What it
+  // the dashes of that copy as plain paths (none wider than about 150 px), then puts the real path back for any fill() that follows. What it
   // cannot copy (arcTo, a Path2D, a transform changed part way through a path) is left to the browser's own dashes.
   function emulateDashes(c) {
     const N = {};
@@ -69,10 +69,12 @@
       if (!(per > 0)) return N.stroke.call(this);
       const off = ((this.lineDashOffset % per) + per) % per;
       const subs = flattenPath(cmds);
+      const m = this.getTransform();
+      DB.n = 0; DB.max = 150 / (Math.hypot(m.a, m.b) || 1);
+      N.setLineDash.call(this, []);
       N.beginPath.call(this);
       for (const sp of subs) if (sp.length >= 4) dashLine(this, N, sp, sp.closed, D, off);
-      N.setLineDash.call(this, []);
-      N.stroke.call(this);
+      if (DB.n) N.stroke.call(this);
       N.setLineDash.call(this, D0);
       // the path as it was, for whatever is done with it next
       N.beginPath.call(this);
@@ -92,6 +94,19 @@
         i += 1 + ARGS[op];
       }
     };
+  }
+  // The batch of dashes waiting to be stroked: how many, the box they cover, and how wide it may grow. A path wider
+  // than a quarter of the view is drawn on the CPU, so a long dashed line is stroked a stretch at a time.
+  const DB = { n: 0, x0: 0, y0: 0, x1: 0, y1: 0, max: 150 };
+  function dashFits(x0, y0, x1, y1) {
+    const ax = Math.min(x0, x1), bx = Math.max(x0, x1), ay = Math.min(y0, y1), by = Math.max(y0, y1);
+    if (DB.n) {
+      const nx0 = Math.min(DB.x0, ax), ny0 = Math.min(DB.y0, ay), nx1 = Math.max(DB.x1, bx), ny1 = Math.max(DB.y1, by);
+      if (nx1 - nx0 > DB.max || ny1 - ny0 > DB.max) return false;
+      DB.x0 = nx0; DB.y0 = ny0; DB.x1 = nx1; DB.y1 = ny1;
+    } else { DB.x0 = ax; DB.y0 = ay; DB.x1 = bx; DB.y1 = by; }
+    DB.n++;
+    return true;
   }
   // the recorded path as subpaths of flat points (each with .closed), arcs and curves flattened finely enough
   // that a stroke along them cannot be told from the curve (the chord sags under a tenth of a unit)
@@ -157,8 +172,10 @@
       while (d < L) {
         const fin = L - d >= rem, e = fin ? d + rem : L;
         if (idx % 2 === 0 && e - d > 0.5) { // (a sliver of a dash is not drawn: a near-zero round-capped piece is a slow path)
-          if (!pen) { N.moveTo.call(c, x0 + ux * d, y0 + uy * d); pen = true; }
-          N.lineTo.call(c, x0 + ux * e, y0 + uy * e);
+          const sx = x0 + ux * d, sy = y0 + uy * d, ex = x0 + ux * e, ey = y0 + uy * e;
+          if (!dashFits(sx, sy, ex, ey)) { N.stroke.call(c); N.beginPath.call(c); pen = false; DB.n = 0; dashFits(sx, sy, ex, ey); }
+          if (!pen) { N.moveTo.call(c, sx, sy); pen = true; }
+          N.lineTo.call(c, ex, ey);
         }
         if (fin) { idx = (idx + 1) % D.length; rem = D[idx]; pen = false; } else rem -= L - d;
         d = e;
@@ -216,10 +233,11 @@
         this.fallbackCtx = c2.getContext('2d');
       }
       this.camera = new PZ.Camera();
-      this.fx = new PZ.FX();
+      this.fx = new PZ.FX(); this.fx.gecko = this.gecko;
       this.anims = new Map();
       this.pendingPop = new Map();
       this.riseAt = new Map(); // floor-start rise: id -> riseClock time its body climbs out of its ring
+      this.handBursts = []; // the grave hands that just burst up: { x, y, r, t } (see drawArts)
       this.riseRings = []; // the floor-start rings themselves (visual only; mid-floor rings live on s.raises)
       this.riseClock = 0; // real time, held while the floor's wipe still covers the screen
       this.lastHitDir = new Map();
@@ -353,6 +371,7 @@
       this.riseAt.clear(); this.riseRings.length = 0; this.riseClock = 0;
       this.lastHitDir.clear();
       this.fx.clear();
+      this.handBursts.length = 0; this.sweepFan = null; this.snatchAt = -1;
       this.kingText = null; this.spikes = null; // no decree outlives its floor
       this.intro = null; this.barsK = 0;
     }
@@ -756,7 +775,7 @@
             // refused: the world is too still to parry in
             A.mark();
             fx.ring(ev.x, ev.y, 18, 22, 0.25, 1, 0.6, false);
-            this.flashText = { text: 'TOO STILL', t: 0.6 };
+            this.flashText = { text: 'MOVE TO PARRY', t: 0.7 };
             break;
           case 'glint':
             A.tink();
@@ -818,7 +837,7 @@
             fx.ring(ev.x, ev.y, 10, 120, 0.5, 3, 1);
             fx.burst(ev.x, ev.y, 34, 520, 0.6, 3, 1, { kind: 1 });
             cam.addTrauma(0.7); cam.punch(0.05);
-            this.flashText = { text: 'EJECTED', t: 0.9 };
+            this.flashText = { text: this.snatchAt === this.time ? 'SNATCHED' : 'HOST DIED', t: 0.9 }; // (the Necromancer's soul took it: see 'snatched')
             A.eject();
             break;
           }
@@ -833,7 +852,7 @@
                 const a = (i / 26) * TAU, R = 110 + Math.random() * 40;
                 fx.particle(L[0] + Math.cos(a) * R, L[1] + Math.sin(a) * R, -Math.cos(a) * R * 3.2, -Math.sin(a) * R * 3.2, 0.3, 2.5, 1, 1, false, 2);
               }
-              fx.ring(L[0], L[1], 8, 160, 0.6, 3, 1); fx.ring(L[0], L[1], 30, 230, 0.8, 8, 0.35); // (no wider: a ring past a quarter of the view is a slow path)
+              fx.ring(L[0], L[1], 8, 160, 0.6, 3, 1); fx.ring(L[0], L[1], 30, 230, 0.8, 8, 0.35);
               fx.burst(L[0], L[1], 20, 260, 0.6, 2.5, 1, { drag: 3 });
               fx.wave(L[0], L[1], 700, 9, 0.5);
               cam.addTrauma(0.35); cam.punch(0.05); A.possess();
@@ -951,7 +970,7 @@
             if (ev.ward && this.time - (this.wardSaid || -99) > 4) {
               this.wardSaid = this.time;
               const N = this.lastS && this.lastS.necro;
-              this.flashText = { text: !ev.necro ? 'ONLY A ROYAL BODY CAN WOUND HIM' : N && N.phase < 2 ? 'HE IS OUT OF REACH: BRING HIM DOWN' : 'NOT WHILE HIS CHAMPION STANDS', t: 1.6 };
+              this.flashText = { text: !ev.necro ? 'ONLY ROYAL HOSTS CAN HURT HIM' : N && N.phase < 2 ? 'KILL HIS CARRIERS FIRST' : N && N.phase < 3 ? 'KILL THE STEED FIRST' : 'KILL THE KING FIRST', t: 1.6 };
             }
             break;
           case 'ward': case 'secondskin': case 'eternal':
@@ -959,7 +978,7 @@
             fx.ring(ev.x, ev.y, 10, 60, 0.4, 3, 1);
             fx.ring(ev.x, ev.y, 20, 80, 0.5, 1.5, 1);
             fx.invert(ev.x, ev.y, 50, 0.15, 1);
-            if (ev.type === 'eternal') this.flashText = { text: 'THE FLAME ENDURES', t: 1.4 };
+            if (ev.type === 'eternal') this.flashText = { text: 'ETERNAL FLAME', t: 1.4 };
             if (ev.type === 'secondskin') this.flashText = { text: 'SECOND SKIN', t: 1.0 };
             break;
           case 'slam': {
@@ -975,7 +994,7 @@
           }
           case 'revenant':
             fx.ring(ev.x, ev.y, 10, 160, 0.7, 3, 1);
-            if (this.onBanner) this.onBanner('LAID TO REST', ev.name + ' sleeps · one of its perks waits in your next draft');
+            if (this.onBanner) this.onBanner('REVENANT KILLED', 'one of its perks joins your next draft');
             break;
           case 'heal':
             A.heal();
@@ -985,7 +1004,7 @@
             A.toll();
             fx.wave(s.player.x, s.player.y, 900, 10, 1.2);
             cam.addTrauma(0.3);
-            if (this.onBanner) this.onBanner('THE BELL TOLLS', 'the shades are coming');
+            if (this.onBanner) this.onBanner('SHADES', 'they can\'t be killed');
             this.tollFlash = 1;
             break;
           case 'shade':
@@ -1004,12 +1023,12 @@
             fx.ring(ev.x, ev.y, 10, 200, 0.8, 4, 1);
             fx.ring(ev.x, ev.y, 10, 120, 0.6, 2, 1);
             fx.wave(ev.x, ev.y, 1000, 10, 0.9);
-            if (this.onBanner && !s.boss) this.onBanner('THE WAY OPENS', '');
+            if (this.onBanner && !s.boss) this.onBanner('PORTAL OPEN', '');
             break;
           case 'exit':
             fx.invert(ev.x, ev.y, 2600, 0.7, 0);
             fx.wave(ev.x, ev.y, 1600, 16, 0.6);
-            if (ev.ascend && this.onBanner) this.onBanner('ASCENDED', 'you wear the last living body down here');
+            if (ev.ascend && this.onBanner) this.onBanner('ASCENDED', '');
             break;
           case 'fall':
             A.fall();
@@ -1046,7 +1065,7 @@
             this.kingText = { text: spaced(ev.title), t: 1.6 };
             cam.addTrauma(0.12);
             // the first time his decrees reach the halls above, say what they are
-            if (ev.hall && !this.hallIntro && this.onBanner) { this.hallIntro = true; this.onBanner('THE KING DECREES', 'his word reaches these halls: step off the marked stones'); }
+            if (ev.hall && !this.hallIntro && this.onBanner) { this.hallIntro = true; this.onBanner('THE KING DECREES', 'leave the marked tiles'); }
             break;
           case 'spikes':
             A.spikes();
@@ -1101,6 +1120,29 @@
             if (ev.kind === 'crowd') { this.kingText = { text: spaced('RISE'), t: 1.8 }; A.scrape(); cam.addTrauma(0.15); fx.wave(ev.x, ev.y - 40, 900, 8, 0.8); }
             else if (ev.kind === 'flare') { fx.ring(ev.x, ev.y, ev.R || 115, 20, ev.tell, 2, 1); }
             else fx.ring(ev.x, ev.y - 40, 40, 6, ev.tell, 1.5, 0.9);
+            if (ev.kind === 'sweep') A.lantern(); else if (ev.kind === 'snatch') A.blinkTell();
+            break;
+          // ---- his later arts (the rings, the beam and his soul are drawn from the sim's state: drawArts, drawProjectiles)
+          case 'handsmark':
+            A.mark();
+            break;
+          case 'hands':
+            A.spikes();
+            this.handBursts.push({ x: ev.x, y: ev.y, r: ev.r, t: 0 });
+            fx.burst(ev.x, ev.y, 14, 160, 0.6, 2.5, 0.7);
+            cam.addTrauma(0.12);
+            break;
+          case 'sweep':
+            A.exchange();
+            cam.addTrauma(0.15);
+            break;
+          case 'snatch':
+            A.possess();
+            fx.burst(ev.x, ev.y, 12, 200, 0.4, 2.5, 1);
+            break;
+          case 'snatched':
+            this.snatchAt = this.time;
+            fx.burst(ev.x, ev.y, 18, 220, 0.7, 2.5, 0.9);
             break;
           case 'soulfire':
             A.swing('shot');
@@ -1195,7 +1237,7 @@
             cam.addTrauma(0.85); cam.punch(0.06);
             this.addDecal({ kind: 'crack', x: ev.x, y: ev.y, r: ev.r * 1.5, ang: ev.ang || 0, mag: 1 });
             this.addDecal({ kind: 'scorch', x: ev.x, y: ev.y, r: ev.r * 1.2, ang: 0, mag: 0 });
-            this.flashText = { text: 'THE PILLAR BREAKS · STRIKE', t: 1.3 };
+            this.flashText = { text: 'STUNNED', t: 1.3 };
             break;
           case 'beastdazed':
             A.slam();
@@ -1209,7 +1251,6 @@
             break;
           case 'crowned':
             A.crown(true);
-            this.crownTaken = true;
             fx.ring(ev.x, ev.y, 10, 260, 0.7, 5, 1);
             break;
           case 'crownrise':
@@ -1223,8 +1264,8 @@
             fx.shatter(ev.x, ev.y, ev.r || 40, 0, 0, false, 28);
             A.phaseTurn(3); A.kneelToll();
             cam.addTrauma(1); cam.punch(0.1);
-            if (this.onBanner) this.onBanner('THE DEAD KNEEL', this.crownTaken ? 'the crown is yours' : 'the King is dust');
-            this.crownTaken = false; this.kingText = null; this.spikes = null;
+            if (this.onBanner) this.onBanner('THE DEAD KNEEL', '');
+            this.kingText = null; this.spikes = null;
             break;
           case 'bossphase': {
             // a new phase: the boss rears and roars (rings pulse out of it, roar lines, letterbox, banner)
@@ -1250,7 +1291,7 @@
             A.grab();
             fx.star(ev.x, ev.y, 30, ev.ang, 0.18, 1);
             cam.addTrauma(ev.torn ? 0.8 : 0.35);
-            if (ev.torn) { fx.invert(ev.x, ev.y, 160, 0.25, 1); this.flashText = { text: 'IT TEARS YOU OUT', t: 1.2 }; }
+            if (ev.torn) { fx.invert(ev.x, ev.y, 160, 0.25, 1); this.flashText = { text: 'GRABBED', t: 1.2 }; }
             break;
           case 'blinkwindup':
             A.blinkTell();
@@ -1280,7 +1321,7 @@
           case 'poise':
             // its guard cracks: one fewer parry to break it
             fx.ring(ev.x, ev.y, 60, 120, 0.35, 3, 1);
-            this.flashText = { text: ev.left === 1 ? 'ITS GUARD CRACKS · ONE MORE' : 'ITS GUARD CRACKS', t: 0.9 };
+            this.flashText = { text: ev.left === 1 ? 'ONE MORE PARRY' : ev.left + ' MORE PARRIES', t: 0.9 };
             break;
           case 'guardbreak':
             fx.invert(ev.x, ev.y, 220, 0.3, 1);
@@ -1288,7 +1329,7 @@
             fx.ring(ev.x, ev.y, 40, 260, 0.6, 4, 1);
             A.phaseTurn(2); A.clang();
             cam.addTrauma(0.7); cam.punch(0.06);
-            this.flashText = { text: 'ITS GUARD BREAKS · STRIKE', t: 1.4 };
+            this.flashText = { text: 'GUARD BROKEN', t: 1.4 };
             break;
           case 'trample':
             fx.shatter(ev.x, ev.y, ev.r, 0, 0, false, 6);
@@ -1455,6 +1496,7 @@
       this.drawTelegraphs(ctx, s, alpha, U);
       if (s.king && s.boss) this.drawKing(ctx, s, alpha, U);
       else if (s.hall) { ctx.save(); this.drawDecrees(ctx, s.hall.decrees, U); ctx.restore(); }
+      if (s.necro) this.drawArts(ctx, s, s.hitStop > 0 ? 1 : alpha, U);
       // the pillars' outlines again, over the telegraphs (under the bodies): an attack's area never hides them
       ctx.drawImage(this.cacheEdges, 0, 0, this.cacheEdges.width / this.cacheScale, this.cacheEdges.height / this.cacheScale);
       if (!X) this.drawAimPreview(ctx, s, plx, ply, U);
@@ -1821,10 +1863,7 @@
           ctx.beginPath(); ctx.arc(h.x, h.y, h.r + 14, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
         }
         if (h.start || (h.marked && !h.infinite) || (h.marked && s.type === 'ossuary')) {
-          ctx.fillStyle = G(1);
-          ctx.font = `${11 * U}px ${FONT}`;
-          ctx.textAlign = 'center';
-          ctx.fillText(PZ.BODIES[h.body].name.toUpperCase(), h.x, h.y + h.r + 36);
+          this.fx.label(ctx, PZ.BODIES[h.body].name.toUpperCase(), 11, h.x, h.y + h.r + 32, 1, U, 400);
         }
         // swap prompt: over the husk you touch, or with Soul Leap over the one a leap would take
         // (Carrion: while the swap recharges, or always under Tether, E on the husk you touch eats it: a white
@@ -1837,16 +1876,13 @@
           ctx.strokeStyle = G(1); ctx.lineWidth = 1.5 * U;
           ctx.fillStyle = light ? G(1) : '#000';
           ctx.beginPath(); ctx.roundRect(-9, -9, 18, 18, 3); ctx.fill(); ctx.stroke();
-          ctx.fillStyle = light ? '#000' : G(1);
-          ctx.font = `bold ${11 * U}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.fillText(light ? 'E' : Math.ceil(s.swapCd), 0, 0.5);
+          this.fx.label(ctx, light ? 'E' : String(Math.ceil(s.swapCd)), 11, 0, 0.5, light ? -1 : 1, U, 700);
           if (eat) {
             ctx.fillStyle = '#000'; ctx.beginPath(); // the bite: three scallops out of the top-right corner
             ctx.moveTo(11.5, -4.5); ctx.arc(8.5, -4.5, 3, 0, TAU); ctx.moveTo(8, -8.5); ctx.arc(5, -8.5, 3, 0, TAU); ctx.moveTo(12.7, -9.5); ctx.arc(9.5, -9.5, 3.2, 0, TAU);
             ctx.fill();
-            if (!s.mods.noSwap) { ctx.fillStyle = G(0.75); ctx.font = `${10 * U}px ${FONT}`; ctx.textAlign = 'left'; ctx.fillText(Math.ceil(s.swapCd), 14, 0.5); }
+            if (!s.mods.noSwap) this.fx.label(ctx, String(Math.ceil(s.swapCd)), 10, 14, 0.5, 0.75, U, 400, 0, 'left');
           }
-          ctx.textBaseline = 'alphabetic';
           ctx.restore();
         }
       }
@@ -1996,11 +2032,13 @@
         ctx.fillStyle = this.hatchPattern(late);
         for (let i = 0; i < d.tiles.length; i++) if (d.tiles[i]) { const x = (i % cols) * T, y = ((i / cols) | 0) * T; ctx.fillRect(x + ins, y + ins, T - ins * 2, T - ins * 2); }
         ctx.lineWidth = (late ? 3 : 1.6) * U; ctx.strokeStyle = G(late && Math.floor(t * 24) % 2 ? 1 : 0.8);
+        // (a marked tile's dashes are laid once, while the zoom holds)
+        let dt = this.tileDash;
+        if (!late && (!dt || Math.abs(dt.U - U) > U * 0.02)) { dt = this.tileDash = { U, path: new Path2D() }; dashRect(dt.path, 5, 5, T - 10, T - 10, 7 * U, 5 * U); }
         for (let i = 0; i < d.tiles.length; i++) if (d.tiles[i]) {
           const x = (i % cols) * T, y = ((i / cols) | 0) * T;
-          ctx.beginPath();
-          if (late) ctx.rect(x + 5, y + 5, T - 10, T - 10); else dashRect(ctx, x + 5, y + 5, T - 10, T - 10, 7 * U, 5 * U);
-          ctx.stroke();
+          if (late) { ctx.beginPath(); ctx.rect(x + 5, y + 5, T - 10, T - 10); ctx.stroke(); }
+          else { ctx.translate(x, y); ctx.stroke(dt.path); ctx.translate(-x, -y); }
         }
       }
       // spikes: a moment of bone after a decree or a crack fires
@@ -2064,6 +2102,90 @@
       }
       ctx.restore();
     }
+    // The Necromancer's later arts on the floor (take (a) of each in tools/necro-arts-preview.html): the grave hands'
+    // rings and the lantern's sweep. His soul-snatch is a projectile (drawProjectiles).
+    drawArts(ctx, s, alpha, U) {
+      const N = s.necro, B = this.handBursts;
+      if (!N.hands.length && !B.length && !N.beam && !(N.cast && N.cast.kind === 'sweep')) { this.sweepFan = null; return; }
+      ctx.save(); ctx.lineCap = 'butt';
+      // the rings: a dark pool fills each as its time runs out (full: the hands burst up)
+      for (const h of N.hands) {
+        const p = V.clamp(1 - h.t / h.max, 0, 1);
+        if (p > 0.05) { ctx.fillStyle = G(0.32); ctx.beginPath(); ctx.arc(h.x, h.y, h.r * p, 0, TAU); ctx.fill(); }
+      }
+      for (const h of N.hands) { // (over every pool: neighbours overlap a little)
+        ctx.strokeStyle = G(0.95); ctx.lineWidth = 2 * U;
+        ctx.beginPath(); ctx.arc(h.x, h.y, h.r, 0, TAU); ctx.stroke();
+        ctx.lineWidth = 1.2 * U; ctx.beginPath();
+        for (let k = 0; k < 8; k++) { const a = k / 8 * TAU, c = Math.cos(a), sn = Math.sin(a); ctx.moveTo(h.x + c * h.r, h.y + sn * h.r); ctx.lineTo(h.x + c * (h.r - 6), h.y + sn * (h.r - 6)); }
+        ctx.stroke();
+      }
+      // the hands: bone fingers up out of the floor, and back down
+      let w = 0;
+      ctx.lineCap = ctx.lineJoin = 'round'; ctx.lineWidth = 5; ctx.strokeStyle = G(1);
+      for (const b of B) {
+        b.t += this.dtReal;
+        const k = b.t / 0.7;
+        if (k >= 1) continue;
+        B[w++] = b;
+        const up = Math.sin(Math.PI * Math.min(1, k * 1.4)) * 0.9 + 0.1;
+        ctx.globalAlpha = k < 0.6 ? 1 : (1 - k) / 0.4;
+        ctx.beginPath();
+        for (let i = 0; i < FINGERS.length; i += 3) {
+          const fx = FINGERS[i], bx = b.x + fx * b.r, by = b.y + FINGERS[i + 1] * b.r + 6, L = FINGERS[i + 2] * up;
+          ctx.moveTo(bx, by); ctx.lineTo(bx + fx * 4, by - L * 0.6); ctx.lineTo(bx + fx * 8 - 2, by - L);
+        }
+        ctx.stroke();
+      }
+      B.length = w;
+      ctx.globalAlpha = 1; ctx.lineCap = 'butt';
+      // the sweep. Its tell: the fan's two edges (the one it starts from brighter) and dots along its far side, at the
+      // pillars where they stop it. It turns about his feet, where the sim measures it from.
+      const n = N.unit, S = PZ.Necro.NECRO.sweep, c = N.cast;
+      if (c && c.kind === 'sweep' && c.dir) {
+        let F = this.sweepFan;
+        if (!F || F.cast !== c || Math.abs(F.x - n.x) + Math.abs(F.y - n.y) > 2) { // (a blow can knock him back mid-cast)
+          F = this.sweepFan = { cast: c, x: n.x, y: n.y, d: [] };
+          for (let i = 0; i <= 22; i++) F.d.push(PZ.Necro.beamReach(s, c.a0 + c.dir * S.arc * i / 22));
+        }
+        const k = Math.min(1, c.t * 3), a1 = c.a0 + c.dir * S.arc;
+        ctx.lineWidth = 2.5 * U; ctx.strokeStyle = G(1); ctx.globalAlpha = 0.95 * k; this.ray(ctx, n.x, n.y, c.a0, 30, F.d[0]);
+        ctx.lineWidth = 1.5 * U; ctx.globalAlpha = 0.5 * k; this.ray(ctx, n.x, n.y, a1, 30, F.d[22]);
+        ctx.fillStyle = G(1); ctx.globalAlpha = 0.65 * k;
+        for (let i = 0; i <= 22; i++) { const a = c.a0 + c.dir * S.arc * i / 22, d = F.d[i]; ctx.fillRect(n.x + Math.cos(a) * d - 1.5 * U, n.y + Math.sin(a) * d - 1.5 * U, 3 * U, 3 * U); }
+        ctx.globalAlpha = 1;
+      }
+      // the beam: a hard blade of light, its afterglow fading behind it, and a spark where a pillar stops it
+      if (N.beam) {
+        const b = N.beam, ba = V.lerp(b.pa, b.a, alpha), L = PZ.Necro.beamReach(s, ba), na = this.anims.get(n.id), swept = Math.abs(ba - b.a0);
+        ctx.lineWidth = 6; ctx.strokeStyle = G(1);
+        for (let i = 6; i >= 1; i--) {
+          if (i * 0.045 > swept) continue;
+          const a = ba - b.dir * i * 0.045;
+          ctx.globalAlpha = 0.12 * (7 - i) / 6 + 0.04; this.ray(ctx, n.x, n.y, a, 20, PZ.Necro.beamReach(s, a));
+        }
+        ctx.globalAlpha = 1;
+        if (na) { // lit from the lantern he holds up
+          const l = this.lantAt(na);
+          ctx.strokeStyle = G(0.6); ctx.lineWidth = 2 * U; ctx.beginPath(); ctx.moveTo(l[0], l[1]); ctx.lineTo(n.x + Math.cos(ba) * 20, n.y + Math.sin(ba) * 20); ctx.stroke();
+          ctx.fillStyle = G(1); ctx.beginPath(); ctx.arc(l[0], l[1], 7, 0, TAU); ctx.fill();
+        }
+        ctx.strokeStyle = G(1); ctx.lineWidth = 12; this.ray(ctx, n.x, n.y, ba, 20, L); // (as wide as it strikes: stepBeam)
+        ctx.strokeStyle = G(0); ctx.lineWidth = 3; this.ray(ctx, n.x, n.y, ba, 20, L);
+        if (L < S.reach) { ctx.fillStyle = G(1); ctx.fillRect(n.x + Math.cos(ba) * L - 7, n.y + Math.sin(ba) * L - 7, 14, 14); }
+      }
+      ctx.restore();
+    }
+    // a straight line out from (x, y) along `a`, from d0 to d1, stroked in short pieces (a path wider than a quarter of
+    // the view is drawn on the CPU in Firefox; Chrome takes it whole)
+    ray(ctx, x, y, a, d0, d1) {
+      if (d1 - d0 < 2) return;
+      const c = Math.cos(a), sn = Math.sin(a), n = this.gecko ? Math.ceil((d1 - d0) / 130) : 1;
+      for (let i = 0; i < n; i++) {
+        const p = V.lerp(d0, d1, i / n), q = V.lerp(d0, d1, (i + 1) / n);
+        ctx.beginPath(); ctx.moveTo(x + c * p, y + sn * p); ctx.lineTo(x + c * q, y + sn * q); ctx.stroke();
+      }
+    }
     // spikes for every marked tile (a few per stone, scattered the same way each time)
     addSpikes(tiles) {
       const B = PZ.Bosses.KING, T = B.tile, cols = B.cols, pts = [];
@@ -2084,10 +2206,7 @@
       if (this.kingText.t <= 0) { this.kingText = null; return; }
       if (!h || !h.alive) return;
       const a = V.clamp(this.kingText.t * 2.5, 0, 1), x = V.lerp(h.px, h.x, alpha), y = V.lerp(h.py, h.y, alpha) - h.r - 34;
-      ctx.font = `bold ${18 * U}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.lineWidth = 5 * U; ctx.strokeStyle = '#000'; ctx.strokeText(this.kingText.text, x, y - (1 - a) * 8);
-      ctx.fillStyle = G(a); ctx.fillText(this.kingText.text, x, y - (1 - a) * 8);
-      ctx.textBaseline = 'alphabetic';
+      this.fx.label(ctx, this.kingText.text, 18, x, y - (1 - a) * 8, a, U, 700, 5);
     }
     // over the bodies: what he names, and you, kneeling
     drawKingTop(ctx, s, alpha, U) {
@@ -2593,13 +2712,13 @@
       if (w >= 1) { PZ.Rigs.draw(ctx, a, e, Pm, U); return; }
       // your ink spreads down him: his colours, yours above the wipe, and a white seam where it runs. Two passes
       // into small canvases at screen resolution, cropped with drawImage (no clip()); the seam is painted source-atop,
-      // only where he is. The rig's springs step once per frame (a repeat draw has dt 0). The canvases are on the CPU
-      // from the start (all-new geometry every frame: on the GPU each would fail its own profile and move mid-wipe,
+      // only where he is. The rig's springs step once per frame (a repeat draw has dt 0). In Firefox the canvases are on
+      // the CPU from the start (all-new geometry every frame: on the GPU each would fail its own profile and move mid-wipe,
       // and a GPU source drawn into a CPU canvas is a readback), and grow with headroom, so a settling zoom doesn't
       // reallocate them frame after frame.
       const k = this.camera.k(), r = e.r, x0 = a.x - 3.5 * r, y0 = a.y - 5.2 * r;
       const W = Math.ceil(7 * r * k), H = Math.ceil(7 * r * k);
-      const S = this.wipeCv || (this.wipeCv = [0, 1].map(() => { const cv = document.createElement('canvas'); cv.width = cv.height = 2; return { cv, x: cv.getContext('2d', { willReadFrequently: true }) }; }));
+      const S = this.wipeCv || (this.wipeCv = [0, 1].map(() => { const cv = document.createElement('canvas'); cv.width = cv.height = 2; return { cv, x: cv.getContext('2d', { willReadFrequently: this.gecko }) }; })); // (Chrome keeps them on the GPU: an upload a frame saved)
       for (const o of S) if (o.cv.width < W || o.cv.height < H) { o.cv.width = Math.max(o.cv.width, Math.ceil(W * 1.25 / 32) * 32); o.cv.height = Math.max(o.cv.height, Math.ceil(H * 1.25 / 32) * 32); }
       this.wiping = true;
       const pass = (o, P) => {
@@ -2688,7 +2807,21 @@
           ctx.lineCap = 'round';
           continue;
         }
-        if (pr.soul) {
+        if (pr.snatch) {
+          // his own soul, hunting your host: a pale flame with his two little eyes, on a thread from the lantern as it leaves
+          const S = PZ.Necro.NECRO.snatch, age = S.life - pr.life, na = s.necro && this.anims.get(s.necro.unit.id);
+          if (na && age < 0.5) {
+            const L = this.lantAt(na);
+            if (Math.abs(L[0] - x) + Math.abs(L[1] - y) > 4) { ctx.strokeStyle = G(0.6 * (1 - age / 0.5)); ctx.lineWidth = 1.2 * U; ctx.beginPath(); ctx.moveTo(L[0], L[1]); ctx.lineTo(x, y); ctx.stroke(); }
+          }
+          ctx.save(); ctx.translate(x, y); ctx.scale(1.25, 1.25);
+          PZ.Rigs.flamePath(ctx, 10, null, pr.vx, pr.vy, this.time); ctx.fillStyle = G(0.85); ctx.fill();
+          ctx.strokeStyle = G(1); ctx.lineWidth = 1.2 * U; ctx.stroke();
+          ctx.fillStyle = G(0); ctx.beginPath(); ctx.arc(3.2, -1, 1.7, 0, TAU); ctx.moveTo(-0.1, -0.6); ctx.arc(-1.8, -0.6, 1.7, 0, TAU); ctx.fill();
+          ctx.restore();
+          continue;
+        }
+        if (pr.soul || pr.parryDmg) { // (parryDmg: his snatching soul, sent home)
           // the Necromancer's soul-fire: a flame streaming back along its flight, a dark eye in it (it flies on
           // living time: it does not wait for you). Parried, it is yours: hollow.
           const L = pr.r * 3.2, f = 1 + 0.15 * Math.sin(this.time * 30 + pr.id), mine = pr.team !== 'enemy';
@@ -2757,7 +2890,7 @@
             ctx.setLineDash([3 * U, 4 * U]);
             ctx.beginPath(); ctx.arc(x, y, e.r + 8, 0, TAU); ctx.stroke();
             ctx.setLineDash([]);
-          } else if (e.invuln > 0 && e.invuln / (e.invulnMax || 1) > 0.002) {
+          } else if (e.invuln > 0 && TAU * (e.invuln / (e.invulnMax || 1)) * (e.r + 12) > 1.5) { // (no sliver of an arc: see the rot ring)
             ctx.strokeStyle = G(1); ctx.lineWidth = 1.5 * U;
             ctx.beginPath(); ctx.arc(x, y, e.r + 12, -Math.PI / 2, -Math.PI / 2 + TAU * V.clamp(e.invuln / (e.invulnMax || 1), 0, 1)); ctx.stroke();
           }
@@ -2781,8 +2914,7 @@
             const a = t * 0.8 + (i / 12) * TAU;
             ctx.beginPath(); ctx.arc(x + Math.cos(a) * R0, y + Math.sin(a) * R0, 1.6 * U, 0, TAU); ctx.fill();
           }
-          ctx.font = `bold ${10 * U}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-          ctx.fillText(e.revenant.toUpperCase(), x, y - e.r - (e.keyholder ? 40 : 24));
+          this.fx.label(ctx, e.revenant.toUpperCase(), 10, x, y - e.r - (e.keyholder ? 40 : 24), 1, U, 700);
         }
         // Masquerade: the ones fooled by your borrowed body wear a small lidded eye, closed
         { const pl = s.player;
@@ -2890,12 +3022,9 @@
       if (this.rotPulse) this.rotPulse = Math.max(0, this.rotPulse - 0.05);
       // flash text near the player
       if (this.flashText) {
-        const p = s.player;
-        const a = V.clamp(this.flashText.t * 2, 0, 1);
-        ctx.fillStyle = G(a);
-        ctx.font = `bold ${13 * U}px ${FONT}`;
-        ctx.textAlign = 'center';
-        ctx.fillText(spaced(this.flashText.text), p.x, p.y - 44 - (1 - a) * 10);
+        const p = s.player, F = this.flashText;
+        const a = V.clamp(F.t * 2, 0, 1);
+        this.fx.label(ctx, F.sp || (F.sp = spaced(F.text)), 13, p.x, p.y - 48 - (1 - a) * 10, a, U, 700);
       }
     }
 
@@ -2926,6 +3055,8 @@
   // him, zoom]. Timed on N.endT against NECRO.end (gutter 1.3, out 2.2, leave 2.7, wear 4.2, stand 5.3, raise 6.5).
   const NECRO_CAM = [[0, 0, -20, 1.0], [0.5, 0, -40, 1.3], [1.4, 0, -55, 1.6], [2.5, 0, -45, 1.42], [2.85, 1, -30, 1.05],
     [3.6, 0.6, -50, 1.2], [4.2, 0, -60, 1.65], [5.0, 0, -45, 1.5], [6.4, 0, -55, 1.45], [8.0, 0, -45, 1.25]];
+  // the grave hands' fingers: where each stands in its ring (x, y: fractions of the radius), and its height
+  const FINGERS = [[-0.55, 0.1], [-0.22, -0.25], [0.12, -0.3], [0.45, -0.1], [0.62, 0.3], [-0.3, 0.45]].flatMap(([x, y]) => [x, y, 20 + 8 * Math.abs(Math.sin(x * 9))]);
   const PAL_MARK = { y: 0 }; // where the Necromancer's procession sits in the depth sort
 
   // Monotone chain convex hull over n points; writes indices into out; returns count

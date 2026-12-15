@@ -114,11 +114,12 @@
     return PZ.formBodies(q.kind).some((b) => rec[b]);
   }
 
-  // An elite floor's draft is a normal one whose first eliteRareSlots cards are sure to be rare.
+  // An elite floor's draft is a normal one whose first eliteRareSlots cards are sure to be rare. kind 'ossuary': the
+  // smaller draft that follows its level.
   function makeDraft(run, kind) {
     const owned = ownedSet(run);
     const pool = kind === 'relic' ? PZ.RELICS.filter((p) => !owned[p.id] && PZ.Meta.isOpen(run, p.id)) : PZ.PERKS.filter((p) => !owned[p.id]);
-    const n = kind === 'relic' ? 3 : run.bal.draftSize;
+    const n = kind === 'relic' ? 3 : kind === 'ossuary' ? Math.min(run.bal.ossuaryDraft, run.bal.draftSize) : run.bal.draftSize;
     const sure = kind === 'draft-rare' ? Math.min(n, run.bal.eliteRareSlots) : 0;
     const out = [];
     const avail = pool.slice();
@@ -250,7 +251,7 @@
     recomputeMods(run);
     return true;
   }
-  // ---- ossuary: your host is healed, and you raise one perk you own by a level
+  // ---- ossuary: you raise one perk you own by a level, then fight a crowd (game.js populate), then draft from a smaller hand
   function perkLevel(run, id) { return run.perkLv[id] || 1; }
   function upgradable(run) { return run.perks.filter((id) => perkLevel(run, id) < PZ.perkMax(id)); }
   // up to ossuaryOffers of the perks that can still rise
@@ -264,14 +265,6 @@
     run.perkLv[id] = perkLevel(run, id) + 1;
     recomputeMods(run);
     return true;
-  }
-  // the free heal: returns the HP it gave (0 for a bare spirit or a whole host)
-  function ossuaryMend(run) {
-    const c = run.carry;
-    if (!c || c.body === 'spirit') return 0;
-    const was = c.hp;
-    c.hp = Math.min(c.maxHp, c.hp + run.bal.ossuaryMend);
-    return c.hp - was;
   }
   // A pact: a few bargains, each a curse for a gift. The rares are drawn to fit your build, and one
   // bargain offers a relic instead (when one is left to offer). Refusing pays a little essence.
@@ -309,7 +302,7 @@
   PZ.Run = {
     newRun, recomputeMods, beginFloor, endFloor, makeDraft, takePerk, makeDoors, chooseDoor,
     makeShrine, shrineReroll, shrineBuy, shrineMend, shrinePurge, shrinePrice, makePact, takePact, refusePact, finishRestRoom,
-    perkLevel, upgradable, makeOssuary, upgradePerk, ossuaryMend,
+    perkLevel, upgradable, makeOssuary, upgradePerk,
     score, actOf, isBossFloor, resonanceInfo, formFits,
   };
 })();

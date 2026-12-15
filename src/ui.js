@@ -11,7 +11,7 @@
   function defaults() {
     return {
       v: VERSION,
-      settings: { palette: 'ink', shake: 1, reduceMotion: false, fps: false, volume: 0.5, music: 0.5, taper: true, res: 'auto' },
+      settings: { palette: 'ink', shake: 1, reduceMotion: !!(globalThis.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches), fps: false, volume: 0.5, music: 0.5, taper: true, res: 'auto' },
       unlocked: 0, records: {}, codex: { bodies: {}, perks: {}, elites: {}, foes: {} }, runs: 0,
       // meta: deeds done/progress, rewards opened, best Grave won per nature, the waiting revenant,
       // your record in each body, bosses met and slain by act
@@ -95,7 +95,7 @@
     const run = app.run, c = run.carry, el = $('peek');
     const host = c && c.body && c.body !== 'spirit'
       ? `${glyphHTML(c.body)}<b>${esc(B[c.body].name)}</b> ${c.hp} / ${c.maxHp} HP${c.elite ? ' · ' + esc(PZ.ELITES[c.elite].name) : ''}`
-      : `${glyphHTML('spirit')}<b>Spirit</b> no host`;
+      : `${glyphHTML('spirit')}<b>Spirit</b> `;
     const facts = [`◆ ${run.essence}`, `floor ${run.floor}`];
     if (run.tier) facts.push('grave ' + run.tier);
     if (run.nature !== 'drifter') facts.push(esc(PZ.NATURE_BY_ID[run.nature].name.toLowerCase()));
@@ -104,7 +104,7 @@
       <div class="sub dim">${facts.join(' · ')}</div>
       ${buildHTML(run, false) || '<div class="sub dim">no perks yet</div>'}
       ${parryLine(run)}
-      <div class="sub dim">[Tab] or [Esc] to close</div></div>`;
+      <div class="sub dim">[Tab] close</div></div>`;
     el.classList.remove('hidden');
     el.onclick = (ev) => { if (!ev.target.closest('.peek-panel')) closePeek(); }; // click outside the panel to close
     peekOpen = true;
@@ -119,11 +119,11 @@
   }
   const ROMAN = ['', 'I', 'II', 'III'];
   const ROOM = {
-    combat: { g: '✕', name: 'Combat', desc: 'A fight, then a perk.' },
-    elite: { g: '✸', name: 'Elite', desc: 'A harder fight, then a perk. One on offer is sure to be rare.' },
-    shrine: { g: '△', name: 'Shrine', desc: 'No fight. Spend essence.' },
-    pact: { g: '☍', name: 'Pact', desc: 'No fight. Take a curse for a rare perk or a relic.' },
-    ossuary: { g: '☠', name: 'Ossuary', desc: 'A light fight among new bodies. Heal your host, upgrade a perk.' },
+    combat: { g: '✕', name: 'Combat', desc: 'Fight, then choose a perk.' },
+    elite: { g: '✸', name: 'Elite', desc: 'A harder fight, then choose a perk. At least one is rare.' },
+    shrine: { g: '△', name: 'Shrine', desc: 'Spend essence to buy perks, heal or remove curses.' },
+    pact: { g: '☍', name: 'Pact', desc: 'Take a curse to gain a rare perk or a relic.' },
+    ossuary: { g: '☠', name: 'Ossuary', desc: 'Upgrade a perk, fight a crowd, then choose a perk.' },
     boss: { g: '♛', name: 'Boss', desc: '' },
   };
 
@@ -132,6 +132,10 @@
     window.addEventListener('keydown', fn);
     return () => window.removeEventListener('keydown', fn);
   }
+  // the number a key press means (by its place on the keyboard: AZERTY's number row types letters)
+  function digit(ev) { const m = /^(?:Digit|Numpad)([1-9])$/.exec(ev.code || ''); return m ? +m[1] : parseInt(ev.key, 10); }
+  // a screen's way out works once: a second press while it dissolves must not choose again
+  function once(fn) { let done = false; return (...a) => { if (done) return; done = true; fn(...a); }; }
   let unbind = null;
   function keys(handler) { if (unbind) unbind(); unbind = handler ? bindKeys(handler) : null; }
 
@@ -147,9 +151,26 @@
   // ------------------------------------------------------------------ HUD
   const hud = { hp: -1, max: -1, body: '', elite: '', ess: -1, status: '', floor: '', room: '', perks: '', dread: '', hint: '' };
   function showHUD(on) { $('hud').classList.toggle('hidden', !on); $('hint').classList.toggle('hidden', !on); if (!on) { $('bossbar').classList.add('hidden'); if (hud.bb) hud.bb.shown = false; } }
-  function resetHUD() { for (const k in hud) hud[k] = typeof hud[k] === 'number' ? -1 : ''; }
+  function resetHUD() { lesson.until = 0; for (const k in hud) hud[k] = typeof hud[k] === 'number' ? -1 : ''; }
 
-  function updateHUD(s, run) {
+  // The rules the hint line teaches a newcomer as they come up (the first few runs): each once a run, for a few seconds
+  const LESSONS = {
+    possess: 'Kill the crowned Keyholder to open the portal',
+    rot: 'Rot costs your host 1 HP every 9 s · swap to reset it',
+    eject: 'Enemies attack your spirit twice as fast · reach a husk',
+  };
+  const lesson = { text: '', until: 0 };
+  function teach(run, events) {
+    const T = run.taught || (run.taught = {});
+    for (const ev of events) {
+      if (!LESSONS[ev.type] || T[ev.type]) continue;
+      T[ev.type] = true;
+      lesson.text = LESSONS[ev.type]; lesson.until = performance.now() + 7000;
+    }
+  }
+
+  // canSkip: a boss's entrance is playing, and a press would end it. novice: one of your first runs (the controls show)
+  function updateHUD(s, run, canSkip, novice) {
     const p = s.player;
     // body
     const body = p.body;
@@ -182,15 +203,15 @@
     }
     // status
     let st;
-    if (p.body === 'spirit') st = s.startPhase ? 'choose a body' : s.parryCd > 0 ? 'exposed — parry recovering' : 'exposed — right-click to parry';
-    else if (s.mods.noSwap) st = 'tethered — no swapping' + (s.mods.carrion ? ' · E eats' : '');
-    else st = s.swapCd > 0 ? `swap in ${Math.ceil(s.swapCd)} s` + (s.mods.carrion ? ' · E eats' : '') : 'swap ready'; // (Carrion: while it recharges, E on a husk eats it)
+    if (p.body === 'spirit') st = s.startPhase ? 'choose a husk' : 'one hit kills · enemies attack twice as fast';
+    else if (s.mods.noSwap) st = 'can\'t swap' + (s.mods.carrion ? ' · E eats husks' : '');
+    else st = s.swapCd > 0 ? `swap in ${Math.ceil(s.swapCd)} s` + (s.mods.carrion ? ' · E eats husks' : '') : 'swap ready'; // (Carrion: while it recharges, E on a husk eats it)
     if (hud.status !== st) { hud.status = st; $('hud-status').textContent = st; }
     // floor
     const fl = `FLOOR ${run.floor} / ${run.bal.floors} · ACT ${ROMAN[s.act]}`;
     if (hud.floor !== fl) { hud.floor = fl; $('hud-floor').textContent = fl; }
-    const room = (s.boss ? (s.bossName || 'boss') : ROOM[s.type].name) + (run.tier ? ` · GRAVE ${run.tier}` : '') + (run.nature !== 'drifter' ? ' · ' + PZ.NATURE_BY_ID[run.nature].name.toUpperCase() : '');
-    if (hud.room !== room) { hud.room = room; $('hud-room').textContent = room; }
+    const room = (s.boss ? (s.bossName || 'boss') + PZ.Bosses.label(s) : ROOM[s.type].name) + (run.tier ? ` · GRAVE ${run.tier}` : '') + (run.nature !== 'drifter' ? ' · ' + PZ.NATURE_BY_ID[run.nature].name.toUpperCase() : '');
+    if (hud.room !== room) { hud.room = room; const h = $('hud-room'); h.textContent = room; h.classList.toggle('dim', !s.boss); } // (a boss's phase is told here, in full strength)
     // essence
     const ess = run.essence + s.stats.essence;
     if (hud.ess !== ess) { hud.ess = ess; $('hud-essence').textContent = '◆ ' + ess; }
@@ -198,7 +219,7 @@
     let dr = '';
     if (!s.boss && !s.startPhase) {
       const delay = s.bal.dreadDelay + s.mods.dreadDelayAdd;
-      if (s.dreadTolled) dr = '♪ TOLLING';
+      if (s.dreadTolled) dr = '♪ SHADES';
       else { const left = Math.ceil(delay - s.floorTime); dr = left <= 20 ? `♪ ${left}` : ''; }
     }
     if (hud.dread !== dr) { hud.dread = dr; const d = $('hud-dread'); d.textContent = dr; d.classList.toggle('tolling', s.dreadTolled); }
@@ -230,22 +251,27 @@
       if (w !== BB.w) { BB.fill.style.width = w; BB.w = w; }
     } else if (BB.shown !== false) { bb.classList.add('hidden'); BB.shown = false; }
     // hint
+    const spirit = p.body === 'spirit', bossOn = s.boss && !PZ.Bosses.allDead(s);
     let hint;
-    if (s.startPhase) hint = 'Touch a husk to possess it';
-    else if (s.boss && s.act === 2 && !PZ.Bosses.allDead(s)) hint = 'The Widow moves while you stand still, or look away · keep her in sight, and out of reach';
-    else if (s.boss && s.act === 3 && !PZ.Bosses.allDead(s)) hint = PZ.Bosses.hint(s);
-    else if (p.body === 'spirit') hint = 'One hit ends you · <kbd>Right-click</kbd> parry just before a blow lands, while moving · reach a husk';
-    else if (s.portalOpen) hint = 'The way is open';
-    else hint = `<kbd>WASD</kbd> move · <kbd>Click</kbd> strike${s.bal.parryHost ? ' · <kbd>Right-click</kbd> parry' : ''}${s.mods.noSwap ? '' : ' · <kbd>E</kbd> swap'} · <kbd>Space</kbd> let time pass`;
-    if (hud.hint !== hint) { hud.hint = hint; $('hint').innerHTML = hint; }
+    if (s.intro) hint = canSkip ? '<kbd>Space</kbd> skip' : '';
+    else if (s.startPhase) hint = novice ? 'Touch a husk to possess it · time moves only when you move' : '';
+    else if (lesson.text && performance.now() < lesson.until && !bossOn) hint = lesson.text;
+    else if (bossOn) {
+      hint = s.act === 1 ? 'Her Rats leave husks' : s.act === 2 ? 'The Widow moves when you stand still or aim away from her' : PZ.Bosses.hint(s);
+    } else if (s.portalOpen) hint = 'The portal is open';
+    else if (s.dreadTolled) hint = 'Shades can\'t be killed · kill the Keyholder and leave';
+    else if (!novice) hint = ''; // (the controls are in the pause menu)
+    else if (spirit) hint = 'Touch a husk · <kbd>Right-click</kbd> parry';
+    else hint = `<kbd>WASD</kbd> move · <kbd>Click</kbd> attack${s.bal.parryHost ? ' · <kbd>Right-click</kbd> parry' : ''}${s.mods.noSwap ? '' : ' · <kbd>E</kbd> swap'} · <kbd>Space</kbd> pass time`;
+    if (hud.hint !== hint) { hud.hint = hint; $('hint').innerHTML = hint; $('hint').classList.toggle('over', !!s.intro); } // (over the letterbox)
   }
   function resTxt(run, id) {
     const ri = PZ.Run.resonanceInfo(run, id);
     if (!ri) return '';
     // what you have now, and what you would have: matches the HUD's count and the draft card's pips
     const tag = PZ.TAG_NAME[ri.tag].toLowerCase();
-    if (ri.awake) return ` · ${tag} ${esc(PZ.RESONANCE[ri.tag].name)} awake`;
-    return ` · ${tag} ${ri.have}/${ri.need} → ${ri.have + 1}/${ri.need}${ri.completes ? ' — awakens ' + esc(PZ.RESONANCE[ri.tag].name) : ''}`;
+    if (ri.awake) return ` · ${tag}`;
+    return ` · ${tag} ${ri.have}/${ri.need} → ${ri.have + 1}/${ri.need}${ri.completes ? ' · unlocks ' + esc(PZ.RESONANCE[ri.tag].name) : ''}`;
   }
   // a perk's name with its level (from the second up)
   const lvName = (id, lv) => esc(PZ.PERK_BY_ID[id].name) + (lv > 1 ? ' ' + ROMAN[lv] : '');
@@ -255,7 +281,7 @@
     if (max < 2) return '';
     let pips = '';
     for (let k = 1; k <= max; k++) pips += `<i class="${k <= lv ? 'on' : ''}"></i>`;
-    return `<span class="b-lv" title="level ${lv} of ${max}${lv < max ? ': an ossuary can raise it' : ''}">${ROMAN[lv]}<span class="res-pips">${pips}</span></span>`;
+    return `<span class="b-lv" title="level ${lv} of ${max}">${ROMAN[lv]}<span class="res-pips">${pips}</span></span>`;
   }
   function perkIco(id, cls, lv) {
     const p = PZ.PERK_BY_ID[id];
@@ -291,16 +317,16 @@
     setScreen(`
       <div class="scr title-wrap">
         <div class="logo">POSSESSION<span class="echo" aria-hidden="true">POSSESSION</span></div>
-        <div class="tagline dim">${Object.values(st.records).some((r) => r.wins) ? 'every body is borrowed. you gave them back.' : 'every body is borrowed'}</div>
+        <div class="tagline dim">every body is borrowed</div>
         <div class="menu">
           <button class="btn" data-a="begin">Descend</button>
-          ${hasDaily ? '<button class="btn ghost" data-a="daily">Daily descent</button>' : ''}
+          ${hasDaily ? '<button class="btn ghost" data-a="daily">Daily run</button>' : ''}
           <div class="seed-row"><input id="seed-in" maxlength="24" placeholder="seed (optional)" spellcheck="false" /><button class="btn ghost" data-a="seed">Go</button></div>
           <button class="btn ghost" data-a="codex">Codex</button>
           <button class="btn ghost" data-a="settings">Settings</button>
         </div>
       </div>
-      <div class="foot dim">${st.runs} descents · ${Object.values(st.records).reduce((a, r) => a + (r.wins || 0), 0)} ascensions${st.unlocked ? ' · grave ' + st.unlocked + ' unlocked' : ''}${st.meta.revenant ? ` · ${esc(st.meta.revenant.name)} waits near floor ${PZ.Meta.revenantFloor(st.meta.revenant)}` : ''}</div>`);
+      <div class="foot dim">${st.runs} runs · ${Object.values(st.records).reduce((a, r) => a + (r.wins || 0), 0)} wins${st.unlocked ? ' · grave ' + st.unlocked + ' unlocked' : ''}${st.meta.revenant ? ` · revenant near floor ${PZ.Meta.revenantFloor(st.meta.revenant)}` : ''}</div>`);
     // first-time players go straight in; once there's a choice to make, the prepare screen asks it
     const go = (seed) => {
       const choice = st.unlocked > 0 || PZ.NATURES.some((n) => n.id !== 'drifter' && PZ.Meta.metaOpen(st.meta, n.id));
@@ -333,7 +359,7 @@
         nh += `<button class="nature ${n.id === nature ? 'on' : ''}" data-n="${n.id}"><span class="n-glyph">${n.glyph}</span><b>${esc(n.name)}</b><span>${esc(n.desc)}</span>${won !== undefined ? `<em>won at grave ${won}</em>` : ''}</button>`;
       } else {
         const d = PZ.Meta.LOCKED[n.id], m = meta.deeds[d.id];
-        nh += `<div class="nature locked"><span class="n-glyph dim">${n.glyph}</span><b>— sealed —</b><span>${esc(d.name)}: ${esc(d.hint)}.${d.goal > 1 ? ` (${m ? m.best : 0}/${d.goal})` : ''}</span></div>`;
+        nh += `<div class="nature locked"><span class="n-glyph dim">${n.glyph}</span><b>locked</b><span>${esc(d.hint)}.${d.goal > 1 ? ` (${m ? m.best : 0}/${d.goal})` : ''}</span></div>`;
       }
     }
     let h = '';
@@ -341,10 +367,10 @@
       const t = PZ.TIERS[i];
       const locked = i > st.unlocked;
       const rec = st.records[i];
-      h += `<button class="tier ${locked ? 'locked' : i === tier ? 'on' : ''}" data-t="${i}" ${locked ? 'disabled' : ''}><b>${t.name.toUpperCase()}</b><span>${locked ? '— sealed —' : esc(t.desc)}${rec ? `<br>best floor ${rec.best || 0}${rec.score ? ' · ' + rec.score + ' pts' : ''}${rec.wins ? ' · ' + rec.wins + ' wins' : ''}${rec.fastest ? ' · ' + fmtTime(rec.fastest) : ''}` : ''}</span></button>`;
+      h += `<button class="tier ${locked ? 'locked' : i === tier ? 'on' : ''}" data-t="${i}" ${locked ? 'disabled' : ''}><b>${t.name.toUpperCase()}</b><span>${locked ? 'locked' : esc(t.desc)}${rec ? `<br>best floor ${rec.best || 0}${rec.score ? ' · ' + rec.score + ' pts' : ''}${rec.wins ? ' · ' + rec.wins + ' wins' : ''}${rec.fastest ? ' · ' + fmtTime(rec.fastest) : ''}` : ''}</span></button>`;
     }
-    setScreen(`<div class="scr deep"><h2>Choose your nature</h2><div class="natures">${nh}</div>
-      <h2>Choose your grave</h2><div class="sub dim">tiers stack: each includes all before it</div><div class="tiers">${h}</div>
+    setScreen(`<div class="scr deep"><h2>Nature</h2><div class="natures">${nh}</div>
+      <h2>Grave</h2><div class="sub dim">each includes the ones before it</div><div class="tiers">${h}</div>
       <div class="menu"><button class="btn big" data-a="descend">Descend</button><button class="btn ghost" data-a="back">Back</button></div></div>`);
     screen().onclick = (ev) => {
       const n = ev.target.closest('[data-n]');
@@ -375,10 +401,8 @@
       const R = PZ.RESONANCE[ri.tag];
       let pips = '';
       for (let k = 0; k < ri.need; k++) pips += `<i class="${k < ri.have ? 'on' : k === ri.have && !ri.awake ? 'next' : ''}"></i>`;
-      h += `<div class="c-res${ri.completes ? ' completes' : ''}"><div class="c-res-row"><span>${PZ.TAG_NAME[ri.tag]} ${ri.awake ? '' : ri.have + '/' + ri.need}</span><span class="res-pips">${pips}</span></div>`;
-      if (ri.completes) h += `<div class="c-res-name">awakens ${esc(R.name)}</div><div class="c-res-desc">${esc(R.desc)}</div>`;
-      else if (ri.awake) h += `<div class="c-res-desc">${esc(R.name)} is awake</div>`;
-      else h += `<div class="c-res-desc">at ${ri.need}: ${esc(R.name)}</div>`;
+      h += `<div class="c-res${ri.completes ? ' completes' : ''}" title="${esc(R.desc)}"><div class="c-res-row"><span>${esc(R.name)}${ri.awake ? '' : ` ${ri.have}/${ri.need}`}</span><span class="res-pips">${pips}</span></div>`;
+      if (ri.completes) h += `<div class="c-res-desc">${esc(R.desc)}</div>`;
       h += '</div>';
     }
     if (p.kind) {
@@ -394,7 +418,7 @@
     return `<button class="card ${p.rarity}${ri && ri.completes ? ' resonant' : ''}" data-i="${i}" style="animation-delay:${i * 90}ms">
       <div class="c-glyph ${p.rarity === 'common' ? 'd' : ''}">${PZ.TAG_GLYPH[p.tag] || '·'}</div>
       <div class="c-name">${esc(p.name)}</div>
-      <div class="c-meta"><span>${p.rarity}</span><span>${PZ.TAG_NAME[p.tag] || p.tag}</span></div>
+      <div class="c-meta"><span>${p.rarity}${p.parry ? ' · parry' : ''}</span><span>${p.rarity === p.tag ? '' : PZ.TAG_NAME[p.tag] || p.tag}</span></div>
       <div class="c-desc">${esc(p.desc)}</div>
       ${synergyHTML(run, id)}
       ${extra || ''}
@@ -403,24 +427,25 @@
 
   function draft(app, ids, kind, onPick, onSkip) {
     const relic = kind === 'relic';
-    const titleTxt = relic ? 'Claim a relic' : kind === 'draft-rare' ? 'Choose a perk · one is rare' : 'Choose a perk';
-    setScreen(`<div class="scr"><h2>${titleTxt}</h2><div class="sub dim">${relic ? 'the boss leaves something behind' : 'perks stay with your spirit across every body'}</div>
-      ${app.run.lastClean ? `<div class="sub">cleared clean · +${app.run.lastClean} ◆</div>` : ''}
-      <div class="row">${ids.map((id, i) => cardHTML(id, i, `<div class="c-key dim">[${i + 1}]${app.run.revenant && app.run.revenant.gift === id ? ' · ' + esc(app.run.revenant.name) + '\'s perk' : ''}</div>`, app.run)).join('')}</div>
+    let done = false; // (one choice: a card, or the skip)
+    const titleTxt = relic ? 'Choose a relic' : 'Choose a perk';
+    setScreen(`<div class="scr"><h2>${titleTxt}</h2>
+      ${app.run.lastClean ? `<div class="sub">all enemies killed · +${app.run.lastClean} ◆</div>` : ''}
+      <div class="row">${ids.map((id, i) => cardHTML(id, i, `<div class="c-key dim">[${i + 1}]${PZ.perkMax(id) > 1 ? ` · ${PZ.perkMax(id)} levels` : ''}${app.run.revenant && app.run.revenant.gift === id ? ' · ' + esc(app.run.revenant.name) + '\'s perk' : ''}</div>`, app.run)).join('')}</div>
       <div class="draft-btns">${relic ? '' : `<button class="btn ghost" data-a="skip">Skip · +${app.run.bal.skipDraftEssence} ◆</button>`}</div></div>`);
     screen().querySelectorAll('.card').forEach(tilt);
     const pick = (i) => {
       const c = screen().querySelector(`.card[data-i="${i}"]`);
-      if (!c || c.classList.contains('taken')) return;
-      c.classList.add('taken');
+      if (!c || done) return;
+      done = true; c.classList.add('taken');
       setTimeout(() => onPick(ids[i]), 260);
     };
     screen().onclick = (ev) => {
       const c = ev.target.closest('.card'); if (c) pick(parseInt(c.dataset.i, 10));
-      if (ev.target.closest('[data-a="skip"]') && onSkip) onSkip();
+      if (ev.target.closest('[data-a="skip"]') && onSkip && !done) { done = true; onSkip(); }
     };
     keys((ev) => {
-      const n = parseInt(ev.key, 10); if (n >= 1 && n <= ids.length) { pick(n - 1); return true; }
+      const n = digit(ev); if (n >= 1 && n <= ids.length) { pick(n - 1); return true; }
     });
   }
 
@@ -430,8 +455,8 @@
     return n ? `<div class="d-note" title="${up.map((id) => lvName(id, PZ.Run.perkLevel(run, id))).join(', ')}">${n} upgradable perk${n > 1 ? 's' : ''}</div>` : '<div class="d-note none">no upgradable perks</div>';
   }
 
-  function doors(app, types, onPick) {
-    const run = app.run;
+  function doors(app, types, choose) {
+    const run = app.run, onPick = once(choose);
     const next = run.floor + 1;
     const act = PZ.Run.actOf(next);
     let h = '';
@@ -439,16 +464,18 @@
       const R = ROOM[t];
       const name = t === 'boss' ? PZ.Bosses.NAMES[act] : R.name;
       const desc = t === 'boss' ? PZ.Bosses.SUBTITLES[act] : R.desc;
-      h += `<button class="door ${t === 'boss' || t === 'ossuary' ? t : ''}" data-i="${i}" style="animation-delay:${i * 110}ms"><div class="d-glyph">${R.g}</div>${t === 'ossuary' ? raiseNote(run) : ''}<div class="d-name">${esc(name)}</div><div class="d-desc">${esc(desc)}</div></button>`;
+      // a shrine's cheapest perk, at the prices of the floor it is on
+      const note = t === 'ossuary' ? raiseNote(run) : t === 'shrine' ? `<div class="d-note">perks from ${PZ.Run.shrinePrice(Object.assign({}, run, { floor: next }), 'shrinePerk')} ◆</div>` : '';
+      h += `<button class="door ${t === 'boss' ? t : ''}${note ? ' noted' : ''}" data-i="${i}" style="animation-delay:${i * 110}ms"><div class="d-glyph">${R.g}</div>${note}<div class="d-name">${esc(name)}</div><div class="d-desc">${esc(desc)}</div></button>`;
     });
     setScreen(`<div class="scr"><h2>Floor ${next}${PZ.Run.isBossFloor(next) ? '' : ' · choose a door'}</h2><div class="sub"><span class="dim">act ${ROMAN[act]} · ◆ ${run.essence} essence</span></div><div class="row">${h}</div></div>`);
     screen().querySelectorAll('.door').forEach(tilt);
     screen().onclick = (ev) => { const d = ev.target.closest('.door'); if (d) onPick(types[parseInt(d.dataset.i, 10)]); };
-    keys((ev) => { const n = parseInt(ev.key, 10); if (n >= 1 && n <= types.length) { onPick(types[n - 1]); return true; } if (ev.key === 'Enter' && types.length === 1) { onPick(types[0]); return true; } });
+    keys((ev) => { const n = digit(ev); if (n >= 1 && n <= types.length) { onPick(types[n - 1]); return true; } if (ev.key === 'Enter' && types.length === 1) { onPick(types[0]); return true; } });
   }
 
-  function shrine(app, sh, onLeave) {
-    const run = app.run, bal = run.bal;
+  function shrine(app, sh, leave) {
+    const run = app.run, bal = run.bal, onLeave = once(leave);
     const render = () => {
       const price = (k, id) => PZ.Run.shrinePrice(run, k, sh, id);
       let h = '';
@@ -459,15 +486,17 @@
       });
       const c = run.carry;
       const canMend = c && c.body !== 'spirit' && c.hp < c.maxHp;
-      h += `<button class="offer" data-a="mend" ${canMend && run.essence >= price('shrineMend') ? '' : 'disabled'}><span class="o-glyph">✚</span><span class="o-body"><div class="o-name">Mend host</div><div class="o-desc">${c && c.body !== 'spirit' ? `${B[c.body].name}: ${c.hp} / ${c.maxHp} HP → +2` : 'You have no host to mend.'}</div></span><span class="o-cost">${price('shrineMend')} ◆</span></button>`;
+      h += `<button class="offer" data-a="mend" ${canMend && run.essence >= price('shrineMend') ? '' : 'disabled'}><span class="o-glyph">✚</span><span class="o-body"><div class="o-name">Heal host</div><div class="o-desc">${c && c.body !== 'spirit' ? `${B[c.body].name}: ${c.hp} / ${c.maxHp} HP → +2` : 'No host'}</div></span><span class="o-cost">${price('shrineMend')} ◆</span></button>`;
       for (const id of run.curses) {
         const p = PZ.PERK_BY_ID[id];
-        h += `<button class="offer" data-purge="${id}" ${run.essence >= price('shrinePurge') ? '' : 'disabled'}><span class="o-glyph">☍</span><span class="o-body"><div class="o-name">Purge ${esc(p.name)}</div><div class="o-desc">${esc(p.desc)}</div></span><span class="o-cost">${price('shrinePurge')} ◆</span></button>`;
+        h += `<button class="offer" data-purge="${id}" ${run.essence >= price('shrinePurge') ? '' : 'disabled'}><span class="o-glyph">☍</span><span class="o-body"><div class="o-name">Remove ${esc(p.name)}</div><div class="o-desc">${esc(p.desc)}</div></span><span class="o-cost">${price('shrinePurge')} ◆</span></button>`;
       }
       const rp = price('shrineReroll'), freeLeft = run.mods.secondLook ? Math.max(0, bal.secondLookRerolls - sh.rolls) : 0;
-      const rdesc = freeLeft ? `Replace both perks. Second Look: ${freeLeft} free left here.` : 'Replace both perks. Costs more each time.';
-      h += `<button class="offer" data-a="reroll" ${run.essence >= rp ? '' : 'disabled'}><span class="o-glyph">⟳</span><span class="o-body"><div class="o-name">Reroll offerings</div><div class="o-desc">${rdesc}</div></span><span class="o-cost">${rp ? rp + ' ◆' : 'free'}</span></button>`;
-      setScreen(`<div class="scr deep"><h2>Shrine</h2><div class="sub">◆ ${run.essence} essence</div><div class="pact">${h}</div><button class="btn" data-a="leave">Leave</button></div>`);
+      const rdesc = freeLeft ? `${freeLeft} free left` : 'Costs more each time.';
+      h += `<button class="offer" data-a="reroll" ${run.essence >= rp ? '' : 'disabled'}><span class="o-glyph">⟳</span><span class="o-body"><div class="o-name">Reroll perks</div><div class="o-desc">${rdesc}</div></span><span class="o-cost">${rp ? rp + ' ◆' : 'free'}</span></button>`;
+      setScreen(`<div class="scr deep"><h2>Shrine</h2><div class="sub">◆ ${run.essence} essence</div><div class="pact">${h}</div><button class="btn" data-a="leave">Leave <span class="dim">[Esc]</span></button></div>`);
+      // each offer's number key
+      screen().querySelectorAll('.offer').forEach((b, i) => { if (i < 9) b.querySelector('.o-cost').insertAdjacentHTML('beforeend', ` <span class="o-key">[${i + 1}]</span>`); });
     };
     render();
     screen().onclick = (ev) => {
@@ -478,46 +507,43 @@
       else if (t.dataset.a === 'reroll') { PZ.Run.shrineReroll(run, sh); render(); }
       else if (t.dataset.a === 'leave') onLeave();
     };
-    keys((ev) => { if (ev.key === 'Escape' || ev.key === 'Enter') { onLeave(); return true; } });
+    // (Enter doesn't leave: it is too easily pressed to buy)
+    keys((ev) => {
+      const b = screen().querySelectorAll('.offer')[digit(ev) - 1];
+      if (b) { if (!ev.repeat) b.click(); return true; }
+      if (ev.key === 'Escape') { onLeave(); return true; }
+    });
   }
 
-  function pact(app, offers, onPick, onLeave) {
+  function pact(app, offers, take, refuse) {
     let h = '';
+    const out = once((fn, ...a) => fn(...a)), onPick = (o) => out(take, o), onLeave = () => out(refuse);
     offers.forEach((o, i) => {
       const c = PZ.PERK_BY_ID[o.curse], p = PZ.PERK_BY_ID[o.perk];
       h += `<div class="pact" style="animation-delay:${i * 100}ms">
         <button class="offer" data-i="${i}"><span class="o-glyph">${PZ.TAG_GLYPH[p.tag]}</span><span class="o-body"><div class="o-name">${esc(p.name)} <span class="dim">· ${p.rarity}${resTxt(app.run, p.id)}</span></div><div class="o-desc">${esc(p.desc)}</div></span><span class="o-cost">[${i + 1}]</span></button>
-        <button class="offer" data-i="${i}" style="border-style:dashed"><span class="o-glyph">☍</span><span class="o-body"><div class="o-name">and ${esc(c.name)}</div><div class="o-desc">${esc(c.desc)}</div></span><span class="o-cost">curse</span></button>
+        <button class="offer" data-i="${i}" style="border-style:dashed"><span class="o-glyph">☍</span><span class="o-body"><div class="o-name">${esc(c.name)}</div><div class="o-desc">${esc(c.desc)}</div></span><span class="o-cost">curse</span></button>
       </div>`;
     });
-    setScreen(`<div class="scr deep"><h2>A pact is offered</h2><div class="sub dim">power, at a price</div>${h}<button class="btn ghost" data-a="leave">Refuse · +${app.run.bal.pactRefuseEssence} ◆</button></div>`);
+    setScreen(`<div class="scr deep"><h2>Choose a pact</h2>${h}<button class="btn ghost" data-a="leave">Refuse · +${app.run.bal.pactRefuseEssence} ◆</button></div>`);
     screen().onclick = (ev) => {
       const t = ev.target.closest('[data-i]'); if (t) onPick(offers[parseInt(t.dataset.i, 10)]);
       if (ev.target.closest('[data-a="leave"]')) onLeave();
     };
-    keys((ev) => { const n = parseInt(ev.key, 10); if (n >= 1 && n <= offers.length) { onPick(offers[n - 1]); return true; } if (ev.key === 'Escape') { onLeave(); return true; } });
+    keys((ev) => { const n = digit(ev); if (n >= 1 && n <= offers.length) { onPick(offers[n - 1]); return true; } if (ev.key === 'Escape') { onLeave(); return true; } });
   }
 
-  // ids: the perks on offer, healed: the HP your host just got back
-  function ossuary(app, ids, healed, onPick) {
-    const run = app.run, c = run.carry, host = c && c.body !== 'spirit' ? c : null;
-    let heal = '<span>You have no host to heal</span>';
-    if (host) {
-      let pips = '';
-      for (let k = 0; k < host.maxHp; k++) pips += `<i class="pip${k < host.hp ? ' on' : ''}${k < host.hp && k >= host.hp - healed ? ' new' : ''}"></i>`;
-      heal = `${glyphHTML(host.body)}<span>${healed ? 'Your ' + esc(B[host.body].name) + ' is healed' : 'Your ' + esc(B[host.body].name) + ' was already whole'}</span><span class="pips">${pips}</span>${healed ? `<b>${host.hp - healed} → ${host.hp} HP</b>` : ''}`;
-    }
-    setScreen(`<div class="scr"><h2>Ossuary</h2><div class="heal">${heal}</div><div class="sub">${ids.length ? 'raise one of your perks' : 'none of your perks can be upgraded'}</div>
-      <div class="raises">${ids.map((id, i) => raiseHTML(run, id, i)).join('')}</div>
-      ${ids.length ? '' : '<button class="btn" data-a="leave">Leave</button>'}</div>`);
+  // before an ossuary's crowd. ids: the perks on offer (at least one)
+  function ossuary(app, ids, onPick) {
+    const run = app.run;
+    setScreen(`<div class="scr"><h2>Ossuary</h2><div class="sub dim">upgrade a perk</div>
+      <div class="raises">${ids.map((id, i) => raiseHTML(run, id, i)).join('')}</div></div>`);
     let done = false;
-    const leave = (id) => { if (!done) { done = true; setTimeout(() => onPick(id), id ? 260 : 0); } };
-    const pick = (i) => { const el = screen().querySelector(`.raise[data-i="${i}"]`); if (!el || done) return; el.classList.add('taken'); leave(ids[i]); };
+    const pick = (i) => { const el = screen().querySelector(`.raise[data-i="${i}"]`); if (!el || done) return; done = true; el.classList.add('taken'); setTimeout(() => onPick(ids[i]), 260); };
     screen().onclick = (ev) => {
       const el = ev.target.closest('.raise'); if (el) pick(parseInt(el.dataset.i, 10));
-      if (ev.target.closest('[data-a="leave"]')) leave(null);
     };
-    keys((ev) => { const n = parseInt(ev.key, 10); if (n >= 1 && n <= ids.length) { pick(n - 1); return true; } if (!ids.length && ev.key === 'Enter') { leave(null); return true; } });
+    keys((ev) => { const n = digit(ev); if (n >= 1 && n <= ids.length) { pick(n - 1); return true; } });
   }
   // an owned perk: what it does now, and what it would do a level up
   function raiseHTML(run, id, i) {
@@ -526,7 +552,7 @@
     return `<button class="raise" data-i="${i}" style="animation-delay:${i * 90}ms">
       <div class="r-old"><b>${g} ${esc(p.name)} ${ROMAN[lv]}</b><p>${esc(was)}</p></div>
       <div class="r-arr">→</div>
-      <div class="r-new"><span class="r-key">[${i + 1}]</span><b>${g} ${esc(p.name)} ${ROMAN[lv + 1]}</b><p>${changeHTML(was, now)}${lv + 1 === PZ.perkMax(id) ? ' Final level.' : ''}</p></div>
+      <div class="r-new"><span class="r-key">[${i + 1}]</span><b>${g} ${esc(p.name)} ${ROMAN[lv + 1]}</b><p>${changeHTML(was, now)}</p></div>
     </button>`;
   }
   // two texts that differ in one place: the new one as [before, the words that changed, after]
@@ -547,12 +573,11 @@
     return esc(p.desc) + '<br>' + p.levels.slice(1).map((l, i) => `<strong>${ROMAN[i + 2]}</strong> ${esc(wordDiff(p.desc, l.desc)[1].replace(/[:.,]$/, ''))}`).join(' · ');
   }
 
-  // Parry numbers for tuning: attempts, catches, and how early you clicked on average
+  // Parries landed, of those tried
   function parryLine(run) {
     const P = run && run.parry;
     if (!P || !P.press) return '';
-    const lead = P.ok ? ` · clicked ${Math.round((P.lead / P.ok) * 1000)} ms before impact on average` : '';
-    return `<div class="sub dim">parries ${P.ok} / ${P.press}${lead}</div>`;
+    return `<div class="sub dim">parries ${P.ok} / ${P.press}</div>`;
   }
 
   // The build at a glance: resonance progress + every perk, relic, curse with its text
@@ -598,18 +623,18 @@
     return h;
   }
 
-  // One line worth reading: a new deed or grave, a revenant laid to rest, else the closest near miss
+  // What is worth reading: a new deed or grave, a revenant laid to rest, else the closest near miss
   function hookHTML(app, run, snap, prev, unlockedTier) {
     const fresh = run.deedsNew || [];
-    if (unlockedTier) return `<div class="hook big">grave ${unlockedTier} unsealed</div>`;
+    if (unlockedTier) return `<div class="hook big">grave ${unlockedTier} unlocked</div>`;
     if (fresh.length) {
       const d = PZ.DEED_BY_ID[fresh[0]];
       const more = fresh.length > 1 ? ` · +${fresh.length - 1} more` : '';
-      return `<div class="hook big">deed · ${esc(d.name)} — ${esc(PZ.Meta.rewardText(d))}${more}</div>`;
+      return `<div class="hook big">deed · ${esc(d.name)}${d.reward ? ' · ' + esc(PZ.Meta.rewardText(d)) : ''}${more}</div>`;
     }
-    if (run.revenant && run.revenant.slain) return `<div class="hook">${esc(run.revenant.name)} was laid to rest</div>`;
-    const m = PZ.Autopsy.nearMisses(run, snap, prev, app.deedMisses ? app.deedMisses(run) : [])[0];
-    return m ? `<div class="hook">${esc(m)}</div>` : '';
+    if (run.revenant && run.revenant.slain) return `<div class="hook">revenant killed</div>`;
+    const m = PZ.Autopsy.nearMisses(run, snap, prev, app.deedMisses ? app.deedMisses(run) : []);
+    return m.length ? `<div class="hook">${esc(m[0])}</div>` : '';
   }
 
   // The build as a row of icons (names on hover)
@@ -633,22 +658,23 @@
     let first;
     if (win) {
       const fast = !prev.fastest || run.stats.time < prev.fastest;
-      first = [fmtTime(run.stats.time), 'ascent', best(prev.fastest ? fmtTime(prev.fastest) : 0, fast)];
+      first = [fmtTime(run.stats.time), 'time', best(prev.fastest ? fmtTime(prev.fastest) : 0, fast)];
     } else first = [run.deathFloor, 'floor', best(prev.best, run.deathFloor > (prev.best || 0))];
-    const cells = [first, [run.stats.kills, 'slain', ''], [score, 'score', best(prev.score, newRecord)]];
-    const foot = ['seed ' + esc(run.seed), fmtTime(run.stats.time)];
+    const cells = [first, [run.stats.kills, 'kills', ''], [score, 'score', best(prev.score, newRecord)]];
+    const foot = ['seed ' + esc(run.seed)];
+    if (!win) foot.push(fmtTime(run.stats.time));
     if (run.tier) foot.push('grave ' + run.tier);
     if (run.nature !== 'drifter') foot.push(esc(PZ.NATURE_BY_ID[run.nature].name.toLowerCase()));
     const morgue = A.morgue(run);
     setScreen(`<div class="scr deep sum">
-      <div class="sum-title">${win ? 'Ascended' : 'Unmade'}</div>
+      <div class="sum-title">${win ? 'Ascended' : 'You died'}</div>
       <div class="epitaph">${esc(A.epitaph(run, snap))}</div>
-      ${win ? `<div class="sub dim">${esc(A.epilogue(run))}</div>` : ''}
       <div class="chain">${chainHTML(run, win)}</div>
       ${hookHTML(app, run, snap, prev, unlockedTier)}
+      ${A.tip(run, snap) ? `<div class="tip">${esc(A.tip(run, snap))}</div>` : ''}
       <div class="stats three">${cells.map(([v, l, b]) => `<div><b>${v}</b><span>${l}${b ? ' · ' + b : ''}</span></div>`).join('')}</div>
       ${buildIcons(run)}
-      <button class="btn" data-a="again">Descend again <span class="dim">[R]</span></button>
+      <button class="btn" data-a="again">New run <span class="dim">[R]</span></button>
       <div class="sum-foot"><span><button class="lnkbtn" data-a="seed">same seed</button> · <button class="lnkbtn" data-a="copy">copy</button> · <button class="lnkbtn" data-a="title">title</button></span><span class="dim">${foot.join(' · ')}</span></div>
       <input class="morgue hidden" readonly value="${esc(morgue)}" />
     </div>`);
@@ -682,7 +708,7 @@
         const p = PZ.PALETTES[k];
         if (!PZ.Meta.metaOpen(app.store.meta, k)) {
           const d = PZ.Meta.LOCKED[k];
-          return `<button class="sw sealed" disabled title="Sealed · ${esc(d.name)}: ${esc(d.hint)}">?</button>`;
+          return `<button class="sw sealed" disabled title="Locked · ${esc(d.hint)}">?</button>`;
         }
         return `<button class="sw ${st.palette === k ? 'on' : ''}" data-pal="${k}" title="${p.name}" style="background:${p.bg};border-color:${p.fg}"><i style="background:${p.fg};clip-path:polygon(0 0,100% 0,0 100%)"></i></button>`;
       }).join('');
@@ -690,8 +716,7 @@
       const pct = (v) => (v > 0 ? Math.round(v * 100) + '%' : 'off');
       const slider = (key) => `<div class="vol"><input type="range" data-vol="${key}" min="0" max="1" step="0.05" value="${st[key]}" style="--p:${st[key] * 100}%" aria-label="${key}"><span>${pct(st[key])}</span></div>`;
       setScreen(`<div class="scr deep"><h2>Settings</h2><div class="set">
-        <div class="line"><span>Palette</span><div class="swatches">${sw}</div></div>
-        <div class="line"><span>${esc(PZ.PALETTES[st.palette].name)}</span><span class="dim">two colors, always</span></div>
+        <div class="line"><span>Palette <span class="dim">${esc(PZ.PALETTES[st.palette].name)}</span></span><div class="swatches">${sw}</div></div>
         <div class="line"><span>Sound</span>${slider('volume')}</div>
         <div class="line"><span>Music</span>${slider('music')}</div>
         <div class="line"><span>Screen shake</span>${seg('shake', [[0, 'off'], [0.5, 'low'], [1, 'full']])}</div>
@@ -726,6 +751,7 @@
   // Codex: four tabs. Deeds (what to chase), Bodies (with your record in each), Foes, Gifts.
   const CODEX_TABS = [['deeds', 'Deeds'], ['bodies', 'Bodies'], ['foes', 'Foes'], ['gifts', 'Perks']];
   let codexTab = 'deeds';
+  const SHAPE = { arc: 'arc', dash: 'dash', shot: 'shot', detonate: 'blast', blast: 'blast' }; // (the words Form perks use)
   function codex(app) {
     const cx = app.store.codex, meta = app.store.meta;
     const card = (glyph, name, text, note, cls) => `<div class="cx ${cls || ''}">${glyph}<b>${esc(name)}</b><span>${text}</span>${note ? `<em>${note}</em>` : ''}</div>`;
@@ -751,23 +777,24 @@
         for (const b of PZ.ROSTER) {
           if (!cx.bodies[b]) { h += unk; continue; }
           n++;
-          h += card(glyphHTML(b), B[b].name, `${B[b].hp} HP · act ${ROMAN[B[b].act]} · ${esc(B[b].desc)}`, '');
+          h += card(glyphHTML(b), B[b].name, `${B[b].hp} HP · ${SHAPE[B[b].attack.kind] ? SHAPE[B[b].attack.kind] + ' · ' : ''}act ${ROMAN[B[b].act]}<br>${esc(B[b].desc)}`, '');
         }
         return [h, `${n} / ${PZ.ROSTER.length} bodies met`];
       },
       foes() {
         let h = '', n = 0, total = 0;
-        h += card(big('♛'), 'The Keyholder', 'One enemy on every floor wears a crown. Kill it and the way opens.', '');
-        total++; if (cx.foes.dread) n++;
-        h += cx.foes.dread ? card(big('♪'), 'The Dread', `After ${PZ.BALANCE_BASE.dreadDelay} s the bell tolls. Unkillable Shades come for you, one more every ${PZ.BALANCE_BASE.shadeInterval} s.`, '') : unk;
+        h += card(big('♛'), 'The Keyholder', 'The crowned enemy on each floor. Kill it to open the portal.', '');
+        // (a rule, not a discovery: always shown)
+        total++; n++;
+        h += card(big('♪'), 'Shades', `Appear after ${PZ.BALANCE_BASE.dreadDelay} s on a floor, then every ${PZ.BALANCE_BASE.shadeInterval} s. They can't be killed.`, '');
         total++; if (cx.foes.revenant) n++;
-        h += cx.foes.revenant ? card(big('◌'), 'Revenants', 'Your last death walks again on a later run, wearing your last host. Lay it to rest, and one of its perks joins your next draft.', '') : unk;
+        h += cx.foes.revenant ? card(big('◌'), 'Revenants', 'Your host from a past run. Kill it, and one of its perks joins your next draft.', '') : unk;
         for (const a of [1, 2, 3]) {
           total++;
           const m = meta.bosses[a];
           if (!m || !m.met) { h += unk; continue; }
           n++;
-          h += card(big('♛'), PZ.Bosses.NAMES[a], `act ${ROMAN[a]} · ${esc(PZ.Bosses.SUBTITLES[a])} · ${esc(PZ.Bosses.DESCS[a])}`, '', 'res');
+          h += card(big('♛'), PZ.Bosses.NAMES[a], `act ${ROMAN[a]}<br>${esc(PZ.Bosses.DESCS[a])}`, '', 'res');
         }
         for (const k of PZ.ELITE_KEYS) {
           total++;
@@ -821,12 +848,17 @@
   function pause(app) {
     setScreen(`<div class="scr deep"><h2>Paused</h2>
       <div class="pause-help">
-        <kbd>WASD</kbd> move: time flows only while you move<br>
-        <kbd>Mouse</kbd> aim · <kbd>Click</kbd> / <kbd>J</kbd> strike · <kbd>Right-click</kbd> / <kbd>K</kbd> parry · <kbd>Q</kbd> Legion<br>
-        <kbd>E</kbd> swap into a husk (cooldown) · <kbd>Space</kbd> let time pass<br>
-        Parry just before a blow lands: the attacker is stunned, and your host's next strike is ready at once.<br>
-        You can parry only while time flows (move, or hold <kbd>Space</kbd>). A parried blast still pushes you.<br>
-        Kill the crowned Keyholder to open the way. Husks fade, and the more faded, the weaker they wake.
+        <kbd>WASD</kbd> move · <kbd>Mouse</kbd> aim · <kbd>Click</kbd> / <kbd>J</kbd> attack<br>
+        <kbd>Right-click</kbd> / <kbd>K</kbd> parry · <kbd>E</kbd> swap · <kbd>Space</kbd> pass time${app.run && app.run.mods.legion ? ' · <kbd>Q</kbd> Legion' : ''}
+        <ul>
+          <li>Time moves only while you move or hold <kbd>Space</kbd>.</li>
+          <li>Kill the crowned Keyholder to open the portal.</li>
+          <li>Enemies glint just before they hit. Parry then to stun them and reset your attack cooldown. You can't parry while time is stopped.</li>
+          <li>The more a husk has faded, the less HP your host starts with.</li>
+          <li>Rot costs your host 1 HP every 9 s. Swapping resets it.</li>
+          <li>Your spirit dies in one hit, and enemies attack it about twice as fast.</li>
+          <li>After ${app.run ? app.run.bal.dreadDelay : PZ.BALANCE_BASE.dreadDelay} s on a floor, Shades appear. They can't be killed.</li>
+        </ul>
       </div>
       ${app.run ? parryLine(app.run) + buildHTML(app.run, false) : ''}
       <div class="menu"><button class="btn" data-a="resume">Resume</button><button class="btn ghost" data-a="settings">Settings</button><button class="btn ghost" data-a="abandon">Abandon run</button></div></div>`);
@@ -834,13 +866,13 @@
       const a = ev.target.closest('[data-a]'); if (!a) return;
       if (a.dataset.a === 'resume') app.resume();
       if (a.dataset.a === 'settings') settings(app, () => pause(app));
-      if (a.dataset.a === 'abandon') app.abandon();
+      if (a.dataset.a === 'abandon') { if (a.dataset.sure) app.abandon(); else { a.dataset.sure = '1'; a.textContent = 'Really abandon?'; } } // (a run is long: ask once)
     };
     keys((ev) => { if (ev.key === 'Escape') { app.resume(); return true; } });
   }
 
   PZ.UI = {
-    load, save, clear, keys, showHUD, resetHUD, updateHUD, bumpEssence, essenceTarget, banner, letterbox,
+    load, save, clear, keys, showHUD, resetHUD, updateHUD, teach, bumpEssence, essenceTarget, banner, letterbox,
     title, prepare, draft, doors, shrine, pact, ossuary, summary, settings, codex, pause, bodyIcon, glyphHTML, ROOM,
     peek, closePeek, peekHint, peekOpen: () => peekOpen,
   };

@@ -42,11 +42,37 @@ const newRun = (seed, perks) => { const r = R.newRun(seed, 0); for (const id of 
   check('  and none once it is at its highest', R.makeOssuary(one).length === 0);
 }
 {
-  const mend = (carry) => { const r = newRun('mend', ['reach']); r.carry = carry; const e = r.essence; return { got: R.ossuaryMend(r), c: r.carry, paid: r.essence - e }; };
-  const a = mend({ body: 'brute', hp: 2, maxHp: 5 }), b = mend({ body: 'brute', hp: 4, maxHp: 5 }), c = mend({ body: 'brute', hp: 5, maxHp: 5 }), d = mend({ body: 'spirit' });
-  check('the ossuary heals your host 2', a.got === 2 && a.c.hp === 4 && a.paid === 0, a.c.hp + '/5');
-  check('  never past its max', b.got === 1 && b.c.hp === 5 && c.got === 0 && c.c.hp === 5);
-  check('  a bare spirit has nothing to heal, and can still raise a perk', d.got === 0 && d.c.hp === undefined && R.makeOssuary(newRun('mend', ['reach'])).length === 1);
+  // an ossuary is a crowd: more bodies than a combat floor, and more essence in them (averaged over 40 seeds)
+  for (const floor of [2, 6, 10]) {
+    const of = (type) => {
+      let n = 0, ess = 0;
+      for (let i = 0; i < 40; i++) {
+        const r = newRun('crowd' + i, []); r.floor = floor; r.carry = { body: 'brute', hp: 3, maxHp: 5 };
+        const s = PZ.Game.createFloor(r, type, r.carry);
+        for (const e of s.entities) if (e.team === 'enemy') { n++; ess += e.elite ? s.bal.essenceElite : s.bal.essenceNormal; }
+      }
+      return [n / 40, ess / 40];
+    };
+    const c = of('combat'), o = of('ossuary'), el = of('elite');
+    check('floor ' + floor + ': an ossuary is a crowd, worth more essence', o[0] > c[0] * 1.5 && o[1] > c[1] * 1.3, 'bodies ' + o[0].toFixed(1) + ' (combat ' + c[0].toFixed(1) + ', elite ' + el[0].toFixed(1) + '), essence ' + o[1].toFixed(1) + ' (' + c[1].toFixed(1) + ', ' + el[1].toFixed(1) + ')');
+  }
+  const r = newRun('hurt', ['reach']); r.floor = 6; r.currentType = 'ossuary'; r.carry = { body: 'brute', hp: 2, maxHp: 5 };
+  const s = PZ.Game.createFloor(r, 'ossuary', r.carry); s.outcome = 'exit';
+  check('  and it no longer heals your host', R.endFloor(r, s) === 'ossuary' && r.carry.hp === 2, r.carry.hp + '/5');
+}
+{
+  // the perk is raised before the crowd: the fight has it, and the crowd is the same whatever you raise
+  const enter = (id) => {
+    const r = newRun('armed', ['quick', 'reach']); r.floor = 5; r.nextType = 'ossuary'; r.carry = { body: 'brute', hp: 5, maxHp: 5 };
+    if (id) R.upgradePerk(r, id);
+    const s = R.beginFloor(r);
+    return { r, s, crowd: s.entities.filter((e) => e.team === 'enemy').map((e) => e.body + e.x + e.y).join() };
+  };
+  const plain = enter(null), q = enter('quick');
+  check('a perk raised at the door is already stronger in the fight', q.s.type === 'ossuary' && q.s.mods.cdMul < plain.s.mods.cdMul, plain.s.mods.cdMul + ' -> ' + q.s.mods.cdMul);
+  check('  and the crowd is the same whichever you raise', q.crowd === plain.crowd && plain.crowd === enter('reach').crowd);
+  q.s.outcome = 'exit';
+  check('  after it, a draft of 2 and no second level', R.endFloor(q.r, q.s) === 'ossuary' && R.makeDraft(q.r, 'ossuary').length === 2 && R.perkLevel(q.r, 'quick') === 2);
 }
 {
   const doorsSeen = (perks) => { let n = 0; for (let i = 0; i < 300; i++) { const r = newRun('door' + i, perks); r.floor = 5; if (R.makeDoors(r).indexOf('ossuary') >= 0) n++; } return n; };
@@ -115,8 +141,8 @@ const huskAt = (s, body, dx, dy) => { const e = enemy(s, body, dx, dy || 0); G.k
     return far;
   };
   const share = (body, lv) => flight(body, lv) / flight(body, 0);
-  check('  and a Hydra\'s quills fly 20% further per level', [1, 2, 3].every((lv) => Math.abs(share('quillback', lv) - (1 + 0.2 * lv)) < 0.03), [1, 2, 3].map((lv) => share('quillback', lv).toFixed(2)).join(' / '));
-  check('  arrows too', Math.abs(share('archer', 1) - 1.2) < 0.03 && Math.abs(share('archer', 3) - 1.6) < 0.03, share('archer', 1).toFixed(2) + ' / ' + share('archer', 3).toFixed(2));
+  check('  and a Hydra\'s quills fly 20%, 60%, then 100% further', [1.2, 1.6, 2].every((x, i) => Math.abs(share('quillback', i + 1) - x) < 0.03), [1, 2, 3].map((lv) => share('quillback', lv).toFixed(2)).join(' / '));
+  check('  arrows too', Math.abs(share('archer', 1) - 1.2) < 0.03 && Math.abs(share('archer', 3) - 2) < 0.03, share('archer', 1).toFixed(2) + ' / ' + share('archer', 3).toFixed(2));
   check('  but not a Gravedigger\'s hook', Math.abs(share('digger', 3) - 1) < 0.01, share('digger', 3).toFixed(2));
   check('Ricochet: an arrow carries the level\'s bounces', bolt(1) === val('ricochet', 1) && bolt(2) === val('ricochet', 2), bolt(1) + ', ' + bolt(2));
 }

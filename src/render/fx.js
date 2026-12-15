@@ -31,6 +31,7 @@
       this.nums = pool(48, () => ({ x: 0, y: 0, vx: 0, text: '', size: 12, life: 0, max: 1, g: 1, boxed: false, rise: 24 }));
       this.cur = { p: { i: 0 }, s: { i: 0 }, r: { i: 0 }, g: { i: 0 }, v: { i: 0 }, w: { i: 0 }, n: { i: 0 } };
       this.reduceMotion = false;
+      this.gecko = false; // (Firefox: set by the renderer)
     }
 
     clear() { for (const arr of [this.parts, this.shards, this.rings, this.ghosts, this.invs, this.waves, this.nums]) for (const it of arr) it.on = false; }
@@ -255,7 +256,12 @@
         if (rad < 0.5) continue; // a ring just born at r0 = 0: no zero-size arc
         ctx.strokeStyle = G(r.g * (1 - t));
         ctx.lineWidth = r.w * (1 - t * 0.6) * U;
-        ctx.beginPath(); ctx.arc(r.x, r.y, rad, 0, TAU); ctx.stroke();
+        if (!this.gecko || rad / U <= 200) { ctx.beginPath(); ctx.arc(r.x, r.y, rad, 0, TAU); ctx.stroke(); continue; }
+        // a wide ring in short pieces: one path wider than a quarter of the view is drawn on the CPU in Firefox
+        const n = Math.ceil(rad * TAU / (110 * U)), cap = ctx.lineCap;
+        ctx.lineCap = 'butt';
+        for (let i = 0; i < n; i++) { ctx.beginPath(); ctx.arc(r.x, r.y, rad, TAU * i / n, TAU * (i + 1) / n); ctx.stroke(); }
+        ctx.lineCap = cap;
       }
     }
   }
@@ -310,12 +316,12 @@
   // is re-rasterized every frame in Firefox (strokeText most of all), and a burst of kills is a burst of numbers.
   // A sprite holds two layers, side by side: the outline (black, filled through) and the face (white). The face
   // over the outline at alpha lum is the old G(lum) face on a black outline, exactly.
-  FX.prototype.numSprite = function (text, px, ow, boxed) {
-    const key = text + '|' + px + '|' + ow + (boxed ? 'b' : '');
+  FX.prototype.numSprite = function (text, px, ow, boxed, weight) {
+    const key = text + '|' + px + '|' + ow + (boxed ? 'b' : '') + (weight || '');
     const cache = this.numCache || (this.numCache = new Map());
     let sp = cache.get(key);
     if (sp) { cache.delete(key); cache.set(key, sp); return sp; } // most recent last
-    const font = `800 ${px}px ${PZ.FONT}`, pad = Math.ceil(px * 0.3 + ow) + 2;
+    const font = `${weight || 800} ${px}px ${PZ.FONT}`, pad = Math.ceil(px * 0.3 + ow) + 2;
     const c = document.createElement('canvas'), g = c.getContext('2d');
     g.font = font;
     const tw = Math.ceil(g.measureText(text).width), w = tw + pad * 2, h = Math.ceil(px * 1.3) + pad * 2;
@@ -324,13 +330,33 @@
     if (boxed) { g.fillStyle = '#000'; g.fillText(text, w / 2, h / 2 + px * 0.04); }
     else {
       g.strokeStyle = '#000'; g.fillStyle = '#000'; g.lineWidth = ow;
-      g.strokeText(text, w / 2, h / 2); g.fillText(text, w / 2, h / 2);
+      if (ow > 0) g.strokeText(text, w / 2, h / 2);
+      g.fillText(text, w / 2, h / 2);
       g.fillStyle = '#fff'; g.fillText(text, w + w / 2, h / 2);
     }
     sp = { c, w, h, tw, px };
     cache.set(key, sp);
     if (cache.size > 96) cache.delete(cache.keys().next().value);
     return sp;
+  };
+  // A word in the scene, from the same sprites: `size` css px tall, its middle at (x, y), lum 0..1 (it dissolves), or
+  // -1 for black. ow: a black outline this wide (css px). It is drawn pixel for pixel, on whole pixels, unless
+  // the view is turned (the camera rolls a little as it shakes).
+  FX.prototype.label = function (ctx, text, size, x, y, lum, U, weight, ow, align) {
+    const m = ctx.getTransform(), k = Math.hypot(m.a, m.b) || 1, square = Math.abs(m.b) < 1e-6, smooth = ctx.imageSmoothingEnabled;
+    // (size * U * k is size * dpr, whatever the zoom: the 1e-6 keeps float error from flipping the rounding)
+    const px = Math.max(6, Math.round(size * U * k + 1e-6)), sp = this.numSprite(text, px, ow ? Math.round(ow * U * k * 2 + 1e-6) / 2 : 0, false, weight);
+    const w = sp.w / k, h = sp.h / k, lx = align === 'left' ? x - (sp.w - sp.tw) / 2 / k : x - w / 2, ly = y - h / 2;
+    const dx = square ? (Math.round(lx * k + m.e) - m.e) / k : lx, dy = square ? (Math.round(ly * k + m.f) - m.f) / k : ly;
+    ctx.imageSmoothingEnabled = !square;
+    if (ow || lum < 0) ctx.drawImage(sp.c, 0, 0, sp.w, sp.h, dx, dy, w, h);
+    if (lum > 0.004) {
+      const a = ctx.globalAlpha;
+      ctx.globalAlpha = a * Math.min(1, lum);
+      ctx.drawImage(sp.c, sp.w, 0, sp.w, sp.h, dx, dy, w, h);
+      ctx.globalAlpha = a;
+    }
+    ctx.imageSmoothingEnabled = smooth;
   };
   FX.prototype.drawNums = function (ctx, U) {
     const G = PZ.Rigs.G;

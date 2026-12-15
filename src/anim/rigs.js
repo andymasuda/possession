@@ -1115,13 +1115,14 @@
     if (bend === 0) { const a1 = th - al, a2 = th + al; an = Math.sin(a1) > Math.sin(a2) ? a1 : a2; }
     return [[a[0] + Math.cos(an) * l1, a[1] + Math.sin(an) * l1], [a[0] + dx / d * dc, a[1] + dy / d * dc]];
   }
+  const GKEY = ['g0', 'g1', 'g2', 'g3', 'g4', 'g5'];
   function solveKing(a, e) {
     const r = a.r, t = a.t;
     const kb = a.kb || (a.kb = { lt: t, ch: {}, ld: e.dist || 0, feet: null, trail: [], flakes: [], lag: {}, wasStrike: false, ashT: 0, wx: a.x, wy: a.y });
     const dt = V.clamp(t - kb.lt, 0, 0.05); kb.lt = t;
     const ch = kb.ch, T = kingTarget(e, t);
     const g = [];
-    for (let i = 0; i < 6; i++) g.push(stSpring(ch, 'g' + i, T.g[i], T.f, T.z, dt));
+    for (let i = 0; i < 6; i++) g.push(stSpring(ch, GKEY[i], T.g[i], T.f, T.z, dt));
     const gx = g[0], gy = g[1], lean0 = g[3], step = g[4], jaw = g[5];
     const crouch = stSpring(ch, 'cr', T.crouch || 0, 4, 0.75, dt), headT = stSpring(ch, 'hd', T.head || 0, 4, 0.55, dt);
     const spd = e.speed || 1, vsp = Math.hypot(e.vx || 0, e.vy || 0) / Math.max(1, spd);
@@ -1546,12 +1547,13 @@
     return { r, t, dt, bk, pel, sho, mid, pitch, rv, at, legs, nb, head, neckCtl, headAng, jaw: jw, tail, dz, wind };
   }
   // points that hang from anchors on the body: they keep their place in space as the body moves, then
-  // spring back (each at its own rate, so the cloth ripples), blown back by the wind
+  // spring back (each at its own rate, so the cloth ripples), blown back by the wind. What it returns is kept and
+  // rewritten on the next call with the same key: use it within the frame.
   function stLag(sk, key, A, f, z, wk) {
     const r = sk.r, dt = sk.dt;
     let st = sk.bk.lag[key];
-    if (!st || st.length !== A.length) st = sk.bk.lag[key] = A.map((p) => ({ x: 0, y: 0, vx: 0, vy: 0, ax: p[0], ay: p[1] }));
-    const out = [], nn = Math.ceil(dt * 240), h = nn ? dt / nn : 0, lim = 0.55 * r;
+    if (!st || st.length !== A.length) { st = sk.bk.lag[key] = A.map((p) => ({ x: 0, y: 0, vx: 0, vy: 0, ax: p[0], ay: p[1] })); st.out = A.map(() => [0, 0]); }
+    const out = st.out, nn = Math.ceil(dt * 240), h = nn ? dt / nn : 0, lim = 0.55 * r;
     for (let i = 0; i < A.length; i++) {
       const s = st[i], p = A[i], k = wk ? wk(i) : 1;
       s.x -= p[0] - s.ax; s.y -= p[1] - s.ay; s.ax = p[0]; s.ay = p[1];
@@ -1561,7 +1563,7 @@
         s.x += s.vx * h; s.y += s.vy * h;
       }
       s.x = V.clamp(s.x, -lim, lim); s.y = V.clamp(s.y, -lim, lim);
-      out.push([p[0] + s.x, p[1] + s.y]);
+      out[i][0] = p[0] + s.x; out[i][1] = p[1] + s.y;
     }
     return out;
   }
@@ -1822,7 +1824,9 @@
     ctx.fillStyle = hole; ctx.beginPath(); ctx.ellipse(hc[0], hc[1], 0.3 * r, 0.36 * r * K.sy, 0.2, 0, TAU); ctx.fill();
     if (b > 0.05) {
       ctx.fillStyle = K.dy > 0.5 ? G(0.5) : G(1); ctx.beginPath();
-      ellipse(ctx, hc[0] + 0.12 * r + look, hc[1] - 0.04 * r, er, er * b, 0); ellipse(ctx, hc[0] - 0.06 * r + look, hc[1] - 0.02 * r, er, er * b, 0);
+      // (nearly shut, each is a flat bar: an ellipse that thin is a slow path in Firefox)
+      if (b < 0.6) { const h = Math.max(0.02 * r, er * b * 1.6); ctx.rect(hc[0] + 0.12 * r + look - er, hc[1] - 0.04 * r - h / 2, 2 * er, h); ctx.rect(hc[0] - 0.06 * r + look - er, hc[1] - 0.02 * r - h / 2, 2 * er, h); }
+      else { ellipse(ctx, hc[0] + 0.12 * r + look, hc[1] - 0.04 * r, er, er * b, 0); ellipse(ctx, hc[0] - 0.06 * r + look, hc[1] - 0.02 * r, er, er * b, 0); }
       ctx.fill();
     }
     // the crook and its hook; the lantern swings from it
@@ -1998,8 +2002,9 @@
     if (ch) {
       ctx.fillStyle = P.trail || P.fill;
       for (let i = ch.n - 1; i >= 1; i--) {
-        const k = 1 - i / ch.n;
-        ctx.beginPath(); circle(ctx, ch.x[i], ch.y[i], r * 0.55 * k * k); ctx.fill();
+        const k = 1 - i / ch.n, cr = r * 0.55 * k * k;
+        if (cr < 0.5) continue; // (a speck of a circle is a slow path in Firefox)
+        ctx.beginPath(); circle(ctx, ch.x[i], ch.y[i], cr); ctx.fill();
       }
     }
     ctx.save();
