@@ -144,7 +144,7 @@
       document.getElementById('fps').classList.toggle('perf', PERF);
       PZ.Audio.setVolume(st.volume);
       PZ.Music.setVolume(st.music);
-      if (st.res !== 'sharp' && st.res !== 'fast') st.res = 'auto'; // (older saves said 'balanced')
+      st.res = 'auto'; // detail is always auto now (its setting is gone; older saves said 'sharp', 'fast' or 'balanced')
       const r = this.renderer;
       if (r) {
         if (r.res !== st.res) { r.res = st.res; r.autoScale = 1; this.gov = null; r.resize(); } // detail: the scene's resolution
@@ -288,8 +288,8 @@
       UI.clear(); UI.keys(null);
       if (type === 'shrine') { this.state = 'menu'; this.showShrine(); return; }
       if (type === 'pact') { this.state = 'menu'; this.showPact(); return; }
-      // a boss's entrance: the full cut the first time you meet it, the short one after (settings may say otherwise)
-      run.intro = this.store.settings.intros === 'off' ? 'off' : 'full'; // the whole entrance, every time run.introSeen = PZ.Meta.introSeen(this.store.meta);
+      // a boss's entrance: the whole cut, every time (skippable)
+      run.intro = 'full'; run.introSeen = PZ.Meta.introSeen(this.store.meta);
       this.s = PZ.Run.beginFloor(run);
       this.renderer.reset();
       input.skip = false; this.introTitled = false;
