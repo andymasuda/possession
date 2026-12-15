@@ -17,7 +17,7 @@
   const B = PZ.BODIES;
 
   const NECRO = {
-    hp: 8, beastHp: 30, knightHp: 32, // his own HP is only for his last breath; the forms have their own (the King the tankiest)
+    hp: 8, beastHp: 28, knightHp: 30, // his own HP is only for his last breath; the forms have their own (the King the tankiest)
     spareOwn: true, // his spells (soul-fire, his bursts) pass through his own dead: his carriers fall only to you
     champWindup: 1.25, // his champions' wind-ups, on top of the Bone King's (bal.kingWindupMul): over 1 is slower
     // the steed's charge, gentler than the King's own: a longer wind-up whose aim stops following you halfway
