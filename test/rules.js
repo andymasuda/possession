@@ -164,7 +164,7 @@ const bossFloor = (floor, body) => {
   const s = setup('brute'); grant(s, 'vamp'); s.player.hp = 1;
   const hp = [];
   for (let i = 0; i < 4; i++) { G.kill(s, enemy(s, 'rat', 300, 100 * i - 150), s.player); hp.push(s.player.hp); }
-  check('Gorge: every ' + BASE.gorgeEvery + 'nd kill of your host\'s heals it 1', hp.join() === '1,2,2,3', hp.join());
+  check('Gorge: each kill of your host\'s heals it 1', hp.join() === '2,3,4,5', hp.join());
 }
 {
   const left = (hp, dx) => {
@@ -174,7 +174,7 @@ const bossFloor = (floor, body) => {
     G.possess(s, s.husks[0]);
     return e.alive;
   };
-  check('Chain Husk kills an enemy with 2 HP, not 3, and only close by', !left(2, 150) && left(3, 150) && left(2, 400));
+  check('Chain Husk kills an enemy with 3 HP, not 4, and only close by', !left(3, 150) && left(4, 150) && left(3, 400));
 }
 {
   const s = setup('spirit'); grant(s, 'swift', 'fresh');
@@ -201,8 +201,16 @@ const bossFloor = (floor, body) => {
   check('Echo: the ghost deals ' + BASE.echoDmg, lost === own + BASE.echoDmg, 'lost ' + lost + ' (your blow ' + own + ')');
 }
 {
-  const r = PZ.Run.newRun('ward', 0);
-  check('Ward is a relic: never in a draft or a shrine', PZ.PERK_BY_ID.ward.rarity === 'relic' && PZ.RELICS.some((p) => p.id === 'ward') && !PZ.PERKS.some((p) => p.id === 'ward'));
+  const r = PZ.Run.newRun('marked', 0), P = PZ.PERK_BY_ID, is = (id, tag, rarity) => P[id].tag === tag && P[id].rarity === rarity && (rarity === 'relic' ? PZ.RELICS : PZ.PERKS).indexOf(P[id]) >= 0;
+  check('Momentum is a common Carnage perk, Black Tongue a rare Form perk for shots', is('momentum', 'carnage', 'common') && is('tongue', 'form', 'rare') && P.tongue.kind === 'shot');
+  check('Death Throes is a relic', is('throes', 'relic', 'relic'));
+  check('Ossify and Stopped Clock are rares, Retaliate a common', is('ossify', 'anchor', 'rare') && is('clock', 'wraith', 'rare') && is('retaliate', 'anchor', 'common'));
+  check('Ward and Quicksilver are gone', !P.ward && !P.quicksilver);
+  const size = {}; for (const p of PZ.PERKS) if (PZ.RESONANCE[p.tag]) size[p.tag] = (size[p.tag] || 0) + 1;
+  check('every archetype has 8 or 9 perks, so each resonance is about as easy to reach', Object.keys(PZ.RESONANCE).every((k) => size[k] === 8 || size[k] === 9), JSON.stringify(size));
+  const rares = {}; for (const p of PZ.PERKS) if (p.rarity === 'rare') rares[p.tag] = (rares[p.tag] || 0) + 1;
+  check('every archetype has 2 to 4 rares: none has most of them', Object.keys(PZ.RESONANCE).every((k) => rares[k] >= 2 && rares[k] <= 4), JSON.stringify(rares));
+  check('Fresh Blood is Carnage, Concussion Wraith, Light Step Anchor', P.freshblood.tag === 'carnage' && P.concussion.tag === 'wraith' && P.lightstep.tag === 'anchor');
   PZ.Run.takePerk(r, 'marked');
   check('Marked adds 2 elites; Thin Veil takes 1.25 s off husks', r.mods.extraElites === 2 && (PZ.Run.takePerk(r, 'thinveil'), r.mods.huskTimeAdd === -1.25));
 }
@@ -246,6 +254,20 @@ const bossFloor = (floor, body) => {
   check('descriptions use one term for each thing (' + texts.length + ' texts)', !bad.length, bad.join(' | '));
   const long = texts.filter(([, x]) => x.length > 150).map(([from, x]) => from + ' ' + x.length);
   check('  and none is longer than 150 letters', !long.length, long.join(', '));
+}
+
+{
+  // Eternal Flame: the spirit survives one hit, then is invulnerable for 2 s; the next hit after that kills
+  const s = setup('spirit'); grant(s, 'eternal');
+  const e = enemy(s, 'rat', 60, 0), hit = () => G.damage(s, s.player, 1, e, -1, 0, 0, { atk: true });
+  hit();
+  check('Eternal Flame: your spirit survives a hit, and is invulnerable for 2 s', s.player.alive && s.player.invuln === 2 && s.outcome !== 'dead');
+  hit();
+  check('  a second hit inside those 2 s does nothing', s.player.alive);
+  s.player.invuln = 0; hit();
+  check('  once per run: the next one kills', !s.player.alive && s.outcome === 'dead');
+  const b = setup('spirit'); G.damage(b, b.player, 1, enemy(b, 'rat', 60, 0), -1, 0, 0, { atk: true });
+  check('  without it, the first hit kills', b.outcome === 'dead');
 }
 
 summary('rule scenarios');

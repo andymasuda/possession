@@ -477,8 +477,11 @@ function makeSmartBot(s) {
       let best = null, bd = 1e9;
       for (const h of s.husks) { const d = huskScore(s, h, p.x, p.y, p.speed) - (K && K.form === 1 && h.elite === 'royal' ? 600 : 0); if (d < bd) { bd = d; best = h; } }
       if (K && K.crawl && K.crown) { gx = K.crown.x; gy = K.crown.y; }
-      else if (best) { gx = best.x; gy = best.y; }
-      else if (s.portalOpen) { gx = s.arena.portal.x; gy = s.arena.portal.y; }
+      else if (best) {
+        gx = best.x; gy = best.y;
+        // Soul Leap: take it from afar, once it has had time to see it
+        if (s.mods.soulLeap && !best.start && s.t - (best.born || 0) >= P_REACT && V.dist(best.x, best.y, p.x, p.y) <= s.bal.leapRange) { inp.ax = best.x; inp.ay = best.y; inp.possess = true; }
+      } else if (s.portalOpen) { gx = s.arena.portal.x; gy = s.arena.portal.y; }
       else if (nearestEnemy) {
         // no body to take: keep clear of the pack, circling, so that they swing at each other (and stay off the walls)
         let cx = 0, cy = 0, n = 0;
@@ -572,7 +575,7 @@ function makeSmartBot(s) {
       }
       // swap to a fresh husk if hurt
       if (p.hp <= KN.swapAt && s.swapCd <= 0 && !s.mods.noSwap) for (const h of s.husks) if (V.dist(h.x, h.y, p.x, p.y) < 160) { gx = h.x; gy = h.y; inp.possess = true; }
-      if (s.mods.carrion && (s.swapCd > 0 || s.mods.noSwap) && !inp.possess) {
+      if (s.mods.carrion && p.hp < p.maxHp && s.husks.length > 1 && (s.swapCd > 0 || s.mods.noSwap) && !inp.possess) { // (hurt, and with a husk to spare)
         let eat = null, ed = 120;
         for (const h of s.husks) { const d = V.dist(h.x, h.y, p.x, p.y); if (!h.start && d < ed) { ed = d; eat = h; } }
         if (eat) { gx = eat.x; gy = eat.y; if (ed < eat.r + p.r + 6) inp.possess = true; }

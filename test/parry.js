@@ -720,6 +720,17 @@ const huskAt = (s, body, dx, dy) => { const e = enemy(s, body, dx, dy || 0); G.k
   check('  without it, 200 px is too far', leap([], 200, 840).p.body === 'brute');
   const b = leap(['leap'], 180, 440, -180);
   check('  two in reach: it takes the one you aim at', b.p.body === 'hound', 'body=' + b.p.body);
+  // as a spirit too, at no cooldown, even for a nature that can't swap
+  const asSpirit = (perks, dx, press, noSwap) => {
+    const s = setup('spirit'); grant(s, ...perks); if (noSwap) s.mods.noSwap = true;
+    huskAt(s, 'rat', dx); huskAt(s, 'hound', -dx);
+    run(s, (s, i) => ({ possess: press && i === 1, ax: 900, ay: 400 }), null, 20);
+    return s;
+  };
+  const c = asSpirit(['leap'], 200, true);
+  check('Soul Leap as a spirit: E possesses the husk you aim at, 200 px away', c.player.body === 'rat' && c.swapCd === 0, 'body=' + c.player.body + ' swapCd=' + c.swapCd);
+  check('  not unless you press E, nor from 250 px, nor without it', asSpirit(['leap'], 200, false).player.body === 'spirit' && asSpirit(['leap'], 250, true).player.body === 'spirit' && asSpirit([], 200, true).player.body === 'spirit');
+  check('  and with a nature that can\'t swap', asSpirit(['leap'], 200, true, true).player.body === 'rat');
 }
 {
   // Death Throes: your dying host strikes once more toward your aim, at full damage
@@ -850,20 +861,6 @@ const huskAt = (s, body, dx, dy) => { const e = enemy(s, body, dx, dy || 0); G.k
   check('Millstone: a rat\'s bite deals 2 instead of 1', plain.dealt === 1 && mill.dealt === 2, plain.dealt + ' -> ' + mill.dealt);
   check('  bonuses are added, then doubled: (1 + Executioner 1) x 2 = 4', both.dealt === 4, 'dealt ' + both.dealt);
   check('  its attacks recover half as fast', Math.abs(mill.cd - plain.cd * 2) < 1e-9, plain.cd + ' -> ' + mill.cd);
-  // Quicksilver: attacks recover twice as fast (no cost)
-  const hurt = (perks) => {
-    const s = setup('brute'); grant(s, ...perks);
-    const rat = enemy(s, 'rat', 40, 0);
-    G.damage(s, s.player, 1, rat, -1, 0, 0, { atk: true });
-    return { lost: s.player.maxHp - s.player.hp, cd: s.player.atk.cd };
-  };
-  const q = hurt(['quicksilver']), q0 = hurt([]);
-  check('Quicksilver: attacks recover twice as fast', Math.abs(q.cd - q0.cd / 2) < 1e-9, q0.cd + ' -> ' + q.cd);
-  check('  and a rat\'s bite still costs your host just 1', q.lost === 1 && q0.lost === 1, q.lost + ' vs ' + q0.lost);
-  // both in one run: double damage, the cooldowns cancel out
-  const s2 = setup('rat'); grant(s2, 'millstone', 'quicksilver');
-  const base = PZ.BODIES.rat.attack;
-  check('  Millstone and Quicksilver together: double damage at the usual pace', Math.abs(s2.player.atk.cd - base.cd) < 1e-9 && s2.mods.dmgMul === 2, 'cd ' + s2.player.atk.cd + ' dmgMul ' + s2.mods.dmgMul);
 }
 
 {

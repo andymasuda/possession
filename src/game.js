@@ -206,12 +206,7 @@
     if (guarded && !t.isPlayer && srcTeam === 'enemy') { allyParry(s, t, src, dirx, diry, opts.cause === 'a blast' ? knock : 0); return false; }
     if (guarded) { ev(s, 'clang', { x: t.x, y: t.y, id: t.id, ang: Math.atan2(diry, dirx) }); return false; } // (a hazard: nothing to parry)
     if (t.isPlayer && t.body === 'spirit') {
-      // Ward: once per run
-      if (m.ward && !s.run.wardUsed) {
-        s.wardUsed = true; s.run.wardUsed = true; t.invuln = 0.6;
-        ev(s, 'ward', { x: t.x, y: t.y, id: t.id, player: true });
-        return false;
-      }
+      // Eternal Flame
       const eAct = s.bal.eternalPerAct ? Math.ceil(s.run.floor / s.bal.actLen) : true; // eternalPerAct: once per act
       if (m.eternal && s.run.eternalUsed !== eAct) {
         s.run.eternalUsed = eAct; t.invuln = 2.0;
@@ -280,8 +275,8 @@
     if (t.hp <= 0 && t.onZero) { t.hp = 1; const f = t.onZero; t.onZero = null; f(s, t); }
     if (t.hp <= 0) {
       kill(s, t, src, opts.cause);
-      // Overkill: the excess leaps to the nearest enemy
-      if ((byP || (src && src.team === 'ally')) && m.overkill && t.team === 'enemy' && amount > hpBefore) {
+      // Overkill: a kill of yours hurts the nearest enemy, by a little and whatever damage was left over
+      if ((byP || (src && src.team === 'ally')) && m.overkill && t.team === 'enemy') {
         let best = null, bd = 300;
         for (const o of s.entities) {
           if (!o.alive || o.team !== 'enemy' || o.def.unkillable || o.body === 'hollow') continue;
@@ -291,7 +286,7 @@
         if (best) {
           const a = Math.atan2(best.y - t.y, best.x - t.x);
           ev(s, 'leap', { x0: t.x, y0: t.y, x1: best.x, y1: best.y });
-          damage(s, best, amount - hpBefore, src, Math.cos(a), Math.sin(a), 160, { cause: 'overkill' });
+          damage(s, best, s.bal.overkillDmg + Math.max(0, amount - hpBefore), src, Math.cos(a), Math.sin(a), 160, { cause: 'overkill' });
         }
       }
     }
@@ -1146,7 +1141,7 @@
       stats: { kills: 0, essence: 0, possessions: 0, ejections: 0, damageTaken: 0 },
       hostFloors: carry && carry.hostFloors ? carry.hostFloors : 0,
       prevBody: carry ? carry.prevBody : null,
-      gorgeCount: 0, wardUsed: false, secondSkinUsed: false,
+      gorgeCount: 0, secondSkinUsed: false,
       flowT: 0, attackers: 0, bellT: 0,
       consumed: { attack: false, alt: false, parry: false, possess: false },
       legionCd: 0, swapCd: 0, parryCd: 0,
@@ -1532,8 +1527,8 @@
     if (!locked) {
       // a swap may cut short the recovery after an attack (not its wind-up or the blow itself)
       const canSwap = input.possess && (p.state === 'move' || p.state === 'recover') && s.swapCd <= 0 && !s.mods.noSwap;
-      // Soul Leap: a host swaps from afar, to the husk nearest your aim
-      if (s.mods.soulLeap && canSwap && p.body !== 'spirit') {
+      // Soul Leap: you possess from afar, as a spirit or a host, the husk nearest your aim
+      if (s.mods.soulLeap && (p.body === 'spirit' ? input.possess : canSwap)) {
         const best = leapTarget(s, p, input.ax, input.ay);
         if (best) { s.consumed.possess = true; possess(s, best); return; }
       }

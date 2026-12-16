@@ -1881,7 +1881,7 @@
       const p = s.player;
       // Soul Leap: the husk a leap would take now (aimed with the mouse, or ahead of you with keyboard aim)
       let leap = null;
-      if (s.mods.soulLeap && !s.mods.noSwap && p.alive && p.body !== 'spirit') {
+      if (s.mods.soulLeap && p.alive && (p.body === 'spirit' || !s.mods.noSwap)) {
         const ax = this.aimX !== undefined ? this.aimX : p.x + Math.cos(p.aim || p.facing) * 100, ay = this.aimY !== undefined ? this.aimY : p.y + Math.sin(p.aim || p.facing) * 100;
         leap = PZ.Game.leapTarget(s, p, ax, ay);
       }
@@ -1923,8 +1923,9 @@
         // (Carrion: while the swap recharges, or always under Tether, E on the husk you touch eats it: a white
         // E box with a bite out of its corner, the countdown small beside it)
         const touch = p.alive && p.body !== 'spirit' && V.dist(p.x, p.y, h.x, h.y) < h.r + p.r + 6;
-        const ready = s.swapCd <= 0 && !s.mods.noSwap, eat = touch && !ready && s.mods.carrion && !h.start;
-        if ((leap ? h === leap : touch) && (eat || !s.mods.noSwap)) {
+        const bare = p.body === 'spirit'; // (Soul Leap as a spirit: no cooldown, whatever the nature)
+        const ready = bare || (s.swapCd <= 0 && !s.mods.noSwap), eat = touch && !ready && s.mods.carrion && !h.start;
+        if ((leap ? h === leap : touch) && (eat || bare || !s.mods.noSwap)) {
           const bx = h.x, by = h.y - h.r - 26, light = ready || eat;
           ctx.save(); ctx.translate(bx, by);
           ctx.strokeStyle = G(1); ctx.lineWidth = 1.5 * U;

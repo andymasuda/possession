@@ -301,19 +301,21 @@ for (const [what, [body, own, make]] of Object.entries(KILLS)) {
   check('Gorge: kills as a spirit count towards your next host\'s first heal, once', s.player.hp === hp + 1 && s.gorgeCount === 0, hp + ' -> ' + s.player.hp);
 }
 {
-  // Overkill: what is left over leaps to the next enemy
+  // Overkill: a kill deals the next enemy 1, plus what is left over
   const leap = (body, perks, prep) => { const s = setup(body); grant(s, 'overkill', ...perks); const v = vic(s, AT[body]), n = dummy(s, AT[body], -150); if (prep) prep(s, v); run(s, (q, i) => ({ attack: i === 1, ...aim(v.x) }), () => s.t > 3, 1500); return 100 - n.hp; };
   const b = leap('brute', []), e = leap('brute', ['spite'], (s) => { s.spiteReady = true; }), m = leap('brute', ['millstone']);
-  check('Overkill + En Garde, Millstone: the extra damage leaps on', b === 1 && e === 1 + EG && m === 3, b + ' -> ' + e + ', ' + m);
-  check('Overkill: a thrown Bomb\'s extra damage leaps too', leap('bombardier', []) === 2, leap('bombardier', []) + ' of 2');
+  check('Overkill + En Garde, Millstone: the extra damage leaps on', b === 2 && e === 2 + EG && m === 4, b + ' -> ' + e + ', ' + m);
+  check('Overkill: a thrown Bomb\'s extra damage leaps too', leap('bombardier', []) === 3, leap('bombardier', []) + ' of 3');
   const chain = (perks) => { const s = setup('spirit'); grant(s, 'chain', ...perks); const h = husk(s, 'rat', 0); const v = vic(s, 120, 0, 2), n = dummy(s, 220, 0); G.possess(s, h); return [!v.alive, 100 - n.hp]; };
   const c = chain(['overkill']);
   check('Chain Husk kills its target', chain([])[0]);
-  check('Chain Husk + Overkill: nothing is left over (it says it kills, with no damage number)', c[0] && c[1] === 0, c[1] + ' damage leaps to the next enemy, bosses included');
+  check('Chain Husk + Overkill: a kill with nothing left over still deals 1', c[0] && c[1] === 1, c[1] + ' damage leaps to the next enemy');
+  const row = setup('brute'); grant(row, 'overkill'); const rats = [60, 160, 260].map((dx) => vic(row, dx)), last = dummy(row, 360); G.damage(row, rats[0], 1, row.player, 1, 0, 0, { atk: true });
+  check('Overkill: its kills set it off again, down a row of 1-HP enemies', rats.every((r) => !r.alive) && 100 - last.hp === 1, rats.filter((r) => !r.alive).length + ' of 3 killed, the last in line took ' + (100 - last.hp));
 }
 {
-  const two = (perks) => { const s = setup('spirit'); grant(s, 'chain', ...perks); const h = husk(s, 'rat', 0), v = vic(s, 0, 100, 3); G.possess(s, h); return !v.alive; };
-  check('Grand Entrance + Chain Husk: the shockwave takes a 3-HP enemy to 2, and the chain kills it', !two([]) && two(['entrance']));
+  const two = (perks) => { const s = setup('spirit'); grant(s, 'chain', ...perks); const h = husk(s, 'rat', 0), v = vic(s, 0, 100, 4); G.possess(s, h); return !v.alive; };
+  check('Grand Entrance + Chain Husk: the shockwave takes a 4-HP enemy to 3, and the chain kills it', !two([]) && two(['entrance']));
 }
 
 // ---------------------------------------------------------------- enemies against each other
@@ -351,7 +353,7 @@ for (const [what, [body, own, make]] of Object.entries(KILLS)) {
 {
   const atk = (body, ...perks) => { const s = setup(body); grant(s, ...perks); return s.player.atk; };
   check('Long Reach + Skewer, Payload, Cleave: all multiply', near(atk('hound', 'reach', 'skewer').dist, 165 * 1.2 * 1.3) && near(atk('bomb', 'reach', 'payload').R, 115 * 1.2 * 1.3) && near(atk('brute', 'reach', 'cleave').R, 86 * 1.2));
-  check('Quickening + Millstone + Quicksilver: cooldowns multiply', near(atk('brute', 'quick', 'millstone').cd, B.brute.attack.cd * 1.2) && near(atk('brute', 'quick', 'quicksilver').cd, B.brute.attack.cd * 0.3));
+  check('Quickening + Millstone: cooldowns multiply', near(atk('brute', 'quick', 'millstone').cd, B.brute.attack.cd * 1.2));
   const r = (perks) => { const s = setup('brute'); grant(s, ...perks); husk(s, 'rat', 300, 0, 0.1); const b = run(s, null, () => s.t > 0.5, 200).find((e) => e.type === 'blast'); return b.R; };
   check('Payload + Pyre: a bigger explosion', near(r(['pyre', 'payload']), r(['pyre']) * 1.3));
 }
@@ -413,7 +415,7 @@ for (const [what, [body, own, make]] of Object.entries(KILLS)) {
   const sh = setup('rat'); grant(sh, 'shrapnel'); const pb = G.makeEntity(sh, 'bomb', 900, 400, 'ally'); pb.pallT = 5; G.computeAtk(sh, pb); G.beginAttack(sh, pb, 0); run(sh, null, () => !pb.alive, 600);
   check('  Shrapnel: Pallbearer\'s Bomb fires 6 bolts', mine(sh).length === 6);
   const kk = rat(['overkill']), kv = vic(kk.s, 200, 0, 0.5), kn = dummy(kk.s, 200, -120); G.damage(kk.s, kv, 1, kk.a, 1, 0, 0, { atk: true });
-  check('  Overkill: its extra damage leaps on', near(100 - kn.hp, 0.5));
+  check('  Overkill: its extra damage leaps on', near(100 - kn.hp, 1.5));
   const foe = (perks) => { const s = setup('rat'); grant(s, ...perks); const r = enemy(s, 'rat', 255, 0), t = dummy(s, 300); s.player.maskT = 9; G.beginAttack(s, r, 0); run(s, null, () => r.state === 'recover' || s.t > 2, 600); return [100 - t.hp, r.atk.cd, r.atk.R, r.speed].join(); };
   check('Masquerade\'s enemies are borrowed: they inherit nothing', foe([]) === foe(['millstone', 'reach', 'quick', 'lightstep', 'executioner', 'ossify', 'echo', 'momentum']), foe([]));
   const { s, a } = rat([]); s.mods.reaper = true; s.player.cd = 3; a.cd = 2; G.kill(s, vic(s, 200), a);

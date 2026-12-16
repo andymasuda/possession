@@ -37,7 +37,7 @@
     spiritAttackers: 2, // ...and this many more enemies can attack at once (see maxAttackersBase)
     swiftGrace: 2, // Swift Possession: s of grace after you possess
     freshPause: 10, // Fresh Start: world s rot waits after you possess
-    chainHp: 2, // Chain Husk: possessing kills the nearest enemy with this much HP or less
+    chainHp: 3, // Chain Husk: possessing kills the nearest enemy with this much HP or less
     swapCooldown: 8, // world seconds between host-to-host swaps (spirit possession is always free)
     carrionCut: 3, // Carrion: world seconds a husk eaten takes off the swap's recharge
 
@@ -69,7 +69,8 @@
     shieldRegrow: 4, // ...and is whole again this many world seconds after the last one (chips heal too)
     leapRange: 220, // Soul Leap: how far a host can swap
     pyreRadius: 110, // Pyre: a fading husk's burst (wider than Corpse Bloom's 82)
-    gorgeEvery: 2, // Gorge: every this many kills of your host's heal it 1
+    gorgeEvery: 1, // Gorge: every this many kills of yours heal your host 1
+    overkillDmg: 1, // Overkill: what the nearest enemy takes when you kill one, on top of the damage left over
     echoDmg: 2, // Echo: the ghost's damage
     pallbearerTime: 5, // Pallbearer: world seconds the host you left fights at your side
     hookHold: 0.4, // world seconds a Gravedigger stands still to haul in what it caught
