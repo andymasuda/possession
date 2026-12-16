@@ -727,24 +727,24 @@
   }
 
   // ------------------------------------------------------------------ attacks
+  // What it has readied goes on the attack it makes now, and is used up (swingBonus). A Bomb or a Rat it sends out takes
+  // it along instead, for its own first attack (gives).
+  function useReady(s, e) {
+    const r = e.retaliateReady, g = e.spiteReady || (e.isPlayer && s.spiteReady);
+    e.gives = { r, g };
+    e.strikeBonus = e.atk.kind === 'lob' || e.atk.kind === 'summon' ? 0 : (r ? 2 : 0) + (g ? s.mods.spite : 0);
+    e.retaliateReady = e.spiteReady = false;
+    if (e.isPlayer) s.spiteReady = false; // En Garde (id spite): the attack any parry readied (it took in Counter)
+    e.momentumHit = (e.isPlayer || soul(e)) && s.mods.momentum && Math.sqrt(e.vx * e.vx + e.vy * e.vy) >= e.speed * 0.8;
+  }
+
   function beginAttack(s, e, dir) {
     if (!e.atk) return;
     e.state = 'windup'; e.st = 0; e.adir = dir; e.locked = false; e.glinted = false;
     e.wmul = e.slowWindup || 1; // slowWindup: the King's court telegraphs a beat longer
     e.facing = dir;
-    e.momentumHit = false;
-    e.strikeBonus = 0;
     if (e.isPlayer && e.atk.kind === 'lob') e.lobD = e.aimD; // (an enemy's: ai.js)
-    // what it has readied goes on this attack; a Bomb or a Rat it sends out takes it along, for its own first attack
-    const r = e.retaliateReady, g = e.spiteReady || (e.isPlayer && s.spiteReady);
-    if (e.atk.kind === 'lob' || e.atk.kind === 'summon') e.gives = { r, g };
-    else e.strikeBonus = (r ? 2 : 0) + (g ? s.mods.spite : 0);
-    e.retaliateReady = e.spiteReady = false;
-    if (e.isPlayer) s.spiteReady = false; // En Garde (id spite): the attack any parry readied (it took in Counter)
-    if ((e.isPlayer || soul(e)) && s.mods.momentum) {
-      const sp = Math.sqrt(e.vx * e.vx + e.vy * e.vy);
-      e.momentumHit = sp >= e.speed * 0.8;
-    }
+    useReady(s, e);
     ev(s, 'windup', { id: e.id, x: e.x, y: e.y, ang: dir, kind: e.atk.kind });
   }
 
@@ -1003,39 +1003,53 @@
     pr.x = pr.px; pr.y = pr.py;
   }
 
-  // Death Throes: a dying host's last attack, toward your aim, at full damage (drawn as an echo)
+  // Death Throes: a dying host's last attack, toward your aim (drawn as an echo). It is an attack like any other: it deals
+  // your bonus damage, and uses up what was readied (En Garde: your next host doesn't get it too).
   function deathThroes(s, e) {
     const a = e.atk, ang = e.aim !== undefined ? e.aim : e.facing, c = Math.cos(ang), sn = Math.sin(ang);
-    if (a.kind === 'lob') { throwBomb(s, e, a, ang, e.aimD); return; }
-    const ec = { kind: a.kind, x: e.x, y: e.y, ang, dmg: a.dmg * s.mods.dmgMul, throes: true };
+    if (a.kind === 'hook' || (a.kind === 'summon' && ratsFull(s))) return; // (a hook needs a hand to hold it)
+    if (e.state === 'windup') { // killed before its attack came: this is that attack
+      const was = e.gives, fast = e.momentumHit;
+      e.retaliateReady = e.retaliateReady || was.r; e.spiteReady = e.spiteReady || was.g;
+      useReady(s, e);
+      e.momentumHit = e.momentumHit || fast;
+    } else useReady(s, e);
+    if (a.kind === 'lob') { throwBomb(s, e, a, ang, e.aimD, e.gives); return; }
+    const ec = { kind: a.kind, x: e.x, y: e.y, ang, dmg: a.dmg, by: e };
     if (a.kind === 'arc') { ec.R = a.R; ec.half = a.half; }
     else if (a.kind === 'dash') { ec.x1 = e.x + c * a.dist; ec.y1 = e.y + sn * a.dist; ec.w = e.r + (a.width || 0) * 0.3; }
-    else if (a.kind === 'shot') { ec.x = e.x + c * (e.r + 4); ec.y = e.y + sn * (e.r + 4); ec.speed = a.projSpeed; ec.r = a.projR; ec.n = fanCount(s, a, e); ec.spread = a.spread || 0.17; ec.life = a.count > 1 ? a.range / a.projSpeed : 0; }
+    else if (a.kind === 'shot') { ec.x = e.x + c * (e.r + 4); ec.y = e.y + sn * (e.r + 4); ec.speed = a.projSpeed; ec.r = a.projR; ec.n = fanCount(s, a, e); ec.spread = a.spread || 0.17; ec.life = a.count > 1 ? a.range / a.projSpeed : 0; if (s.mods.blackTongue) ec.dmg += 1; }
     else if (a.kind === 'blast' || a.kind === 'detonate') { ec.kind = 'blast'; ec.R = a.R / 0.85; }
-    else if (a.kind === 'summon') { summonRat(s, e.x + c * (a.spawnDist + e.r), e.y + sn * (a.spawnDist + e.r), 'ally', e); return; } // a Caller's last Rat
-    else return; // (a hook needs a hand to hold it)
+    else if (a.kind === 'summon') { summonRat(s, e.x + c * (a.spawnDist + e.r), e.y + sn * (a.spawnDist + e.r), 'ally', e, e.gives); return; } // a Caller's last Rat
+    else return;
     fireEcho(s, ec);
   }
 
-  // Echo relic: replay an attack as a ghost that deals bal.echoDmg (Death Throes: its full damage)
+  // Echo relic: replay an attack as a ghost that deals bal.echoDmg, with no bonuses.
+  // ec.by (Death Throes): the dying host whose own attack it is, with them
   function fireEcho(s, ec) {
-    const p = s.player, dmg = ec.dmg || s.bal.echoDmg;
-    ev(s, 'echo', { kind: ec.kind, x: ec.x, y: ec.y, x1: ec.x1, y1: ec.y1, ang: ec.ang, R: ec.R, half: ec.half, w: ec.w, throes: !!ec.throes });
+    const p = ec.by || s.player, atk = !!ec.by, dmg = atk ? ec.dmg : s.bal.echoDmg;
+    const gore = atk && ec.kind === 'dash' && s.mods.gore;
+    ev(s, 'echo', { kind: ec.kind, x: ec.x, y: ec.y, x1: ec.x1, y1: ec.y1, ang: ec.ang, R: ec.R, half: ec.half, w: ec.w, throes: atk });
     const hitIf = (test) => {
       for (const t of s.entities.slice()) {
         if (!canHit('player', -1, t) || !test(t)) continue;
         const a = Math.atan2(t.y - ec.y, t.x - ec.x);
-        damage(s, t, dmg, p, Math.cos(a), Math.sin(a), 120, { team: 'player', cause: 'an echo' });
+        damage(s, t, dmg + (gore ? 1 : 0), p, Math.cos(a), Math.sin(a), gore ? 192 : 120, { team: 'player', cause: 'an echo', atk, base: dmg });
       }
     };
     switch (ec.kind) {
       case 'arc': hitIf((t) => V.circleInArc(t.x, t.y, t.r, ec.x, ec.y, ec.R, ec.ang, ec.half)); break;
       case 'dash': hitIf((t) => V.circleInCapsule(t.x, t.y, t.r, ec.x, ec.y, ec.x1, ec.y1, ec.w)); break;
-      case 'blast': blast(s, ec.x, ec.y, ec.R * 0.85, dmg, 180, p, 'player', -1, { small: true, sized: true }); break;
+      case 'blast': blast(s, ec.x, ec.y, ec.R * 0.85, dmg, 180, p, 'player', -1, { small: true, sized: true, atk }); break;
       case 'shot': // the whole fan (a Hydra's, Volley's)
         for (let i = 0; i < ec.n; i++) {
           const pr = spawnProj(s, ec.x, ec.y, ec.ang + (i - (ec.n - 1) / 2) * ec.spread, ec.speed, ec.r, dmg, 'player', p.id, 60);
           pr.ghost = true;
+          if (atk) { // (it lands once the host is gone: its Grudge goes along. An ally's counts as an ally's, but can't hit you)
+            pr.atk = true; pr.byAlly = !p.isPlayer;
+            pr.bonus = swingBonus(s, p) + (p.isPlayer && s.mods.grudge ? Math.min(2, s.hostFloors) : 0);
+          }
           if (ec.life) pr.life = ec.life;
         }
         break;
@@ -1559,7 +1573,7 @@
   }
   // a stand-in source for a bolt whose owner is gone
   function projSrc(pr) {
-    return { team: pr.team, def: {}, x: pr.x - pr.vx, y: pr.y - pr.vy, body: pr.srcBody || 'archer', isPlayer: pr.team === 'player', hp: 0, maxHp: 1 };
+    return { team: pr.byAlly ? 'ally' : pr.team, def: {}, x: pr.x - pr.vx, y: pr.y - pr.vy, body: pr.srcBody || 'archer', isPlayer: pr.team === 'player' && !pr.byAlly, hp: 0, maxHp: 1 };
   }
 
   // live: the bolts that fly on living time (the Necromancer's soul-fire), stepped on real time; the rest on world time

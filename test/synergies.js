@@ -54,6 +54,26 @@ for (const [body, what] of [['rat', 'an arc attack'], ['hound', 'a dash'], ['arc
     return ds.concat(s.spiteReady || s.player.retaliateReady ? 'kept' : 'spent').join();
   };
   check('  it deals them once, and so does a Caller\'s Rat with its first bite', next('bombardier', 180) === (5 + EG) + ',3,spent' && next('caller', 110) === (3 + EG) + ',1,spent', next('bombardier', 180) + '; ' + next('caller', 110));
+  // readied once the Bomb is out (in the air, or walking): the Bomb gets none of it, your next one does
+  const late = (id, when) => {
+    const s = setup('bombardier'); grant(s, id); s.player.hp = s.player.maxHp = 50;
+    const f = dummy(s, 180), o = dummy(s, -300), ds = []; let at = 0, ready = false;
+    const out = () => (when === 'air' ? s.raises.some((r) => r.opts.lob) : s.entities.some((e) => e.alive && e.thrownBy));
+    run(s, (q, i) => {
+      if (!at && out() && s.player.state === 'move') { // (no parry during the throw's own recovery)
+        at = i;
+        if (id === 'retaliate') G.damage(s, s.player, 1, o, 1, 0, 0, {});
+        else G.spawnProj(s, s.player.x - 60, 400, 0, 300, 6, 1, 'enemy', o.id, 80);
+      }
+      if (at && !ds.length && (id === 'retaliate' ? s.player.retaliateReady : s.spiteReady)) ready = true;
+      return { attack: i === 1 || ds.length === 1, parry: id === 'spite' && at > 0 && i === at + 1, ...aim(f.x) };
+    }, () => ds.length > 1 || s.t > 12, 5000, { push: (e) => { if (e.type === 'hit' && e.id === f.id) ds.push(e.amount); } });
+    return (ready ? '' : 'never readied: ') + ds.join();
+  };
+  for (const [id, n, what] of [['spite', EG, 'parry'], ['retaliate', 2, 'are hit']]) {
+    const got = [late(id, 'air'), late(id, 'walking')];
+    check('  throw a Bomb, then you ' + what + ': that Bomb has no ' + P[id].name + ' bonus, your next one does', got.every((g) => g === '3,' + (3 + n)), got.join('; '));
+  }
   const shot = (() => { const s = setup('bombardier'); grant(s, 'spite'); const f = dummy(s, 250); G.throwBomb(s, s.player, s.player.atk, 0, 200, { g: true }); G.damage(s, G.landRaise(s, s.raises[0]), 9, f, 1, 0, 0, { atk: true }); return 100 - f.hp; })();
   check('  a charged Bomb killed early explodes with its bonus too', shot === 3 + EG, 'dealt ' + shot);
   const thrown = (perks) => { const s = setup('bombardier'); grant(s, ...perks); G.throwBomb(s, s.player, s.player.atk, 0, 200); return { s, a: G.landRaise(s, s.raises[0]), f: dummy(s, 250) }; };
@@ -190,10 +210,41 @@ for (const [body, what] of [['rat', 'an arc attack'], ['hound', 'a dash'], ['arc
 
 // ---------------------------------------------------------------- your host dies, or you leave it
 {
-  const last = (perks, prep) => { const s = setup('brute'); grant(s, 'throes', ...perks); const t = dummy(s, 70); run(s, () => aim(t.x), null, 2); if (prep) prep(s, t); const from = t.hp; G.damage(s, s.player, 9, enemy(s, 'rat', -300, 0), 1, 0, 0, { atk: true }); run(s, () => aim(t.x), () => s.t > 0.5, 300); return from - t.hp; };
-  const b = last([]), got = MORE.filter(([id]) => id !== 'ossify' && id !== 'spite').map(([id, n, prep]) => [id, last([id], id === 'retaliate' ? null : prep) - b, n]);
-  check('Death Throes + Millstone: the last attack is doubled', last(['millstone']) === b * 2);
-  gap('Death Throes takes your +damage perks (Retaliate: you were just hit)', got.every(([, g, n]) => g === n), got.map(([id, g, n]) => id + ' +' + g + ' (of ' + n + ')').join(', '));
+  // your host is killed next to a dummy, with Death Throes: what its last attack deals, and whether En Garde is still ready
+  const die = (body, perks, prep, how) => {
+    const s = setup(body); grant(s, 'throes', ...perks); const t = dummy(s, AT[body]);
+    run(s, () => aim(t.x), null, 2); if (prep) prep(s, t); const from = t.hp;
+    if (how === 'rot') G.kill(s, s.player, null, 'rot'); else G.damage(s, s.player, 99, enemy(s, 'rat', -300, 0), 1, 0, 0, { atk: true });
+    const after = s.spiteReady; run(s, () => aim(t.x), () => s.t > 1 && !s.raises.length, 900); return { s, t, after, n: from - t.hp };
+  };
+  const last = (...a) => die(...a).n;
+  for (const body of ['brute', 'hound', 'archer', 'bomb']) {
+    const b = last(body, []), got = MORE.filter(([id]) => id !== 'ossify').map(([id, n, prep]) => [id, last(body, [id], id === 'retaliate' ? null : prep) - b, n]);
+    check('Death Throes (' + body + '): the last attack takes your +damage perks; Millstone doubles it', b === B[body].attack.dmg && got.every(([, g, n]) => g === n) && last(body, ['millstone']) === b * 2, b + '; ' + got.map(([id, g]) => id + ' +' + g).join(', '));
+  }
+  const b = B.brute.attack.dmg, charged = (s) => { s.spiteReady = true; };
+  check('  Retaliate: not if the host rots away', last('brute', ['retaliate'], null, 'rot') === b);
+  check('  Ossify: no (a dying host isn\'t at full HP)', last('brute', ['ossify']) === b);
+  check('  Gore on a dash, Black Tongue on a bolt: +1', last('hound', ['gore']) === B.hound.attack.dmg + 1 && last('archer', ['tongue']) === B.archer.attack.dmg + 1);
+  check('  Provoke: it turns whoever it hits', die('brute', ['provoke']).t.provokeT > 0);
+  const lv2 = (() => { const s = setup('brute'); grant(s, 'throes', 'spite'); R.upgradePerk(s.run, 'spite'); s.mods = s.run.mods; const t = dummy(s, 70); run(s, () => aim(t.x), null, 2); s.spiteReady = true; G.kill(s, s.player, null, 'rot'); return 100 - t.hp; })();
+  check('  En Garde at level 2: +3', lv2 === b + 3, 'dealt ' + lv2);
+  // the charge is spent on it: your next host's first attack has none
+  const g = die('brute', ['spite'], charged); husk(g.s, 'brute', g.s.player.x - 640, g.s.player.y - 400); swap(g.s, 'brute');
+  const from = g.t.hp; run(g.s, () => ({ attack: true, ...aim(g.t.x, g.t.y) }), () => g.t.hp < from || g.s.t > 8, 3000);
+  check('  En Garde: the last attack uses it up, so your next host doesn\'t get it too', g.n === b + EG && !g.after && from - g.t.hp === b, g.n + ', then ' + (from - g.t.hp));
+  // killed while winding up a charged attack: the last attack is that one (once)
+  const cut = (id, prep) => { const s = setup('brute'); grant(s, 'throes', id); const t = dummy(s, 70); run(s, () => aim(t.x), null, 2); prep(s); G.beginAttack(s, s.player, 0); G.kill(s, s.player, null, 'rot'); return (100 - t.hp) + (s.spiteReady ? ' kept' : ''); };
+  check('  killed while winding up a charged attack: the last attack has the charge', cut('spite', charged) === String(b + EG) && cut('retaliate', (s) => { s.player.retaliateReady = true; }) === String(b + 2), cut('spite', charged));
+  // ...and killed once the charged attack has landed, it has none left
+  const s2 = setup('brute'); grant(s2, 'throes', 'spite'); const t2 = dummy(s2, 70); s2.spiteReady = true; run(s2, (q, i) => ({ attack: i === 1, ...aim(t2.x) }), () => t2.hp < 100, 900);
+  const one = 100 - t2.hp; G.kill(s2, s2.player, null, 'rot');
+  check('  killed after a charged attack landed: the last attack has no bonus', one === b + EG && 100 - t2.hp === one + b, one + ', then ' + (100 - t2.hp - one));
+  const bd = die('bombardier', ['spite'], charged), bf = bd.t.hp, dg = die('digger', ['spite'], charged);
+  run(bd.s, () => aim(bd.t.x), () => bd.t.hp < bf || bd.s.t > 8, 4000);
+  check('  a Bombardier\'s last Bomb takes it along; a Gravedigger makes no last attack, so you keep it', 100 - bd.t.hp === B.bomb.attack.dmg + EG && !bd.after && dg.after, 'Bomb dealt ' + (100 - bd.t.hp));
+  const al = (id) => { const s = setup('brute'); grant(s, 'throes', id); s.hostFloors = 2; s.possessAt = s.t; s.spiteReady = true; const t = dummy(s, 200), a = G.makeEntity(s, 'archer', 700, 400, 'ally', { facing: 0 }); G.computeAtk(s, a); G.damage(s, a, 99, t, -1, 0, 0, { atk: true }); run(s, null, () => t.hp < 100 || s.t > 2, 900); return 100 - t.hp + (s.spiteReady ? ' kept' : ' spent'); };
+  check('  an ally\'s last attack has its own Retaliate, not your Grudge, Fresh Blood or En Garde', al('retaliate') === (B.archer.attack.dmg + 2) + ' kept' && ['grudge', 'freshblood', 'spite'].every((id) => al(id) === B.archer.attack.dmg + ' kept'), ['retaliate', 'grudge', 'freshblood', 'spite'].map((id) => id + ' ' + al(id)).join(', '));
 }
 {
   const pall = (early) => { const s = setup('brute'); grant(s, 'pallbearer', 'haunt'); husk(s, 'rat', 12); swap(s, 'rat'); const al = s.entities.find((e) => e.alive && e.team === 'ally'); if (early) G.damage(s, al, 99, enemy(s, 'hound', 60, 60), 1, 0, 0, { atk: true }); return explosions(run(s, null, () => s.t > 6, 3000)); };
