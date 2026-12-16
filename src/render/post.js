@@ -26,6 +26,8 @@
   uniform float uGrain;
   uniform vec4 uDark; // the light closing in: centre (px), inner radius, outer radius
   uniform float uDarkK; // its strength
+  uniform vec4 uSpirit; // the dark closing in on your spirit: centre (px), inner radius, outer radius
+  uniform float uSpiritK; // its strength (above 1 it is black sooner)
   out vec4 outColor;
 
   float bayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }
@@ -48,7 +50,7 @@
         sp -= d / dist * s * w.w * (1.0 - abs(k) / band);
       }
     }
-    float L = texture(uScene, sp / uRes).r;
+    float L = texture(uScene, sp / uRes).r, L0 = L; // (L0: how bright it was drawn, before any darkness)
 
     // freeze vignette: darkness creeps in from the edges as time stops
     vec2 q = p / uRes - 0.5;
@@ -56,7 +58,11 @@
     float vd = smoothstep(0.42, 0.95, length(q));
     L = mix(L, L * (1.0 - vd * 0.85) , uVignette);
     L -= uVignette * vd * 0.12;
-    if (uDarkK > 0.0) L *= 1.0 - uDarkK * clamp((length(p - uDark.xy) - uDark.z) / max(1.0, uDark.w - uDark.z), 0.0, 1.0);
+    // two lights can close in on you, and the darker one wins. The spirit's spares what is bright (bodies, bolts, husks).
+    float lit = 1.0;
+    if (uDarkK > 0.0) lit = 1.0 - uDarkK * clamp((length(p - uDark.xy) - uDark.z) / max(1.0, uDark.w - uDark.z), 0.0, 1.0);
+    if (uSpiritK > 0.0) lit = min(lit, 1.0 - 0.95 * min(1.0, uSpiritK * smoothstep(uSpirit.z, uSpirit.w, length(p - uSpirit.xy))) * (1.0 - 0.85 * smoothstep(0.5, 0.8, L0)));
+    L *= lit;
 
     // inversion circles (hard edge, striking)
     for (int i = 0; i < 8; i++) {
@@ -119,6 +125,7 @@
         scene: U('uScene'), res: U('uRes'), fg: U('uFg'), bg: U('uBg'), off: U('uDitherOff'), cell: U('uCell'),
         inv: U('uInv'), nInv: U('uNumInv'), waves: U('uWaves'), nWaves: U('uNumWaves'), vig: U('uVignette'),
         wipe: U('uWipe'), dim: U('uDim'), time: U('uTime'), grain: U('uGrain'), dark: U('uDark'), darkK: U('uDarkK'),
+        spirit: U('uSpirit'), spiritK: U('uSpiritK'),
       };
       this.texW = 0; this.texH = 0;
       this.ok = true;
@@ -167,6 +174,9 @@
       const dk = opts.dark;
       gl.uniform1f(this.u.darkK, dk ? dk[4] : 0);
       if (dk) gl.uniform4f(this.u.dark, dk[0], dk[1], dk[2], dk[3]);
+      const sp = opts.spirit;
+      gl.uniform1f(this.u.spiritK, sp ? sp[4] : 0);
+      if (sp) gl.uniform4f(this.u.spirit, sp[0], sp[1], sp[2], sp[3]);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
   }

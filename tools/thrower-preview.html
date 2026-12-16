@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · bomb thrower preview</title>
+<style>
+  body { background: #111; color: #e8e0cc; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 24px; }
+  h1 { letter-spacing: .3em; font-size: 15px; margin: 0 0 4px; }
+  h1.two { margin-top: 30px; }
+  .note { opacity: .7; font-size: 12px; margin: 0 0 14px; max-width: 980px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 16px; }
+  .card { border: 1px solid #333; padding: 10px; width: 560px; }
+  .card h2 { font-size: 13px; letter-spacing: .12em; margin: 0 0 2px; }
+  .card p { margin: 0 0 8px; opacity: .75; font-size: 12px; min-height: 38px; }
+  canvas { display: block; background: #1a1a1a; margin-bottom: 6px; }
+  .lbl { font-size: 11px; opacity: .55; margin: 2px 0 8px; }
+  .zooms { display: flex; gap: 8px; }
+  .bar { position: sticky; top: 0; background: #111; padding: 8px 0; margin-bottom: 10px; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px 26px; }
+  button { background: none; color: inherit; border: 1px solid #e8e0cc; font: inherit; padding: 3px 10px; margin-left: 4px; cursor: pointer; }
+  button.on { background: #e8e0cc; color: #1a1a1a; }
+</style>
+</head>
+<body>
+<h1>BOMB THROWER · LOOKS</h1>
+<p class="note">Act III. It lobs a bomb at a marked spot, over pillars. Pick one body (A, B, C), one marker (1, 2, 3) and one bomb timing.
+Both timings give you 1 s from the throw to the explosion. Throws are shortened to fit; the real range is about 320.
+Picked: C and 1, in the game as the Bombardier (RIG.bombardier in src/anim/rigs.js). It throws real Bombs there: each lands, walks and explodes as any Bomb does.</p>
+<div class="bar" id="bar"></div>
+<div class="grid" id="bodies"></div>
+<h1 class="two">LANDING MARKER</h1>
+<p class="note">The dark Brute is you. Each explosion is drawn at the proposed size (radius 85). It flashes when it would be hit.</p>
+<div class="grid" id="markers"></div>
+
+<script src="../src/vec.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script>
+(function () {
+  const TAU = Math.PI * 2, GAME = 1.4, U = 1 / GAME;
+  const BG = [0x1a, 0x1a, 0x1a], FG = [0xe8, 0xe0, 0xcc];
+  const G = (v) => 'rgb(' + BG.map((b, i) => Math.round(b + (FG[i] - b) * v)).join(',') + ')';
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const ease = (t) => 1 - Math.pow(1 - t, 3);
+  const circle = (ctx, x, y, r) => { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, TAU); };
+  const ellipse = (ctx, x, y, rx, ry) => { ctx.moveTo(x + rx, y); ctx.ellipse(x, y, rx, ry, 0, 0, TAU); };
+  const paint = (ctx, P) => { ctx.fillStyle = P.fill; ctx.fill(); if (P.outline) { ctx.strokeStyle = P.outline; ctx.lineWidth = P.lw; ctx.stroke(); } };
+  const ink = (P) => P.outline || P.fill;
+  const enemyP = { fill: G(1), detail: G(0), outline: null, lw: 2 * U };
+  const hostP = { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 * U };
+
+  // the numbers proposed for the body (src/data/bodies.js would hold them)
+  const T = { windup: 0.9, strike: 0.1, recover: 0.4, rest: 1.5, fall: 1.0, fly: 0.6, R: 85, bombR: 7 };
+  const opt = { speed: 1, timing: 'fuse', look: 0 };
+
+  // ------------------------------------------------------------------ the bomb
+  // a small powder bomb, upright on screen: a ball, its neck, a glint and a burning fuse. A dark rim keeps a light
+  // bomb readable on a light body.
+  function bomb(ctx, x, y, r, P, t, hot) {
+    ctx.save(); ctx.translate(x, y); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    if (!P.outline) { ctx.fillStyle = P.detail; ctx.beginPath(); circle(ctx, 0, 0, r + 1.6 * U); ctx.fill(); }
+    ctx.save(); ctx.rotate(0.38); ctx.beginPath(); ctx.rect(-0.3 * r, -1.3 * r, 0.6 * r, 0.5 * r); paint(ctx, P); ctx.restore();
+    ctx.beginPath(); circle(ctx, 0, 0, r); paint(ctx, P);
+    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.16 * r; ctx.beginPath(); ctx.arc(0, 0, 0.62 * r, Math.PI + 0.35, Math.PI + 1.2); ctx.stroke();
+    const fx = 0.48 * r, fy = -1.25 * r, sx = fx + 0.55 * r * (1 - 0.7 * hot), sy = fy - 0.6 * r * (1 - 0.7 * hot);
+    ctx.strokeStyle = ink(P); ctx.lineWidth = 0.2 * r; ctx.beginPath(); ctx.moveTo(fx, fy); ctx.lineTo(sx, sy); ctx.stroke();
+    ctx.lineWidth = 0.13 * r; ctx.beginPath();
+    for (let k = 0; k < 5; k++) { const a = t * 9 + k / 5 * TAU, l = r * (0.4 + 0.3 * hot + 0.2 * Math.abs(Math.sin(t * 37 + k * 2.1))); ctx.moveTo(sx + Math.cos(a) * r * 0.15, sy + Math.sin(a) * r * 0.15); ctx.lineTo(sx + Math.cos(a) * l, sy + Math.sin(a) * l); }
+    ctx.stroke(); ctx.restore();
+  }
+
+  // ------------------------------------------------------------------ the bodies (local space: +x is forward)
+  // Each has hold(e, r): where the bomb in its hand is ([x, y, size]), and draw(...). e.p is the wind-up, 0..1.
+  const arm = (ctx, x0, y0, x1, y1, r, P) => {
+    ctx.strokeStyle = ink(P); ctx.lineWidth = 0.24 * r; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+    ctx.beginPath(); circle(ctx, x1, y1, 0.2 * r); paint(ctx, P);
+  };
+
+  // A: a lean hood; the bomb hangs in a sling, which whirls round it through the wind-up
+  const slinger = {
+    name: 'A · The slinger', desc: 'A lean hooded figure. Its bomb hangs in a sling, which whirls round its head faster and faster until it lets go.',
+    hold(e, r) {
+      if (e.state === 'windup') { const a = 1.9 - e.whirl, R = lerp(1.15, 1.75, ease(e.p)) * r; return [Math.cos(a) * R, Math.sin(a) * R, 1]; }
+      const sw = Math.sin(e.t * 2.6) * 0.12; return [Math.cos(1.9 + sw) * 1.15 * r, Math.sin(1.9 + sw) * 1.15 * r, 1];
+    },
+    draw(ctx, r, P, e) {
+      ctx.beginPath(); ctx.moveTo(0.85 * r, 0); ctx.quadraticCurveTo(0.6 * r, -0.95 * r, -0.2 * r, -0.85 * r);
+      ctx.quadraticCurveTo(-0.75 * r, -0.7 * r, -1.5 * r, 0); ctx.quadraticCurveTo(-0.75 * r, 0.7 * r, -0.2 * r, 0.85 * r); ctx.quadraticCurveTo(0.6 * r, 0.95 * r, 0.85 * r, 0); ctx.closePath(); paint(ctx, P);
+      ctx.strokeStyle = P.detail; ctx.lineWidth = 0.1 * r; ctx.lineCap = 'round'; ctx.beginPath();
+      ctx.moveTo(-0.15 * r, -0.68 * r); ctx.lineTo(-0.75 * r, 0.3 * r); ctx.stroke(); // the strap of its pouch
+      ctx.fillStyle = P.detail; ctx.beginPath(); ellipse(ctx, 0.38 * r, 0, 0.32 * r, 0.42 * r); ctx.fill();
+      ctx.fillStyle = ink(P); ctx.beginPath(); circle(ctx, 0.5 * r, -0.15 * r, 0.07 * r); circle(ctx, 0.5 * r, 0.15 * r, 0.07 * r); ctx.fill();
+      const up = e.state === 'windup', hx = up ? 0.1 * r : e.state === 'strike' ? 1.15 * r : 0.15 * r, hy = up ? 0.35 * r : 0.75 * r;
+      const h = e.loaded ? this.hold(e, r) : [hx + (e.state === 'strike' ? 0.9 : -0.5) * r, hy + 0.35 * r];
+      ctx.strokeStyle = P.outline || (up ? G(0.75) : P.fill); ctx.lineWidth = 0.09 * r; ctx.beginPath(); ctx.moveTo(hx, hy); ctx.lineTo(h[0], h[1]); ctx.stroke();
+      ctx.beginPath(); circle(ctx, hx, hy, 0.22 * r); paint(ctx, P);
+      if (!P.outline && up) { ctx.strokeStyle = P.detail; ctx.lineWidth = 0.06 * r; ctx.beginPath(); circle(ctx, hx, hy, 0.22 * r); ctx.stroke(); }
+    },
+  };
+  // B: squat, a mortar strapped along its back; the barrel tips up through the wind-up and kicks back as it fires
+  const mortar = {
+    name: 'B · The mortar-bearer', desc: 'Squat and wide, with a mortar strapped to its back. The barrel tips up to aim, then kicks back in a puff of smoke.',
+    hold(e, r) { return [this.muzzle(e, r), 0, e.state === 'windup' ? 0.85 : 0.7]; },
+    muzzle(e, r) { return (e.state === 'windup' ? lerp(1.2, 0.35, ease(e.p)) : e.state === 'strike' ? 0.1 : 1.2) * r; },
+    draw(ctx, r, P, e) {
+      ctx.beginPath(); ctx.roundRect(-0.85 * r, -1.1 * r, 1.45 * r, 2.2 * r, 0.5 * r); paint(ctx, P);
+      for (const s of [-1, 1]) { ctx.beginPath(); circle(ctx, 0.55 * r, s * 0.95 * r, 0.27 * r); paint(ctx, P); }
+      const m = this.muzzle(e, r), w = 0.4 * r, B = { fill: P.detail, outline: ink(P), lw: 0.1 * r }; // the barrel: dark iron on the light body, light on the dark one
+      ctx.beginPath(); ctx.roundRect(-1.35 * r, -w, m + 1.35 * r, 2 * w, 0.2 * r); paint(ctx, P.outline ? { fill: G(0.8), outline: P.fill, lw: 0.1 * r } : B);
+      ctx.strokeStyle = P.outline ? P.fill : ink(P); ctx.lineWidth = 0.09 * r; ctx.beginPath();
+      for (const k of [0.25, 0.5]) { const x = lerp(-1.35 * r, m, k); ctx.moveTo(x, -w); ctx.lineTo(x, w); } ctx.stroke(); // its iron bands
+      ctx.fillStyle = ink(P); ctx.beginPath(); circle(ctx, m, 0, 0.56 * r); ctx.fill();
+      ctx.fillStyle = G(0); ctx.beginPath(); circle(ctx, m, 0, 0.42 * r); ctx.fill();
+    },
+  };
+  // C: hunched under a sack of bombs; it lifts one over its head with both hands and hurls it
+  const sack = {
+    name: 'C · The sack-bearer (picked)', desc: 'Hunched under a lumpy sack of bombs. It lifts one over its head with both hands and hurls it, then reaches back for the next.',
+    hold(e, r) { const p = e.state === 'windup' ? ease(e.p) : 0; return [lerp(1.2, -0.15, p) * r, 0, 1 + 0.35 * p]; },
+    draw(ctx, r, P, e) {
+      const lumps = [[-1.0, -0.62, 0.46], [-1.35, 0, 0.5], [-1.0, 0.62, 0.46]]; // the sack: bombs bulging through the cloth
+      ctx.beginPath(); for (const l of lumps) circle(ctx, l[0] * r, l[1] * r, l[2] * r); paint(ctx, P);
+      ctx.beginPath(); ellipse(ctx, -0.85 * r, 0, 0.62 * r, 0.85 * r); paint(ctx, P);
+      ctx.strokeStyle = P.detail; ctx.lineWidth = 0.09 * r; ctx.lineCap = 'round'; ctx.beginPath();
+      for (const l of lumps) { const a = Math.atan2(l[1], l[0] + 0.5); ctx.moveTo((l[0] + Math.cos(a - 0.8) * 0.28) * r, (l[1] + Math.sin(a - 0.8) * 0.28) * r); ctx.arc(l[0] * r, l[1] * r, 0.28 * r, a - 0.8, a + 0.8); } ctx.stroke();
+      ctx.beginPath(); ellipse(ctx, 0.05 * r, 0, 0.75 * r, 0.82 * r); paint(ctx, P);
+      ctx.strokeStyle = P.detail; ctx.lineWidth = 0.1 * r; ctx.beginPath(); ctx.arc(0.05 * r, 0, 0.72 * r, Math.PI - 0.95, Math.PI + 0.95); ctx.stroke(); // where the body meets the sack
+      ctx.fillStyle = P.detail; ctx.beginPath(); ellipse(ctx, 0.36 * r, 0, 0.32 * r, 0.4 * r); ctx.fill();
+      ctx.fillStyle = ink(P); ctx.beginPath(); circle(ctx, 0.48 * r, -0.15 * r, 0.07 * r); circle(ctx, 0.48 * r, 0.15 * r, 0.07 * r); ctx.fill();
+      let hx = this.hold(e, r)[0], hy = 0.5 * r;
+      if (e.state === 'strike') hx = 1.45 * r;
+      else if (!e.loaded) { const k = clamp(e.reload, 0, 1); hx = lerp(1.35, -0.6, Math.sin(k * Math.PI)) * r; hy = lerp(0.5, 0.85, Math.sin(k * Math.PI)) * r; }
+      for (const s of [-1, 1]) arm(ctx, 0.05 * r, s * 0.72 * r, hx, s * hy, r, P);
+    },
+  };
+  const LOOKS = [slinger, mortar, sack];
+
+  // ------------------------------------------------------------------ hatching, as the game draws it
+  function tile(back, n, lw) {
+    const c = document.createElement('canvas'); c.width = c.height = n; const g = c.getContext('2d');
+    g.fillStyle = G(0); g.fillRect(0, 0, n, n); g.strokeStyle = G(1); g.lineWidth = lw; g.beginPath();
+    if (back) { g.moveTo(-1, -1); g.lineTo(n + 1, n + 1); g.moveTo(n - 1, -1); g.lineTo(n + 1, 1); g.moveTo(-1, n - 1); g.lineTo(1, n + 1); }
+    else { g.moveTo(-1, n + 1); g.lineTo(n + 1, -1); g.moveTo(-1, 1); g.lineTo(1, -1); g.moveTo(n - 1, n + 1); g.lineTo(n + 1, n - 1); }
+    g.stroke(); const p = g.createPattern(c, 'repeat'); p.setTransform(new DOMMatrix().scale(U, U)); return p;
+  }
+  const HATCH = tile(false, 9, 2), STONE = tile(true, 7, 1.6);
+
+  // ------------------------------------------------------------------ landing markers: p runs 0..1 from throw to explosion
+  const rim = (ctx, x, y, R, late, t) => { ctx.strokeStyle = G(late && Math.floor(t * 24) % 2 ? 1 : 0.85); ctx.lineWidth = (late ? 2.8 : 1.5) * U; ctx.beginPath(); circle(ctx, x, y, R); ctx.stroke(); };
+  const wash = (ctx, x, y, R, v) => { ctx.globalAlpha = v; ctx.fillStyle = HATCH; ctx.beginPath(); circle(ctx, x, y, R); ctx.fill(); ctx.globalAlpha = 1; };
+  const MARKERS = [
+    { name: '1 · Filling circle (picked)', desc: 'The hatching grows out to the rim, and it explodes when full. This is how every other area attack in the game reads.',
+      draw(ctx, x, y, R, p, t) { if (p > 0.01) wash(ctx, x, y, R * ease(p), 1); rim(ctx, x, y, R, p > 0.82, t); } },
+    { name: '2 · Closing ring', desc: 'The whole area is lightly hatched from the start. A second ring closes in on the middle, and it explodes when they meet.',
+      draw(ctx, x, y, R, p, t) { wash(ctx, x, y, R, 0.35); rim(ctx, x, y, R, p > 0.82, t); const q = R * (1 - p); if (q > 2) { ctx.strokeStyle = G(1); ctx.lineWidth = 2.8 * U; ctx.beginPath(); circle(ctx, x, y, q); ctx.stroke(); } } },
+    { name: '3 · Burning rim', desc: 'The rim is the fuse: a spark runs round it, and it explodes when the spark gets back to the top.',
+      draw(ctx, x, y, R, p, t) {
+        wash(ctx, x, y, R, 0.35);
+        ctx.strokeStyle = G(0.35); ctx.lineWidth = 1.5 * U; ctx.beginPath(); circle(ctx, x, y, R); ctx.stroke();
+        const a = -Math.PI / 2 + TAU * p;
+        if (p < 0.99) { ctx.strokeStyle = G(1); ctx.lineWidth = 3.2 * U; ctx.lineCap = 'butt'; ctx.beginPath(); ctx.arc(x, y, R, a, Math.PI * 1.5); ctx.stroke(); }
+        const sx = x + Math.cos(a) * R, sy = y + Math.sin(a) * R; ctx.strokeStyle = G(1); ctx.lineWidth = 1.6 * U; ctx.beginPath();
+        for (let k = 0; k < 6; k++) { const b = t * 11 + k / 6 * TAU, l = 6 + 3 * Math.abs(Math.sin(t * 31 + k * 2)); ctx.moveTo(sx + Math.cos(b) * 2, sy + Math.sin(b) * 2); ctx.lineTo(sx + Math.cos(b) * l, sy + Math.sin(b) * l); } ctx.stroke();
+      } },
+  ];
+
+  // ------------------------------------------------------------------ entities
+  const DEFS = {
+    thrower: { r: 16, speed: 120, spring: { f: 2.8, z: 0.4, r: 1 } },
+    rat: { r: 11, speed: 265, spring: { f: 6, z: 0.6, r: 2 } },
+    archer: { r: 13, speed: 175, spring: { f: 3.5, z: 0.5, r: 1 } },
+    bomb: { r: 15, speed: 165, spring: { f: 3, z: 0.3, r: 1 } },
+    brute: { r: 22, speed: 128, spring: { f: 2.2, z: 0.35, r: 0.5 } },
+  };
+  function makeEnt(body, x, y, o) {
+    const d = DEFS[body];
+    const e = Object.assign({ id: Math.random(), body, r: d.r, speed: d.speed, def: { spring: d.spring }, x, y, vx: 0, vy: 0, facing: 0, adir: 0, state: 'move', st: 0, atk: { windup: T.windup }, dist: 0,
+      tx: x, ty: y, t: Math.random() * 9, p: 0, whirl: 0, cd: 0.6 + Math.random(), reload: 1, loaded: true, P: enemyP, flash: 0 }, o);
+    e.anim = PZ.Rigs.createAnim(e); return e;
+  }
+  function wander(e, dt, b, k) {
+    if (Math.hypot(e.tx - e.x, e.ty - e.y) < 12) { e.tx = lerp(b.x0, b.x1, Math.random()); e.ty = lerp(b.y0, b.y1, Math.random()); }
+    const dx = e.tx - e.x, dy = e.ty - e.y, d = Math.hypot(dx, dy) || 1, sp = e.speed * k, q = Math.min(1, dt * 6);
+    e.vx += (dx / d * sp - e.vx) * q; e.vy += (dy / d * sp - e.vy) * q;
+    e.x += e.vx * dt; e.y += e.vy * dt; e.dist += Math.hypot(e.vx, e.vy) * dt;
+    if (Math.hypot(e.vx, e.vy) > 5) e.facing = Math.atan2(e.vy, e.vx);
+  }
+  // the throw: wind up 0.9 s, let go, recover, rest. aim(e) gives the spot it throws at.
+  function stepThrower(S, e, dt, look) {
+    e.st += dt; e.cd -= dt; e.reload += dt / 0.8; if (e.reload >= 1 && e.state === 'move') e.loaded = true;
+    if (e.state === 'move') {
+      if (e.still) { e.vx = e.vy = 0; } else wander(e, dt, e.area || S.b, 0.4);
+      if (e.cd <= 0 && e.loaded) { e.state = 'windup'; e.st = 0; e.whirl = 0; if (e.still) e.facing += 0.7; }
+    }
+    if (e.state !== 'move') { e.vx = e.vy = 0; }
+    if (e.state === 'windup') {
+      const q = S.aim(e); e.adir = e.facing = Math.atan2(q.y - e.y, q.x - e.x);
+      e.p = clamp(e.st / T.windup, 0, 1); e.whirl += dt * lerp(7, 26, e.p);
+      if (e.st >= T.windup) {
+        const h = look.hold(e, e.r), c = Math.cos(e.facing), s = Math.sin(e.facing);
+        S.bombs.push({ x0: e.x + c * h[0] - s * h[1], y0: e.y + s * h[0] + c * h[1], x: q.x, y: q.y, t: 0, P: e.P, short: e.still });
+        if (look === mortar) for (let i = 0; i < 7; i++) S.bits.push({ x: e.x + c * 8, y: e.y + s * 8, vx: c * 50 + (Math.random() - 0.5) * 70, vy: s * 50 + (Math.random() - 0.5) * 70 - 20, t: 0, life: 0.5 + Math.random() * 0.3, r: 3 + Math.random() * 3, smoke: true });
+        e.state = 'strike'; e.st = 0; e.loaded = false; e.reload = 0; e.p = 0;
+      }
+    } else if (e.state === 'strike' && e.st > T.strike) { e.state = 'recover'; e.st = 0; }
+    else if (e.state === 'recover' && e.st > T.recover) { e.state = 'move'; e.st = 0; e.cd = T.rest; }
+  }
+  function drawThrower(ctx, e, look) {
+    const a = e.anim, r = a.r, P = e.P;
+    ctx.save(); ctx.translate(a.x, a.y + a.bob); ctx.rotate(a.axis); ctx.translate(a.off.y * 0.6, 0); ctx.rotate(-a.axis);
+    const f = a.facing.y + a.lean.y; ctx.rotate(f); ctx.lineJoin = 'round'; look.draw(ctx, r, P, e);
+    if (e.loaded) { const h = look.hold(e, r); ctx.translate(h[0], h[1]); ctx.rotate(-f); bomb(ctx, 0, 0, T.bombR * h[2], P, e.t, e.p * 0.4); }
+    ctx.restore();
+  }
+  // where a thrown bomb is: along its line, and h, its height (0..1)
+  function flight(b) {
+    const fly = b.short || opt.timing === 'land' ? T.fall : T.fly, k = clamp(b.t / fly, 0, 1);
+    return { x: lerp(b.x0, b.x, k), y: lerp(b.y0, b.y, k), h: 4 * k * (1 - k), down: k >= 1 };
+  }
+  function explode(S, b) {
+    S.booms.push({ x: b.x, y: b.y, t: 0 });
+    for (let i = 0; i < 26; i++) { const a = Math.random() * TAU, v = T.R * (1.5 + Math.random() * 3); S.bits.push({ x: b.x, y: b.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 0, life: 0.3 + Math.random() * 0.35, r: 1.4 + Math.random() * 1.6 }); }
+    for (const e of S.ents) if (e.P === hostP && Math.hypot(e.x - b.x, e.y - b.y) < T.R + e.r) { e.flash = 0.35; e.anim.pop.y = 1.25; }
+  }
+
+  // ------------------------------------------------------------------ scenes
+  function stepScene(S, dt) {
+    for (const e of S.ents) {
+      e.t += dt; if (e.flash > 0) e.flash -= dt;
+      if (e.body === 'thrower') stepThrower(S, e, dt, S.look()); else wander(e, dt, e.area || S.b, 0.45);
+    }
+    for (let i = 0; i < S.ents.length; i++) {
+      const p = S.ents[i];
+      for (let j = i + 1; j < S.ents.length; j++) { const q = S.ents[j], dx = q.x - p.x, dy = q.y - p.y, d = Math.hypot(dx, dy) || 1, m = p.r + q.r + 8; if (d < m) { const k = (m - d) / d * 0.5; p.x -= dx * k; p.y -= dy * k; q.x += dx * k; q.y += dy * k; } }
+      if (S.pillar) { const o = S.pillar, dx = p.x - o.x, dy = p.y - o.y, d = Math.hypot(dx, dy) || 1, m = o.r + p.r + 4; if (d < m) { p.x = o.x + dx / d * m; p.y = o.y + dy / d * m; } }
+      PZ.Rigs.updateAnim(p.anim, p, p.x, p.y, dt);
+    }
+    for (let i = S.bombs.length - 1; i >= 0; i--) { const b = S.bombs[i]; b.t += dt; if (b.t >= T.fall) { S.bombs.splice(i, 1); if (!b.short) explode(S, b); } }
+    for (let i = S.booms.length - 1; i >= 0; i--) { S.booms[i].t += dt; if (S.booms[i].t > 1.6) S.booms.splice(i, 1); }
+    for (let i = S.bits.length - 1; i >= 0; i--) { const q = S.bits[i]; q.t += dt; if (q.t > q.life) { S.bits.splice(i, 1); continue; } const k = Math.exp(-4 * dt); q.vx *= k; q.vy *= k; q.x += q.vx * dt; q.y += q.vy * dt; }
+  }
+  function drawScene(S) {
+    const c = S.c, ctx = S.ctx, d = window.devicePixelRatio || 1, k = d * S.scale;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.fillStyle = G(0); ctx.fillRect(0, 0, c.width, c.height);
+    ctx.setTransform(k, 0, 0, k, S.ox * d, S.oy * d);
+    for (const o of S.booms) { ctx.fillStyle = G(0.1 * (1 - o.t / 1.6)); ctx.beginPath(); circle(ctx, o.x, o.y, T.R * 0.55); ctx.fill(); } // the scorch
+    if (S.pillar) {
+      const o = S.pillar; ctx.beginPath(); circle(ctx, o.x, o.y, o.r); ctx.fillStyle = STONE; ctx.fill(); ctx.strokeStyle = G(1); ctx.lineWidth = 2.5 * U; ctx.stroke();
+      ctx.beginPath(); circle(ctx, o.x, o.y, o.r - 7); ctx.fillStyle = G(0); ctx.fill(); ctx.lineWidth = 1.2 * U; ctx.stroke();
+    }
+    for (const b of S.bombs) if (!b.short) S.marker().draw(ctx, b.x, b.y, T.R, b.t / T.fall, b.t);
+    for (const b of S.bombs) { const f = flight(b); ctx.globalAlpha = 0.6; ctx.fillStyle = G(0.45); ctx.beginPath(); ellipse(ctx, f.x, f.y + 4, T.bombR * (1 - 0.35 * f.h), T.bombR * 0.55 * (1 - 0.35 * f.h)); ctx.fill(); ctx.globalAlpha = 1; } // its shadow, on the floor
+    for (const e of S.ents.slice().sort((p, q) => p.y - q.y)) {
+      if (e.body === 'thrower') drawThrower(ctx, e, S.look());
+      else PZ.Rigs.draw(ctx, e.anim, e, e.flash > 0 && Math.floor(e.flash * 20) % 2 ? Object.assign({}, e.P, { fill: G(1), detail: G(0) }) : e.P, U);
+    }
+    for (const b of S.bombs) { const f = flight(b), hot = b.t / T.fall, j = f.down ? Math.sin(b.t * 80) * 0.7 : 0; bomb(ctx, f.x + j, f.y - f.h * 70, T.bombR * (1 + 0.6 * f.h), b.P, b.t, hot); }
+    for (const q of S.bits) { const u = q.t / q.life; ctx.fillStyle = G((q.smoke ? 0.5 : 1) * (1 - u)); ctx.beginPath(); circle(ctx, q.x, q.y, q.smoke ? q.r * (1 + u) : Math.max(0.6, q.r * (1 - u * 0.6))); ctx.fill(); }
+    for (const o of S.booms) {
+      if (o.t < 0.1) { ctx.fillStyle = G(1); ctx.beginPath(); circle(ctx, o.x, o.y, T.R * lerp(0.4, 1, o.t / 0.1)); ctx.fill(); }
+      if (o.t < 0.45) { const u = o.t / 0.45; ctx.strokeStyle = G(1 - u); ctx.lineWidth = Math.max(0.5, 5 * (1 - u)); ctx.beginPath(); circle(ctx, o.x, o.y, T.R * lerp(0.5, 1.15, ease(u))); ctx.stroke(); }
+    }
+  }
+  const scenes = [];
+  function scene(w, h, scale, o) {
+    const c = document.createElement('canvas'), d = window.devicePixelRatio || 1;
+    c.width = Math.round(w * d); c.height = Math.round(h * d); c.style.width = w + 'px'; c.style.height = h + 'px';
+    const S = Object.assign({ c, ctx: c.getContext('2d'), scale, ox: 0, oy: 0, ents: [], bombs: [], bits: [], booms: [], pillar: null, b: { x0: 30, x1: w / scale - 30, y0: 45, y1: h / scale - 30 },
+      look: () => LOOKS[opt.look], marker: () => MARKERS[0] }, o);
+    scenes.push(S); return S;
+  }
+  const el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
+  function card(into, v) { const n = el('div', 'card'); n.append(el('h2', '', v.name), el('p', '', v.desc)); document.getElementById(into).append(n); return n; }
+
+  for (const look of LOOKS) {
+    const n = card('bodies', look), zooms = el('div', 'zooms'); n.append(zooms);
+    [enemyP, hostP].forEach((P, i) => {
+      const S = scene(276, 190, 2.4, { ox: 138, oy: 105, look: () => look, aim: (e) => ({ x: e.x + Math.cos(e.facing) * 130, y: e.y + Math.sin(e.facing) * 130 }) });
+      S.ents.push(makeEnt('thrower', 0, 0, { still: true, P, cd: 0.5 + i * 1.4, facing: 0 })); zooms.append(S.c);
+    });
+    n.append(el('div', 'lbl', 'enemy · your host (zoomed ×2.4)'));
+    const S = scene(560, 300, GAME, { look: () => look, aim: (e) => ({ x: S.ents[4].x, y: S.ents[4].y }) });
+    S.ents.push(makeEnt('thrower', 60, 70, { area: { x0: 40, x1: 130, y0: 50, y1: 180 } }), makeEnt('rat', 180, 60), makeEnt('archer', 140, 160), makeEnt('bomb', 220, 120),
+      makeEnt('brute', 320, 110, { P: hostP, area: { x0: 260, x1: 350, y0: 60, y1: 170 } }));
+    n.append(S.c, el('div', 'lbl', 'game size, with a rat, an archer and a bomb; the dark Brute is you (marker 1)'));
+  }
+  for (const m of MARKERS) {
+    const n = card('markers', m);
+    const S = scene(560, 330, GAME, { marker: () => m, pillar: { x: 165, y: 118, r: 30 }, aim: () => ({ x: S.ents[1].x, y: S.ents[1].y }) });
+    S.ents.push(makeEnt('thrower', 55, 118, { area: { x0: 40, x1: 90, y0: 90, y1: 150 } }), makeEnt('brute', 300, 118, { P: hostP, area: { x0: 255, x1: 355, y0: 60, y1: 185 } }));
+    n.append(S.c, el('div', 'lbl', 'game size, over a pillar'));
+  }
+
+  // ------------------------------------------------------------------ the controls
+  const bar = document.getElementById('bar');
+  for (const [label, key, choices] of [
+    ['Bomb', 'timing', [['lands, then the fuse burns', 'fuse'], ['explodes on landing', 'land']]],
+    ['Speed', 'speed', [['×1', 1], ['×½', 0.5], ['×¼', 0.25], ['stop', 0]]],
+    ['Body in the marker scenes', 'look', [['A', 0], ['B', 1], ['C', 2]]],
+  ]) {
+    const g = el('span', '', label + ' '), bs = [];
+    for (const [text, v] of choices) { const b = el('button', opt[key] === v ? 'on' : '', text); b.onclick = () => { opt[key] = v; bs.forEach((q) => { q.className = q === b ? 'on' : ''; }); }; bs.push(b); g.append(b); }
+    bar.append(g);
+  }
+
+  let last = performance.now();
+  function tick(now) {
+    const dt = clamp((now - last) / 1000, 0, 0.05) * opt.speed; last = now;
+    for (const S of scenes) { if (dt > 0) stepScene(S, dt); drawScene(S); }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

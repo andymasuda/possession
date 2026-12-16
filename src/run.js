@@ -14,7 +14,7 @@
       rng: new PZ.RNG(PZ.hashString(seed + '|run')),
       perks: [], curses: [], relics: [], mods: null,
       perkLv: {}, // perk id -> its level, once an ossuary has raised it (absent: level 1)
-      essence: 0, floor: 1, nextType: 'combat', lastType: null,
+      essence: bal.startEssence, floor: 1, nextType: 'combat', lastType: null,
       chain: [], seen: {}, carry: null, eternalUsed: false,
       shrineOffered: {}, // act -> the floor whose doors first offered a shrine
       stats: { kills: 0, possessions: 0, ejections: 0, essence: 0, damageTaken: 0, floorsCleared: 0, time: 0 },
@@ -157,11 +157,14 @@
 
   function takePerk(run, id) {
     const p = PZ.PERK_BY_ID[id];
-    const before = Object.assign({}, run.mods.resonant);
+    const before = Object.assign({}, run.mods.resonant), hp0 = run.mods.maxHpAdd;
     if (p.rarity === 'relic') run.relics.push(id);
     else if (p.rarity === 'curse') run.curses.push(id);
     else run.perks.push(id);
     recomputeMods(run);
+    // Ossuary Heart: the host you already have gains it too
+    const c = run.carry, more = run.mods.maxHpAdd - hp0;
+    if (more > 0 && c && c.body !== 'spirit') { c.maxHp += more; c.hp += more; }
     for (const t in run.mods.resonant) if (!before[t]) run.pendingResonance = t; // UI announces it
   }
 
@@ -266,8 +269,8 @@
     recomputeMods(run);
     return true;
   }
-  // A pact: a few bargains, each a curse for a gift. The rares are drawn to fit your build, and one
-  // bargain offers a relic instead (when one is left to offer). Refusing pays a little essence.
+  // A pact: a few bargains, each a curse for a gift. Each gift is a rare perk or, now and then
+  // (bal.pactRelic), a relic. Refusing pays a little essence.
   function makePact(run) {
     const owned = ownedSet(run);
     const curses = PZ.CURSES.filter((c) => !owned[c.id]);
@@ -276,16 +279,20 @@
     const rng = stream(run, 'pact');
     rng.shuffle(curses);
     const gifts = [];
-    if (relics.length) gifts.push(rng.pick(relics).id);
-    while (gifts.length < run.bal.pactOffers && perks.length) {
-      const p = rng.pick(perks);
-      gifts.push(p.id); perks.splice(perks.indexOf(p), 1);
+    while (gifts.length < run.bal.pactOffers && (perks.length || relics.length)) {
+      const relic = rng.chance(run.bal.pactRelic), from = (relic && relics.length) || !perks.length ? relics : perks; // (either runs out: the other)
+      const p = rng.pick(from);
+      gifts.push(p.id); from.splice(from.indexOf(p), 1);
     }
     const out = [];
-    for (let i = 0; i < gifts.length && i < curses.length; i++) out.push({ curse: curses[i].id, perk: gifts[gifts.length - 1 - i] });
+    for (let i = 0; i < gifts.length && i < curses.length; i++) out.push({ curse: curses[i].id, perk: gifts[i] });
     return out;
   }
-  function refusePact(run) { run.essence += run.bal.pactRefuseEssence; }
+  // Turning something down (a draft: skipDraftEssence, a pact: pactRefuseEssence) pays by act, at the rate shrine
+  // prices rise, so it always buys the same share of a perk.
+  function refuseEssence(run, key) { return Math.round(run.bal[key] * run.bal.shrineActMul[actOf(run.floor)]); }
+  function skipDraft(run) { run.essence += refuseEssence(run, 'skipDraftEssence'); }
+  function refusePact(run) { run.essence += refuseEssence(run, 'pactRefuseEssence'); }
   function takePact(run, offer) {
     takePerk(run, offer.curse);
     takePerk(run, offer.perk);
@@ -301,7 +308,7 @@
 
   PZ.Run = {
     newRun, recomputeMods, beginFloor, endFloor, makeDraft, takePerk, makeDoors, chooseDoor,
-    makeShrine, shrineReroll, shrineBuy, shrineMend, shrinePurge, shrinePrice, makePact, takePact, refusePact, finishRestRoom,
+    makeShrine, shrineReroll, shrineBuy, shrineMend, shrinePurge, shrinePrice, makePact, takePact, refusePact, refuseEssence, skipDraft, finishRestRoom,
     perkLevel, upgradable, makeOssuary, upgradePerk,
     score, actOf, isBossFloor, resonanceInfo, formFits,
   };

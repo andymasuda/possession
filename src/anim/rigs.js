@@ -5,7 +5,7 @@
   const PZ = (globalThis.PZ = globalThis.PZ || {});
   const V = PZ.V;
   const TAU = Math.PI * 2;
-  const BOMB_NECK = 0.38; // the bomber's neck leans this far right of straight up (rad)
+  const BOMB_NECK = 0.38; // the bomb's neck leans this far right of straight up (rad)
   const UPRIGHT = { waking: true, still: true, kingRisen: true, kingBeast: true, necro: true }; // drawn standing up on screen, mirrored to face left or right
 
   const GRAY = [];
@@ -17,7 +17,7 @@
     rat: [6, 0.42, -1.05, 0.9, 0.06, 0.16],
     hound: [4, 0.4, -1.2, 0.88, 0.12, 0.2],
     lancer: [5, 0.38, -0.55, 0.86, 0.05, 0.5],
-    bomber: [5, 0.26, -0.8, 0.7, 0.55, 0.1], // a stiff fuse cord: it sways a little, never wags
+    bomb: [5, 0.26, -0.8, 0.7, 0.55, 0.1], // a stiff fuse cord: it sways a little, never wags
     phantom: [6, 0.5, -0.6, 0.93, 0.03, 0.7],
     leech: [4, 0.78, -0.55, 0.8, 0.15, 0.82],
     spirit: [9, 0.85, 0, 0.88, 0.0, 1],
@@ -75,7 +75,7 @@
       stretchT = 0.94; offT = 0.1 * r;
     }
     if (e.body === 'mother') { stretchT = 1; offT = 0; } // her own rig moves her (RIG.mother), and keeps her over her hitbox
-    if (e.body === 'bomber' && e.state === 'windup') a.swell = p; else a.swell *= Math.exp(-dt * 8);
+    if (e.body === 'bomb' && e.state === 'windup') a.swell = p; else a.swell *= Math.exp(-dt * 8);
     if (UPRIGHT[e.body]) {
       // upright figures turn by mirroring: to the side they face (or strike toward), keeping it while
       // they face up or down the screen; the flip itself takes a moment, like a page turning
@@ -100,7 +100,7 @@
       const ca = Math.cos(fa), sa = Math.sin(fa);
       let rx = x + ca * c[2] * r, ry = y + sa * c[2] * r;
       let dx = -ca, dy = -sa;
-      if (e.body === 'bomber') { // the fuse leaves the bomb's neck (upright on screen) and curls up and away from its heading
+      if (e.body === 'bomb') { // the fuse leaves the bomb's neck (upright on screen) and curls up and away from its heading
         rx = x + Math.cos(a.axis) * a.off.y + Math.sin(BOMB_NECK) * 1.2 * r;
         ry = y + a.bob + Math.sin(a.axis) * a.off.y - Math.cos(BOMB_NECK) * 1.2 * r;
         dx = 0.45 - ca * 0.2; dy = -0.88;
@@ -136,7 +136,7 @@
     }
   }
 
-  // The bomber's fuse: a thick rope with its twist marked along it, burning down toward the bomb as it
+  // The bomb's fuse: a thick rope with its twist marked along it, burning down toward the bomb as it
   // winds up (the spark rides the burning end, brighter and wilder as it nears the powder)
   function drawFuse(ctx, a, P, r, col) {
     const c = a.chain, n = c.n;
@@ -302,7 +302,7 @@
   // A powder bomb: a ball with a raised neck, a glint, and a glaring skull emblem. The whole bomb stays
   // upright on screen (only the fuse sways); iron doesn't stretch: as the fuse burns down it cracks and
   // rattles, rigid, on the spot.
-  RIG.bomber = (ctx, r, P, a, e) => {
+  RIG.bomb = (ctx, r, P, a, e) => {
     ctx.rotate(-(a.facing.y + a.lean.y));
     if (a.swell > 0.35) { const k = (a.swell - 0.35) / 0.65; ctx.translate(Math.sin(a.t * 71) * 0.06 * r * k, Math.sin(a.t * 57 + 1.3) * 0.06 * r * k); ctx.rotate(Math.sin(a.t * 43) * 0.08 * k); }
     // the neck (under the ball's rim), then the ball
@@ -320,13 +320,13 @@
     ctx.roundRect(-0.3 * r, 0.14 * r, 0.6 * r, 0.38 * r, 0.12 * r);
     ctx.fill();
     ctx.fillStyle = hole; ctx.beginPath();
-    for (const sx of [-1, 1]) { // slanted, glaring sockets
+    for (let sx = -1; sx <= 1; sx += 2) { // slanted, glaring sockets
       ctx.moveTo(sx * 0.05 * r, 0); ctx.lineTo(sx * 0.38 * r, -0.2 * r);
       ctx.quadraticCurveTo(sx * 0.4 * r, 0.14 * r, sx * 0.21 * r, 0.15 * r);
       ctx.quadraticCurveTo(sx * 0.05 * r, 0.14 * r, sx * 0.05 * r, 0);
     }
     ctx.moveTo(0, 0.17 * r); ctx.lineTo(-0.06 * r, 0.28 * r); ctx.lineTo(0.06 * r, 0.28 * r); ctx.closePath();
-    for (const x of [-0.1, 0.1]) ctx.rect(x * r - 0.03 * r, 0.38 * r, 0.06 * r, 0.16 * r);
+    for (let i = -1; i <= 1; i += 2) ctx.rect(i * 0.1 * r - 0.03 * r, 0.38 * r, 0.06 * r, 0.16 * r);
     ctx.fill();
     ctx.restore();
     if (a.swell > 0.15) {
@@ -340,6 +340,92 @@
       }
       ctx.stroke();
     }
+  };
+
+  // A Bomb on its own at (x, y), upright, turned by rot: in a Bombardier's hands, and in the air (scene.js drawThrown).
+  // rim: a dark line round it, so a light one reads on a light body. burn: how far its short fuse has burned down
+  // (0..1; left out: no fuse), its spark lit from the start of the burn; t: seconds, for the flicker.
+  const BOMB_POSE = { facing: { y: 0 }, lean: { y: 0 }, swell: 0, t: 0 };
+  function bomb(ctx, x, y, r, P, rot, rim, burn, t) {
+    const fuse = burn !== undefined, col = P.outline || P.fill, k = fuse ? 1 - 0.55 * burn : 0, x0 = 0.44 * r, y0 = -1.12 * r, x1 = x0 + 0.62 * r * k, y1 = y0 - 0.42 * r * k;
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(rot);
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    if (fuse) {
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(x0 + 0.1 * r, y1, x1, y1);
+      if (rim) { ctx.strokeStyle = P.detail; ctx.lineWidth = 0.46 * r; ctx.stroke(); }
+      ctx.strokeStyle = col; ctx.lineWidth = 0.2 * r; ctx.stroke();
+    }
+    if (rim) { ctx.fillStyle = P.detail; ctx.beginPath(); circle(ctx, 0, 0, 1.26 * r); ctx.fill(); }
+    RIG.bomb(ctx, r, P, BOMB_POSE, null);
+    if (burn > 0) {
+      ctx.strokeStyle = col; ctx.lineWidth = 0.11 * r; ctx.lineCap = 'round'; ctx.beginPath();
+      for (let i = 0; i < 6; i++) { const an = t * 9 + i / 6 * TAU, c = Math.cos(an), s = Math.sin(an), l = r * (0.42 + 0.22 * Math.abs(Math.sin(t * 37 + i * 2.1))); ctx.moveTo(x1 + c * 0.16 * r, y1 + s * 0.16 * r); ctx.lineTo(x1 + c * l, y1 + s * l); }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // A Bombardier: a hooded figure, a powder keg strapped across its back, hugging a Bomb nearly its own size. It heaves
+  // the Bomb over its head and hurls it, then reaches back to the keg for the next while its cooldown runs: empty hands
+  // can't throw. (tools/bombardier-preview.html: the keg of B, the bomb of C)
+  // The current path as one part over another: a light body gets a dark line round each part, a dark one its light outline.
+  function part(ctx, P, r) {
+    const lined = P.outline && P.outline !== P.fill;
+    if (!lined) { ctx.strokeStyle = P.detail; ctx.lineWidth = 0.2 * r; ctx.stroke(); }
+    ctx.fillStyle = P.fill; ctx.fill();
+    if (lined) { ctx.strokeStyle = P.outline; ctx.lineWidth = P.lw; ctx.stroke(); }
+  }
+  const LOAD = { x: 0, y: 0, bomb: 1, p: 0 }; // its hands (±y) and its Bomb's size (0: none), ×r (one object, reused: it runs every frame)
+  function bombardierLoad(e) {
+    const grip = 0.74, idle = 1.16, L = LOAD;
+    L.p = 0; L.x = idle; L.y = grip; L.bomb = 1;
+    if (e.state === 'windup') { const p = L.p = V.ease.outCubic(attackProgress(e)); L.x = idle * (1 - p); L.bomb = 1 + 0.25 * p; L.y = grip * L.bomb; return L; }
+    if (e.state === 'strike' || e.state === 'recover') { L.x = 1.2; L.y = 0.45; L.bomb = 0; return L; }
+    const cd = e.cd > 0 && e.atk ? Math.min(1, e.cd / e.atk.cd) : 0, got = Math.min(1, (1 - cd) * 1.6); // its next Bomb, 0..1: at half way it lifts one out of the keg
+    if (got < 1) {
+      const k = Math.sin(got * Math.PI), kk = k * k;
+      L.x = (1.2 + (idle - 1.2) * got) * (1 - kk) - 0.8 * kk; L.y = (0.45 + (grip - 0.45) * got) * (1 - k) + 0.95 * k;
+      L.bomb = got > 0.5 ? 0.1 + 0.9 * got : 0;
+    }
+    return L;
+  }
+  RIG.bombardier = (ctx, r, P, a, e) => {
+    const L = bombardierLoad(e), lined = P.outline && P.outline !== P.fill, black = P.fill === G(0);
+    // the keg, lagging behind a turn and rocking as it walks: its hoops, and a seam between two staves
+    ctx.save();
+    ctx.rotate(V.clamp(-a.lean.y * 0.9, -0.3, 0.3) + Math.sin((e.dist || 0) / (r * 1.4)) * 0.05); ctx.translate(-1.05 * r, 0);
+    ctx.beginPath(); ctx.moveTo(-0.42 * r, -1.1 * r); ctx.quadraticCurveTo(-0.86 * r, 0, -0.42 * r, 1.1 * r); ctx.lineTo(0.42 * r, 1.1 * r); ctx.quadraticCurveTo(0.86 * r, 0, 0.42 * r, -1.1 * r); ctx.closePath(); part(ctx, P, r);
+    ctx.strokeStyle = P.detail; ctx.lineCap = 'butt'; ctx.lineWidth = 0.13 * r;
+    ctx.beginPath(); ctx.moveTo(-0.54 * r, -0.66 * r); ctx.lineTo(0.54 * r, -0.66 * r); ctx.moveTo(-0.54 * r, 0.66 * r); ctx.lineTo(0.54 * r, 0.66 * r); ctx.stroke();
+    ctx.lineWidth = 0.06 * r; ctx.beginPath(); ctx.moveTo(-0.16 * r, -1.02 * r); ctx.quadraticCurveTo(-0.32 * r, 0, -0.16 * r, 1.02 * r); ctx.stroke();
+    ctx.restore();
+    ctx.beginPath(); ellipse(ctx, -0.18 * r, 0, 0.46 * r, 0.84 * r, 0); part(ctx, P, r); // its shoulders
+    // the hood, its peak over the keg; dark under it whatever its colours, with two slanted eyes
+    const h = 0.86 * r;
+    ctx.save(); ctx.translate((-0.2 - 0.12 * L.p) * r, 0);
+    ctx.beginPath(); ctx.moveTo(0.82 * h, 0);
+    ctx.bezierCurveTo(0.82 * h, -0.5 * h, 0.4 * h, -0.72 * h, 0, -0.6 * h); ctx.quadraticCurveTo(-0.5 * h, -0.42 * h, -1.0 * h, 0);
+    ctx.quadraticCurveTo(-0.5 * h, 0.42 * h, 0, 0.6 * h); ctx.bezierCurveTo(0.4 * h, 0.72 * h, 0.82 * h, 0.5 * h, 0.82 * h, 0); ctx.closePath(); part(ctx, P, r);
+    ctx.beginPath(); ctx.moveTo(0.7 * h, 0);
+    ctx.quadraticCurveTo(0.66 * h, -0.46 * h, 0.22 * h, -0.44 * h); ctx.quadraticCurveTo(0.02 * h, -0.2 * h, 0.02 * h, 0);
+    ctx.quadraticCurveTo(0.02 * h, 0.2 * h, 0.22 * h, 0.44 * h); ctx.quadraticCurveTo(0.66 * h, 0.46 * h, 0.7 * h, 0); ctx.closePath();
+    if (black) { ctx.strokeStyle = P.detail; ctx.lineWidth = P.lw * 0.7; ctx.stroke(); } else { ctx.fillStyle = P.detail; ctx.fill(); }
+    ctx.fillStyle = black ? P.detail : P.fill; ctx.beginPath(); ellipse(ctx, 0.42 * h, -0.2 * h, 0.155 * h, 0.085 * h, 1.1); ellipse(ctx, 0.42 * h, 0.2 * h, 0.155 * h, 0.085 * h, -1.1); ctx.fill();
+    ctx.restore();
+    // its arms, the elbows out; the Bomb; its hands on the Bomb
+    ctx.lineCap = 'round'; ctx.beginPath();
+    for (let s = -1; s <= 1; s += 2) { ctx.moveTo(-0.1 * r, s * 0.76 * r); ctx.quadraticCurveTo((L.x - 0.1) / 2 * r, s * (Math.max(0.76, L.y) + 0.22) * r, L.x * r, s * L.y * r); }
+    ctx.strokeStyle = lined ? P.outline : P.detail; ctx.lineWidth = 0.24 * r + (lined ? 2 * P.lw : 0.2 * r); ctx.stroke();
+    ctx.strokeStyle = P.fill; ctx.lineWidth = 0.24 * r; ctx.stroke();
+    if (L.bomb) { // iron doesn't stretch: draw()'s squash is undone round it
+      const s = a.stretch.y;
+      ctx.save(); ctx.translate(L.x * r, 0);
+      ctx.rotate(a.axis - a.facing.y - a.lean.y); ctx.scale(1 / s, Math.max(0.6, s)); ctx.rotate(-a.axis);
+      bomb(ctx, 0, 0, 0.74 * L.bomb * r, P, 0, !lined, L.p, a.t);
+      ctx.restore();
+    }
+    ctx.beginPath(); ellipse(ctx, L.x * r, -L.y * r, 0.26 * r, 0.22 * r, 0); ellipse(ctx, L.x * r, L.y * r, 0.26 * r, 0.22 * r, 0); part(ctx, P, r);
   };
 
   // An executioner: broad, hooded in black, iron-studded fists
@@ -395,7 +481,7 @@
   };
 
   // ---------------------------------------------------------------- the twins: standing figures
-  // Both are drawn upright on screen (like the bomber) and mirrored to face left or right: a reaper reads
+  // Both are drawn upright on screen (like the bomb) and mirrored to face left or right: a reaper reads
   // as a reaper side-on, not from above. Local space here: +x is the way it faces, +y is down the screen.
   function upright(ctx, a) {
     ctx.rotate(-(a.facing.y + a.lean.y));
@@ -1970,7 +2056,7 @@
         for (let i = ch.n - 1; i >= 0; i--) ctx.lineTo(ch.x[i], ch.y[i] + (1 - i / ch.n) * r * 0.2);
         ctx.fill();
       } else {
-        if (body === 'bomber') drawFuse(ctx, a, P, r, col);
+        if (body === 'bomb') drawFuse(ctx, a, P, r, col);
         else drawChain(ctx, a, P, c[5] * r * 1.2, c[5] * r * 0.3, col);
       }
     }
@@ -1984,7 +2070,7 @@
     const ax = a.axis;
     const s = a.stretch.y;
     ctx.rotate(ax);
-    if (body !== 'bomber' && !UPRIGHT[body]) ctx.scale(s, 1 / Math.max(0.6, s)); // bone (and a standing figure) doesn't stretch
+    if (body !== 'bomb' && !UPRIGHT[body]) ctx.scale(s, 1 / Math.max(0.6, s)); // bone (and a standing figure) doesn't stretch
     ctx.translate(a.off.y, 0);
     ctx.rotate(-ax);
     ctx.rotate(a.facing.y + a.lean.y);
@@ -2033,5 +2119,5 @@
     ctx.restore();
   }
 
-  PZ.Rigs = { createAnim, updateAnim, draw, drawSoul, drawCrown, G, GRAY, attackProgress, CHAINS, flamePath, heavyChain, grapnel, diggerHand, UPRIGHT };
+  PZ.Rigs = { createAnim, updateAnim, draw, drawSoul, drawCrown, G, GRAY, attackProgress, CHAINS, flamePath, heavyChain, grapnel, diggerHand, bomb, UPRIGHT };
 })();

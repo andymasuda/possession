@@ -62,7 +62,7 @@
     //      you out of it (a bare spirit, it passes through). Parried, it flies home and hits him hard.
     snatch: { from: 4, every: [0, 0, 0, 0, 7], first: 1.5, tell: 0.8, speed: 185, turn: 2.2, r: 12, life: 3.6, parryDmg: 3 },
     // the mass raise: a crowd out of the floor at once (the rings wait on world time, like every raise)
-    crowd: { first: 10, every: 21, tell: 1.3, n: [0, 4, 4, 3, 3], cap: 7, bodies: ['rat', 'rat', 'hound', 'leech', 'archer', 'brute', 'bomber', 'hound'] },
+    crowd: { first: 10, every: 21, tell: 1.3, n: [0, 4, 4, 3, 3], cap: 7, bodies: ['rat', 'rat', 'hound', 'leech', 'archer', 'brute', 'bomb', 'hound'] },
     champ: { tell: 1.0, delay: 1.7 }, // his kneel before the ring, and the ring's wait (world s)
     flare: { R: 115, tell: 0.7, cd: 3.0, near: 110 }, // on foot: a burst from the lantern if you crowd him
     // his end (real s from his last breath): his lantern gutters out, your body falls away and your soul flies into

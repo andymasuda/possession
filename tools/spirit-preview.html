@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · spirit pressure preview</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  #panel { position: fixed; left: 14px; bottom: 14px; width: 390px; z-index: 50; padding: 10px 12px; font: 12px/1.5 Consolas, monospace;
+    color: #ddd; background: #111; border: 1px solid #555; }
+  #panel b { color: #fff; }
+  #panel p { margin: 6px 0; min-height: 54px; }
+  #panel .row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 5px; }
+  #panel .row > span { width: 62px; opacity: .65; }
+  #panel button { font: inherit; background: #222; color: #ddd; border: 1px solid #666; padding: 2px 8px; cursor: pointer; }
+  #panel button.on { background: #ddd; color: #111; }
+  #panel .dim { opacity: .6; }
+  #tag { position: fixed; left: 24px; top: 20px; z-index: 40; padding: 2px 8px; font: 15px/1.5 Consolas, monospace; letter-spacing: .12em; }
+</style>
+</head>
+<body class="pal-ink">
+<canvas id="view"></canvas>
+<div id="tag"></div>
+<div id="panel"></div>
+
+<script src="../src/rng.js"></script>
+<script src="../src/vec.js"></script>
+<script src="../src/balance.js"></script>
+<script src="../src/data/bodies.js"></script>
+<script src="../src/data/perks.js"></script>
+<script src="../src/data/natures.js"></script>
+<script src="../src/arena.js"></script>
+<script src="../src/physics.js"></script>
+<script src="../src/game.js"></script>
+<script src="../src/ai.js"></script>
+<script src="../src/data/bosses.js"></script>
+<script src="../src/data/necromancer.js"></script>
+<script src="../src/run.js"></script>
+<script src="../src/autopsy.js"></script>
+<script src="../src/meta.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script src="../src/render/camera.js"></script>
+<script src="../src/render/fx.js"></script>
+<script src="../src/render/post.js"></script>
+<script src="../src/render/scene.js"></script>
+<script src="../src/audio.js"></script>
+<script>
+// Looks for the spirit's "you are in danger" effect, on a playable floor drawn by the game's own renderer.
+// Picked: A, strong, over 4 s. It is in the game now (SPIRIT_DARK in src/render/scene.js, uSpirit in src/render/post.js).
+// The effects live in the post shader (GPU only). This page adds them to src/render/post.js's shader as it compiles;
+// the game itself is untouched, and nothing is saved.
+(function () {
+  const LOOKS = [
+    { name: 'Off', desc: 'The game today. Only the frozen-time vignette shows, when you stand still.' },
+    { name: 'A · Closing in (picked)', desc: 'Darkness closes in around your spirit and follows it. The floor goes dark; enemies, bolts and husks stay bright.' },
+    { name: 'B · Heartbeat', desc: 'The screen edges pulse dark like a heartbeat, and the beat gets faster.' },
+    { name: 'C · Creeping dark', desc: 'Jagged black fingers reach in from the screen edges and grow longer.' },
+    { name: 'D · Negative', desc: 'Outside a ragged, closing edge, light and dark are inverted.' },
+  ];
+  const opt = { look: 1, strength: 1.25, build: true, stay: false, floor: 6, pal: 'ink' };
+
+  // ------------------------------------------------------------------ the shader, added to the game's
+  const DECL = `
+  uniform int uSpM;    // which look
+  uniform float uSpK;  // strength (0: off)
+  uniform float uSpG;  // how far it has built up, 0..1
+  uniform float uSpB;  // the heartbeat, 0..1
+  uniform float uSpT;  // seconds
+  uniform vec3 uSpP;   // the spirit (px), and px per world unit
+  float spHash(vec2 a) { a = fract(a * vec2(123.34, 456.21)); a += dot(a, a + 45.32); return fract(a.x * a.y); }
+  float spNoise(vec2 a) {
+    vec2 i = floor(a), f = fract(a); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(spHash(i), spHash(i + vec2(1.0, 0.0)), f.x), mix(spHash(i + vec2(0.0, 1.0)), spHash(i + vec2(1.0, 1.0)), f.x), f.y);
+  }
+  float spirit(float L, vec2 p) {
+    vec2 c = (p / uRes - 0.5) * 2.0;
+    float r = pow(pow(abs(c.x), 3.0) + pow(abs(c.y), 3.0), 1.0 / 3.0); // 1 at the middle of each screen edge, 1.26 in the corners
+    vec2 u = c / max(0.001, length(c));
+    float keep = 1.0 - 0.85 * smoothstep(0.5, 0.8, L); // bright things (bodies, bolts, husk rings) stay bright
+    if (uSpM == 1) {
+      float inner = mix(330.0, 150.0, uSpG) - 24.0 * uSpB;
+      float d = smoothstep(inner, inner + 240.0, length(p - uSpP.xy) / uSpP.z);
+      return L * (1.0 - min(1.0, d * uSpK) * 0.95 * keep);
+    }
+    if (uSpM == 2) {
+      float from = mix(0.82, 0.6, uSpG) - 0.22 * uSpB;
+      float d = smoothstep(from, from + 0.5, r) * (0.5 + 0.5 * uSpB);
+      return L * (1.0 - min(1.0, d * uSpK * 1.2) * 0.97 * keep);
+    }
+    if (uSpM == 3) {
+      float n = spNoise(u * 9.0 + vec2(uSpT * 0.12, -uSpT * 0.09));
+      float reach = 1.4 - uSpK * (0.38 + (0.28 + 0.4 * uSpG) * n * n + 0.04 * uSpB) + (spNoise(p / uSpP.z / 30.0) - 0.5) * 0.12;
+      return L * (1.0 - smoothstep(reach, reach + 0.06, r) * 0.97 * keep);
+    }
+    float edge = 1.4 - uSpK * (0.42 + 0.26 * uSpG + 0.06 * uSpB) + (spNoise(u * 5.0 + vec2(uSpT * 0.25, 0.0)) - 0.5) * 0.12 + (spNoise(p / uSpP.z / 14.0 + vec2(0.0, uSpT * 0.6)) - 0.5) * 0.05;
+    return r > edge ? 1.0 - L : L;
+  }
+`;
+  const glp = WebGL2RenderingContext.prototype, source = glp.shaderSource;
+  const A1 = '  out vec4 outColor;', A2 = '    // inversion circles (hard edge, striking)';
+  let patched = false;
+  glp.shaderSource = function (sh, src) {
+    if (src.includes(A1) && src.includes(A2)) { patched = true; src = src.replace(A1, A1 + DECL).replace(A2, '    if (uSpK > 0.002) L = spirit(L, p);\n' + A2); }
+    source.call(this, sh, src);
+  };
+  const FX = { m: 0, k: 0, g: 0, b: 0, t: 0, wx: 0, wy: 0, x: 0, y: 0, z: 1 };
+  const render = PZ.Post.prototype.render;
+  let loc = null;
+  PZ.Post.prototype.render = function (scene, o) {
+    const gl = this.gl;
+    if (!loc) { loc = {}; for (const n of ['uSpM', 'uSpK', 'uSpG', 'uSpB', 'uSpT', 'uSpP']) loc[n] = gl.getUniformLocation(this.prog, n); }
+    // (placed here, after the camera has moved this frame: the dark must not trail it when the screen shakes)
+    const cam = R.camera, f = R.glCanvas.width / R.scene.width;
+    FX.x = cam.toScreenX(FX.wx) * f; FX.y = cam.toScreenY(FX.wy) * f; FX.z = cam.k() * f;
+    gl.useProgram(this.prog);
+    gl.uniform1i(loc.uSpM, FX.m); gl.uniform1f(loc.uSpK, FX.m ? FX.k : 0); gl.uniform1f(loc.uSpG, FX.g);
+    gl.uniform1f(loc.uSpB, FX.b); gl.uniform1f(loc.uSpT, FX.t); gl.uniform3f(loc.uSpP, FX.x, FX.y, FX.z);
+    o.spirit = null; // (the game draws A itself now: here this page's version stands in for it)
+    render.call(this, scene, o);
+  };
+
+  // ------------------------------------------------------------------ the floor
+  const STEP = PZ.BALANCE_BASE.step, $ = (id) => document.getElementById(id);
+  const R = new PZ.Renderer($('view'), { palette: opt.pal, shake: 1, reduceMotion: false, fps: false, volume: 0.5, music: 0, taper: true, res: 'auto' });
+  addEventListener('resize', () => R.resize());
+  let s = null, n = 0, acc = 0, endT = 0;
+  function newFloor() {
+    const run = PZ.Run.newRun('spirit-preview-' + n++, 0);
+    run.floor = opt.floor; run.nextType = 'combat';
+    run.carry = { body: 'hound', hp: 2, maxHp: 2, elite: null, rot: 0 };
+    s = PZ.Run.beginFloor(run); acc = 0; endT = 0;
+    R.reset(); R.camera.snap(640 + (s.player.x - 640) * 0.1, 400 + (s.player.y - 400) * 0.1);
+  }
+  function killHost() { const p = s.player; if (p.alive && p.body !== 'spirit' && !s.outcome) PZ.Game.kill(s, p, null, 'preview'); }
+
+  // ------------------------------------------------------------------ input, as main.js reads it
+  const MOVE = { KeyW: [0, -1], ArrowUp: [0, -1], KeyS: [0, 1], ArrowDown: [0, 1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
+  const keys = {}, buf = { attack: 0, parry: 0, possess: 0 }, mouse = { x: innerWidth / 2, y: innerHeight / 2, down: false };
+  const sound = () => { try { PZ.Audio.init(0.5); } catch (e) { /* no sound */ } };
+  addEventListener('keydown', (ev) => {
+    sound(); keys[ev.code] = true;
+    if (MOVE[ev.code] || ev.code === 'Space') ev.preventDefault();
+    if (ev.repeat) return;
+    if (ev.code === 'KeyE') buf.possess = 0.12;
+    if (ev.code === 'KeyX') killHost();
+    if (ev.code === 'KeyR') newFloor();
+    if (/^Digit[0-4]$/.test(ev.code)) { opt.look = +ev.code[5]; panel(); }
+  });
+  addEventListener('keyup', (ev) => { keys[ev.code] = false; });
+  addEventListener('blur', () => { for (const k in keys) keys[k] = false; mouse.down = false; });
+  addEventListener('mousemove', (ev) => { mouse.x = ev.clientX; mouse.y = ev.clientY; });
+  R.glCanvas.addEventListener('mousedown', (ev) => { sound(); if (ev.button === 0) { mouse.down = true; buf.attack = 0.12; } if (ev.button === 2) buf.parry = 0.12; });
+  addEventListener('mouseup', (ev) => { if (ev.button === 0) mouse.down = false; });
+  addEventListener('contextmenu', (ev) => ev.preventDefault());
+  function buildInput() {
+    let mx = 0, my = 0;
+    for (const c in MOVE) if (keys[c]) { mx += MOVE[c][0]; my += MOVE[c][1]; }
+    const l = Math.hypot(mx, my) || 1, cam = R.camera;
+    if (mouse.down) buf.attack = Math.max(buf.attack, STEP * 1.5);
+    return { mx: mx / l, my: my / l, ax: cam.toWorldX(mouse.x * R.dpr), ay: cam.toWorldY(mouse.y * R.dpr), attack: buf.attack > 0, alt: false, parry: buf.parry > 0, possess: buf.possess > 0, wait: !!keys.Space, skip: false };
+  }
+
+  // ------------------------------------------------------------------ the effect's state
+  let env = 0, since = 0, world = 0, phase = 0, was = false;
+  const bump = (x, c, w) => Math.exp(-((x - c) / w) * ((x - c) / w));
+  function stepEffect(dt, alpha) {
+    const p = s.player, on = p.alive && p.body === 'spirit' && !s.startPhase && !s.outcome;
+    if (on && !was) { since = world = phase = 0; }
+    was = on;
+    env += ((on ? 1 : 0) - env) * (1 - Math.exp(-dt * (on ? 14 : 9)));
+    if (on) { since += dt; world += dt * s.timeScale; }
+    const g = opt.build ? Math.min(1, world / 4) : 0.5; // it builds over 4 s of world time: standing still to think costs nothing
+    phase = (phase + dt * (1 + 0.5 * g)) % 1; // the beat runs in real time, 60 to 90 a minute
+    FX.m = opt.look; FX.g = g; FX.t += dt;
+    FX.b = bump(phase, 0.15, 0.08) + 0.55 * bump(phase, 0.42, 0.09);
+    FX.k = env * opt.strength * (1 + (on ? 0.3 * Math.exp(-since * 4) : 0)); // it lands a little harder than it stays
+    FX.wx = p.px + (p.x - p.px) * alpha; FX.wy = p.py + (p.y - p.py) * alpha;
+  }
+
+  // ------------------------------------------------------------------ frame
+  let last = 0;
+  function frame(now) {
+    const dt = Math.min(0.1, Math.max(0, (now - (last || now)) / 1000)); last = now;
+    acc += dt;
+    for (let i = 0; acc >= STEP && i < 24; i++) {
+      if (opt.stay && s.player.body === 'spirit') { s.husks.length = 0; s.player.invuln = Math.max(s.player.invuln, 0.2); }
+      PZ.Game.step(s, buildInput(), STEP); acc -= STEP;
+      for (const k in buf) { if (s.consumed[k]) buf[k] = 0; if (!(s.hitStop > 0)) buf[k] = Math.max(0, buf[k] - STEP); }
+    }
+    if (acc >= STEP) acc = 0;
+    if (s.outcome) { endT += dt; if (endT > 1.4) newFloor(); }
+    const alpha = acc / STEP;
+    R.aimX = R.camera.toWorldX(mouse.x * R.dpr); R.aimY = R.camera.toWorldY(mouse.y * R.dpr);
+    R.consume(s); R.dim = 0;
+    stepEffect(dt, alpha);
+    R.render(s, alpha, dt, 'play');
+    PZ.Audio.setTimeScale(s.timeScale, !s.outcome);
+    const p = s.player, t = p.body === 'spirit' ? 'SPIRIT' : PZ.BODIES[p.body].name.toUpperCase() + ' ' + Math.max(0, p.hp) + '/' + p.maxHp;
+    if ($('tag').textContent !== t) $('tag').textContent = t;
+    requestAnimationFrame(frame);
+  }
+
+  // ------------------------------------------------------------------ panel
+  function panel() {
+    const b = (k, v, txt) => `<button data-k="${k}" data-v="${v}" class="${String(opt[k]) === String(v) ? 'on' : ''}">${txt}</button>`;
+    $('panel').innerHTML = `<div class="row">${LOOKS.map((l, i) => b('look', i, l.name)).join('')}</div>
+      <p>${LOOKS[opt.look].desc}</p>
+      <div class="row"><span>strength</span>${b('strength', 0.75, 'subtle')}${b('strength', 1, 'normal')}${b('strength', 1.25, 'strong')}</div>
+      <div class="row"><span>builds up</span>${b('build', true, 'over 4 s')}${b('build', false, 'constant')}</div>
+      <div class="row"><span>spirit</span><button data-a="kill">kill my host (X)</button>${b('stay', !opt.stay, opt.stay ? 'staying a spirit: stop' : 'stay a spirit')}</div>
+      <div class="row"><span>floor</span>${[2, 6, 10].map((f) => b('floor', f, f)).join('')}<button data-a="new">new floor (R)</button></div>
+      <div class="row"><span>palette</span>${Object.keys(PZ.PALETTES).slice(0, 6).map((k) => b('pal', k, k)).join('')}</div>
+      <div class="dim" style="margin-top:6px">WASD move · click attack · right-click parry · E possess · 0–4 switch looks</div>`;
+    const P = PZ.PALETTES[opt.pal], tag = $('tag');
+    tag.style.color = P.fg; tag.style.background = opt.look === 4 ? P.bg : 'none'; // (D puts light behind the HUD: it needs a backing)
+  }
+  $('panel').addEventListener('click', (ev) => {
+    const el = ev.target.closest('button'); if (!el) return;
+    el.blur();
+    const k = el.dataset.k, v = el.dataset.v;
+    if (el.dataset.a === 'kill') killHost();
+    if (el.dataset.a === 'new') newFloor();
+    if (k) {
+      opt[k] = v === 'true' ? true : v === 'false' ? false : isNaN(+v) ? v : +v;
+      if (k === 'floor') newFloor();
+      if (k === 'pal') R.settings.palette = v;
+      if (k === 'stay' && opt.stay) killHost();
+      panel();
+    }
+  });
+
+  if (!R.post.ok || !patched) { $('panel').textContent = 'The effects could not be added to the shader (see the console): ' + (R.post.ok ? 'post.js has changed' : 'WebGL2 is off, or the shader did not compile') + '.'; return; }
+  newFloor(); panel(); requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

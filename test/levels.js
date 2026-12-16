@@ -98,11 +98,15 @@ const newRun = (seed, perks) => { const r = R.newRun(seed, 0); for (const id of 
   check('Long Reach: a brute\'s swing reaches further at each level', near(atk('brute', 'reach', 1).R, b0.R * val('reach', 1)) && near(atk('brute', 'reach', top).R, b0.R * val('reach', top)), b0.R + ' -> ' + atk('brute', 'reach', top).R.toFixed(0));
   check('Quickening: it recovers faster at each level', near(atk('brute', 'quick', 2).cd, b0.cd * val('quick', 2)), b0.cd + ' -> ' + atk('brute', 'quick', 2).cd.toFixed(2));
   check('Cleave: its arc widens', near(atk('brute', 'cleave', 2).half, Math.min(Math.PI * 0.95, b0.half * val('cleave', 2))));
-  check('Payload: a bomber\'s blast widens', near(atk('bomber', 'payload', 2).R, atk('bomber').R * val('payload', 2)));
+  check('Payload: a bomb\'s blast widens', near(atk('bomb', 'payload', 2).R, atk('bomb').R * val('payload', 2)));
 }
 {
   const hit = (lv) => { const s = setup('rat'); if (lv) raise(s, 'executioner', lv); const br = enemy(s, 'brute', 60, 0); br.maxHp = 20; br.hp = 9; G.damage(s, br, 1, s.player, 1, 0, 0, { atk: true }); return 9 - br.hp; };
   check('Executioner: the bonus is the level\'s', hit(1) === 1 + val('executioner', 1) && hit(2) === 1 + val('executioner', 2), hit(0) + ' / ' + hit(1) + ' / ' + hit(2));
+}
+{
+  const garde = (lv) => { const s = setup('rat'); raise(s, 'spite', lv); s.spiteReady = true; G.beginAttack(s, s.player, 0); return s.player.strikeBonus; };
+  check('En Garde: the bonus is the level\'s, +2 then +3', garde(1) === 2 && garde(2) === 3, garde(1) + ', ' + garde(2));
 }
 {
   const provoke = (lv) => { const s = setup('rat'); raise(s, 'provoke', lv); const br = enemy(s, 'brute', 60, 0); G.damage(s, br, 1, s.player, 1, 0, 0, { atk: true }); return br.provokeT; };

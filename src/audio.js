@@ -145,6 +145,7 @@
       else if (kind === 'dash') { this.noise(0.22, 'bandpass', 260, 2000, 1.6, 0.26 * k, null); this.tone(180, 520, 0.18, 'sine', 0.08 * k, null); }
       else if (kind === 'hook') { this.noise(0.2, 'bandpass', 1800, 700, 2.5, 0.16 * k, null); this.tone(this.jit(520), 260, 0.12, 'triangle', 0.07 * k, null); } // a chain paying out
       else if (kind === 'shot') { this.tone(this.jit(1500), 420, 0.08, 'triangle', 0.16 * k, null); this.noise(0.03, 'highpass', 4000, 4000, 0.7, 0.12 * k, null); }
+      else if (kind === 'lob') { this.noise(0.18, 'bandpass', 300, 1100, 1.4, 0.2 * k, null); this.tone(this.jit(150), 320, 0.16, 'sine', 0.12 * k, null); } // a heave
       else if (kind === 'summon') { this.tone(300, 900, 0.25, 'sine', 0.08, null); this.noise(0.25, 'bandpass', 400, 1600, 3, 0.08, null); }
     },
     boom(R, small, shock) {
@@ -157,6 +158,8 @@
       this.noise(0.08, 'highpass', 2500, 2500, 0.7, 0.25, null);
     },
     // a raise ring scored into the floor: a low grinding scrape (soft: the whole floor rising at once)
+    // a thrown Bomb comes down: iron on stone
+    bombland() { if (this.gate('bombland', 0.06)) { this.tone(this.jit(130), 55, 0.16, 'sine', 0.4, null); this.tone(this.jit(760), 610, 0.14, 'triangle', 0.07, null); this.noise(0.06, 'lowpass', 1400, 400, 0.8, 0.22, null); } },
     scrape(soft) {
       if (!this.gate('scrape', 0.09)) return;
       const k = soft ? 0.6 : 1;

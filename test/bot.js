@@ -137,10 +137,10 @@ function makeLegacyBot(s) {
         const d = V.dist(fightT.x, fightT.y, p.x, p.y);
         inp.ax = fightT.x; inp.ay = fightT.y;
         const a = p.atk;
-        const reach = a.kind === 'arc' ? a.R * 0.9 + fightT.r : a.kind === 'dash' ? a.dist * 0.9 : a.kind === 'shot' ? Math.min(500, (a.range || 700) * 0.8) : a.kind === 'hook' ? a.range * 0.9 : a.kind === 'detonate' ? (p.hp <= 1 ? a.R * 0.6 : 0) : a.kind === 'summon' ? 600 : 0;
+        const reach = a.kind === 'arc' ? a.R * 0.9 + fightT.r : a.kind === 'dash' ? a.dist * 0.9 : a.kind === 'shot' ? Math.min(500, (a.range || 700) * 0.8) : a.kind === 'hook' ? a.range * 0.9 : a.kind === 'detonate' ? (p.hp <= 1 ? a.R * 0.6 : 0) : a.kind === 'summon' ? 600 : a.kind === 'lob' ? a.range * 0.95 : 0;
         if (d < reach) inp.attack = true;
         // ranged bodies keep distance
-        if ((a.kind === 'shot' || a.kind === 'summon') && d < 220 && !s.portalOpen) { gx = p.x - (fightT.x - p.x); gy = p.y - (fightT.y - p.y); }
+        if ((a.kind === 'shot' || a.kind === 'summon' || a.kind === 'lob') && d < 220 && !s.portalOpen) { gx = p.x - (fightT.x - p.x); gy = p.y - (fightT.y - p.y); }
       }
       // swap to a fresh husk if hurt
       if (p.hp <= KN.swapAt && s.swapCd <= 0 && !s.mods.noSwap) for (const h of s.husks) if (V.dist(h.x, h.y, p.x, p.y) < 160) { gx = h.x; gy = h.y; inp.possess = true; }
@@ -323,7 +323,7 @@ function readThreats(s, p, seen) {
   const span = (t0, t1, inside) => (pos) => { for (let i = 0; i <= 2; i++) { const q = pos(t0 + (t1 - t0) * i / 2); if (inside(q[0], q[1])) return true; } return false; };
   for (const e of s.entities) {
     if (!e.alive || e.isPlayer || e.under || !e.atk || (e.state !== 'windup' && e.state !== 'strike')) continue;
-    if (e.team !== 'enemy' && e.team !== 'ally') continue;
+    if (e.team !== 'enemy' && e.team !== 'ally') continue; // (an ally's attack can hit you too)
     const a = e.atk, W = a.windup * (e.wmul || 1);
     if (e.state === 'windup' && e.st < Math.min(P_REACT, W * 0.8)) continue;
     const wind = e.state === 'windup', t0 = wind ? W - e.st : 0, t1 = t0 + (wind ? a.strike : Math.max(0, a.strike - e.st));
@@ -346,7 +346,7 @@ function readThreats(s, p, seen) {
           out.push({ t0: t1, dmg: 2, src: e, key: key + 'b', hit: at(t1, (x, y) => V.dist(x, y, x1, y1) < 120 + pad) });
         }
         if (e.body === 'waking' && e.pattern === 'charge') { // the Reaper's charge ends in a full turn of the scythe if you are near
-          const tr = t1 + 0.55 * s.bal.reaperWindupMul * (e.enraged ? 0.75 : 1);
+          const tr = t1 + Math.max(s.bal.reapMinWindup, 0.55 * s.bal.reaperWindupMul * (e.enraged ? 0.75 : 1));
           out.push({ t0: tr, dmg: 2, src: e, key: key + 'r', hit: at(tr, (x, y) => V.dist(x, y, x1, y1) < 150 + pad) });
         }
         break;
@@ -518,9 +518,9 @@ function makeSmartBot(s) {
       if (fightT && a) {
         const d = V.dist(fightT.x, fightT.y, p.x, p.y);
         inp.ax = fightT.x; inp.ay = fightT.y;
-        const reach = a.kind === 'arc' ? a.R * 0.9 + fightT.r : a.kind === 'dash' ? a.dist * 0.9 : a.kind === 'shot' ? Math.min(500, (a.range || 700) * 0.8) : a.kind === 'hook' ? a.range * 0.9 : a.kind === 'detonate' ? (p.hp <= 1 ? a.R * 0.6 : 0) : a.kind === 'summon' ? 600 : 0;
+        const reach = a.kind === 'arc' ? a.R * 0.9 + fightT.r : a.kind === 'dash' ? a.dist * 0.9 : a.kind === 'shot' ? Math.min(500, (a.range || 700) * 0.8) : a.kind === 'hook' ? a.range * 0.9 : a.kind === 'detonate' ? (p.hp <= 1 ? a.R * 0.6 : 0) : a.kind === 'summon' ? 600 : a.kind === 'lob' ? a.range * 0.95 : 0;
         wantAttack = d < reach;
-        const ranged = a.kind === 'shot' || a.kind === 'summon' || a.kind === 'hook';
+        const ranged = a.kind === 'shot' || a.kind === 'summon' || a.kind === 'hook' || a.kind === 'lob';
         if (ranged && d < 220 && !s.portalOpen) { gx = p.x - (fightT.x - p.x); gy = p.y - (fightT.y - p.y); }
         // a boss: in while it recovers, and out of its reach again before its next blow can land
         const B = target && target.bossUnit && !process.env.NOHITRUN ? nextBlow(s, target) : null;

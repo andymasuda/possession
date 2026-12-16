@@ -1,5 +1,5 @@
 // One table drives both player hosts and enemies.
-// attack.kind: arc | dash | shot | blast(self-centered) | detonate | summon
+// attack.kind: arc | dash | shot | blast(self-centered) | detonate | summon | lob (throws a Bomb)
 // Enemy windups are base (Act 1) values; balance.windupMulByAct scales them.
 (function () {
   const PZ = (globalThis.PZ = globalThis.PZ || {});
@@ -32,9 +32,9 @@
       ai: { engage: 420, keep: 260, style: 'kite' },
       spring: { f: 3.5, z: 0.5, r: 1 }, accel: 0.07, aimSlow: 0.45,
     },
-    bomber: {
-      name: 'Bomber', hp: 2, r: 15, speed: 165, act: 1, cost: 2,
-      desc: 'Explodes when close or killed. As your host, its attack kills it.',
+    bomb: {
+      name: 'Bomb', hp: 2, r: 15, speed: 165, act: 1, cost: 2,
+      desc: 'Explodes when close or killed. As your host, its attack kills it and leaves you invulnerable for 1 s.',
       attack: { kind: 'detonate', R: 115, windup: 1.0, pWindup: 0.2, strike: 0.05, recover: 0, cd: 1, dmg: 3, knock: 260 },
       ai: { engage: 70, style: 'rush' },
       deathBlast: { R: 115, dmg: 3, knock: 260 },
@@ -78,6 +78,16 @@
       ai: { engage: 300, keep: 170, style: 'kite' },
       spring: { f: 3, z: 0.45, r: 1 }, accel: 0.08, aimSlow: 0.5,
     },
+    bombardier: {
+      name: 'Bombardier', hp: 3, r: 16, speed: 165, act: 3, cost: 4,
+      desc: 'Throws Bombs, 3 at most: a fourth makes the oldest explode. As your host, its Bombs can hit you.',
+      // lob: the Bomb lands `fly` world s after the throw, at your cursor (an enemy's: a little ahead of you, lead s)
+      attack: { kind: 'lob', windup: 0.9, pWindup: 0.18, strike: 0.08, recover: 0.4, cd: 3.2, range: 320, fly: 0.6, max: 3, lead: 0.4 },
+      // (pace: an enemy one walks at this share of its speed. Yours is as fast as a Bomb: just enough to run clear of
+      // one it set off at its feet)
+      ai: { engage: 320, keep: 230, style: 'kite', pace: 0.8 },
+      spring: { f: 2.8, z: 0.4, r: 1 }, accel: 0.08, aimSlow: 0.5,
+    },
     warden: {
       name: 'Warden', hp: 4, r: 19, speed: 122, act: 3, cost: 4,
       desc: 'Its shield blocks 3 hits from the front and reflects bolts.',
@@ -87,8 +97,8 @@
       spring: { f: 2.5, z: 0.6, r: 0.5 }, accel: 0.1,
     },
     caller: {
-      name: 'Caller', hp: 3, r: 16, speed: 112, act: 3, cost: 4,
-      desc: 'Summons a Rat every 3 s.',
+      name: 'Caller', hp: 3, r: 16, speed: 112, act: 2, cost: 4,
+      desc: 'Summons a Rat every 3 s. As your host, it can have 3 at once.',
       attack: { kind: 'summon', windup: 1.0, pWindup: 0.18, strike: 0.05, recover: 0.4, cd: 3.0, count: 1, spawnDist: 50 },
       ai: { engage: 999, keep: 300, style: 'kite' },
       spring: { f: 2.8, z: 0.35, r: 1 }, accel: 0.1,
@@ -186,7 +196,7 @@
     },
   };
 
-  const ROSTER = ['rat', 'hound', 'archer', 'bomber', 'brute', 'lancer', 'phantom', 'leech', 'quillback', 'warden', 'caller', 'digger'];
+  const ROSTER = ['rat', 'hound', 'archer', 'bomb', 'brute', 'lancer', 'phantom', 'leech', 'quillback', 'caller', 'warden', 'bombardier', 'digger'];
 
   const ELITES = {
     armored: { name: 'Armored', desc: '+2 HP' },

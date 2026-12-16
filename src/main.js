@@ -292,6 +292,7 @@
           deedsDone: PZ.Meta.knownDone(meta),
           revenant: custom ? null : meta.revenant,
         });
+        this.run.perks.forEach((id) => this.codexPerk(id)); // (Tether starts with one)
         this.store.runs++;
         UI.save(this.store);
         this.beginFloor();
@@ -371,7 +372,7 @@
       ids.forEach((id) => this.codexPerk(id));
       if (!ids.length) { this.showDoors(); return; }
       const on = () => this.transition(() => this.showDoors(), 0.25, 0.35);
-      UI.draft(this, ids, kind, (id) => { PZ.Run.takePerk(run, id); on(); }, () => { run.essence += run.bal.skipDraftEssence; on(); });
+      UI.draft(this, ids, kind, (id) => { PZ.Run.takePerk(run, id); on(); }, () => { PZ.Run.skipDraft(run); on(); });
     },
     showDoors() {
       const run = this.run;

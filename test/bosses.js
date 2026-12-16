@@ -191,12 +191,12 @@ const stunned = (r) => has(r.evs, 'deflect') && !r.hurt && r.stun >= 0.9 && r.st
 }
 {
   const s = setup('caller');
-  grant(s, 'ossify', 'grudge');
+  grant(s, 'ossify', 'grudge'); s.hostFloors = 2;
   const rat = G.landRaise(s, G.summonRat(s, 700, 400, 'ally', s.player));
   const foe = enemy(s, 'brute', 120, 0);
   const hp0 = foe.hp;
   G.damage(s, foe, 1, rat, 1, 0, 0, { atk: true });
-  check('host-only perks (Ossify, Grudge) do not apply to allies', hp0 - foe.hp === 1, 'took ' + (hp0 - foe.hp));
+  check('a perk about your host goes by the ally itself: Ossify +1 at its full HP, Grudge nothing (it is new)', hp0 - foe.hp === 2, 'took ' + (hp0 - foe.hp));
 }
 
 // ---------------------------------------------------------------- act III: the King's decrees reach the halls

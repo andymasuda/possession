@@ -83,11 +83,34 @@ const { PZ, G, setup, enemy, run, check, summary } = require('./harness');
   const r = PZ.Run.newRun('econ-pact', 0);
   r.floor = 5;
   const offers = PZ.Run.makePact(r);
-  check('a pact offers three bargains, one of them a relic', offers.length === 3 && offers.filter((o) => PZ.PERK_BY_ID[o.perk].rarity === 'relic').length === 1, offers.map((o) => o.perk + '+' + o.curse).join(' '));
+  check('a pact offers three bargains, each for a rare perk or a relic', offers.length === 3 && new Set(offers.map((o) => o.perk)).size === 3 && offers.every((o) => ['rare', 'relic'].includes(PZ.PERK_BY_ID[o.perk].rarity)), offers.map((o) => o.perk + '+' + o.curse).join(' '));
+  let relics = 0, any = 0; const N = 3000, at = [0, 0, 0];
+  for (let i = 0; i < N; i++) { const x = PZ.Run.newRun('econ-pact-' + i, 0); x.floor = 5; let k = 0; PZ.Run.makePact(x).forEach((o, j) => { if (PZ.PERK_BY_ID[o.perk].rarity === 'relic') { k++; at[j]++; } }); relics += k; if (k) any++; }
+  check('  one in six is for a relic, in any place', Math.abs(relics / N / 3 - 1 / 6) < 0.02 && at.every((n) => Math.abs(n / N - 1 / 6) < 0.03), (100 * relics / N / 3).toFixed(1) + '% (' + at.join('/') + '), a pact with one or more ' + (100 * any / N).toFixed(0) + '%');
+  const own = (list) => { const x = PZ.Run.newRun('econ-pact-own', 0); x.floor = 5; for (const p of list) PZ.Run.takePerk(x, p.id); return PZ.Run.makePact(x).map((o) => PZ.PERK_BY_ID[o.perk].rarity); };
+  const noRelic = own(PZ.RELICS), noRare = own(PZ.PERKS.filter((p) => p.rarity === 'rare'));
+  check('  with none of one kind left, the other fills in', noRelic.join() === 'rare,rare,rare' && noRare.join() === 'relic,relic,relic', noRelic.join() + ' | ' + noRare.join());
   check('  each bargain carries a different curse', new Set(offers.map((o) => o.curse)).size === offers.length);
   const e0 = r.essence; PZ.Run.refusePact(r);
-  check('  refusing pays a little essence', r.essence === e0 + r.bal.pactRefuseEssence);
+  check('  refusing pays a little essence', r.essence === e0 + PZ.Run.refuseEssence(r, 'pactRefuseEssence') && r.essence > e0);
+  const paid = (fn) => [1, 5, 9, 11].map((f) => { const x = PZ.Run.newRun('econ-refuse', 0); x.floor = f; const e = x.essence; PZ.Run[fn](x); return x.essence - e; }).join('/');
+  check('refusing a pact or skipping a draft pays more each act (3, 5, 6)', paid('refusePact') === '3/5/6/6' && paid('skipDraft') === '3/5/6/6', paid('refusePact') + ' ' + paid('skipDraft'));
 }
+// ---------------------------------------------------------------- a shrine on floor 2
+{
+  // the essence in hand after floor 1, cleared or with one enemy left, against a common's price on floor 2
+  let cleared = 0, left1 = 0, least = 99; const N = 300;
+  for (let i = 0; i < N; i++) {
+    const r = PZ.Run.newRun('econ-f2-' + i, 0), s = PZ.Run.beginFloor(r), b = r.bal;
+    const kills = s.entities.filter((e) => e.team === 'enemy').length * b.essenceNormal, price = PZ.Run.shrinePrice(Object.assign({}, r, { floor: 2 }), 'shrinePerk');
+    const all = r.essence + kills + b.cleanBonus; least = Math.min(least, all);
+    if (all >= price) cleared++;
+    if (r.essence + kills - b.essenceNormal >= price) left1++;
+  }
+  check('clear floor 1 and a floor 2 shrine always has a common in reach', cleared === N, cleared + '/' + N + ', least ' + least + ' essence');
+  console.log('      (with one enemy left alive: ' + left1 + '/' + N + ')');
+}
+
 // ---------------------------------------------------------------- no essence from anything that keeps coming
 {
   // Tithe used to pay for multi-kills of summoned rats (a caller farm)
@@ -105,8 +128,9 @@ const { PZ, G, setup, enemy, run, check, summary } = require('./harness');
   r.floor = 4; r.carry = { body: 'brute', hp: 99, maxHp: 99, elite: null, rot: 0 };
   const s = PZ.Run.beginFloor(r);
   s.player.invuln = 1e9;
-  run(s, () => ({ wait: true }), () => s.t > 10, 4000);
-  const rats = s.entities.filter((e) => e.alive && e.body === 'rat');
+  const brood = () => s.entities.filter((e) => e.alive && e.body === 'rat');
+  run(s, () => ({ wait: true }), () => s.t > 4 && brood().length > 0, 4000); // (a brood she raised: her own attacks can kill them)
+  const rats = brood();
   const e0 = s.stats.essence;
   for (const x of rats) G.kill(s, x, s.player);
   check('the Ossuary Mother\'s rats leave husks but pay no essence', rats.length > 0 && s.stats.essence === e0 && s.husks.length >= rats.length, 'rats=' + rats.length + ' essence +' + (s.stats.essence - e0));

@@ -96,7 +96,7 @@ function playRun(seed, tier, opts) {
     const id = pol.draft(run, d, kind);
     for (const o of d) SUM.offered[o] = (SUM.offered[o] || 0) + 1;
     if (id) SUM.taken[id] = (SUM.taken[id] || 0) + 1;
-    if (id) PZ.Run.takePerk(run, id); else run.essence += run.bal.skipDraftEssence;
+    if (id) PZ.Run.takePerk(run, id); else PZ.Run.skipDraft(run);
   };
   // STARTFLOOR=N: draft a build for floors 1..N-1 (relics on boss floors), then begin at floor N in a fresh host
   // STARTDRAFTS=k: k drafts per regular floor instead of 1 (a build stronger than it should be by then)

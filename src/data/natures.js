@@ -16,9 +16,9 @@
     },
     {
       id: 'tether', name: 'Tether', glyph: '⊸',
-      desc: 'You start in a Rat with 2 HP that doesn\'t rot. You can\'t swap.',
+      desc: 'You start with Bulwark, in a Rat with 1 HP. It doesn\'t rot, but later hosts do. You can\'t swap as a host.',
       apply: (m) => { m.noSwap = true; },
-      start: (run) => { run.carry = { body: 'rat', hp: 2, maxHp: 2, elite: null, rot: 0, noRot: true }; run.chain.push('rat'); run.seen.rat = true; },
+      start: (run) => { run.carry = { body: 'rat', hp: 1, maxHp: 1, elite: null, rot: 0, noRot: true }; run.chain.push('rat'); run.seen.rat = true; PZ.Run.takePerk(run, 'bulwark'); },
     },
     {
       id: 'gravebound', name: 'Gravebound', glyph: '⚰',

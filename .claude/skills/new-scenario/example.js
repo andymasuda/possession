@@ -15,11 +15,11 @@ function attackAndParry(playerBody, enemyBody, at) {
 }
 
 {
-  const r = attackAndParry('brute', 'bomber', null);
+  const r = attackAndParry('brute', 'bomb', null);
   check('brute host, no parry: takes damage', r.p.hp < r.p.maxHp, 'hp=' + r.p.hp + '/' + r.p.maxHp);
 }
 {
-  const r = attackAndParry('brute', 'bomber', 0.05);
+  const r = attackAndParry('brute', 'bomb', 0.05);
   check('brute host, parry in time: no damage taken', r.p.hp === r.p.maxHp && has(r.evs, 'deflect'), 'hp=' + r.p.hp + '/' + r.p.maxHp);
 }
 {

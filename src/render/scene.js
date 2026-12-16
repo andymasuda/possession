@@ -10,6 +10,10 @@
   const NOSOUND = new Proxy({}, { get: () => () => {} });
   const A = new Proxy({}, { get: (_, k) => (PZ.Audio && PZ.Audio.ok ? PZ.Audio[k].bind(PZ.Audio) : NOSOUND[k]) });
 
+  // the dark around your spirit: its clear radius as your host dies and once closed in (world px), the width of its
+  // edge, how far a heartbeat draws it in, the world seconds it takes to close, and its strength
+  const SPIRIT_DARK = { far: 330, near: 150, fade: 240, beat: 24, build: 4, k: 1.25 };
+
   const PALETTES = {
     ink: { name: 'Ink & Bone', fg: '#e8e0cc', bg: '#1a1a1a' },
     ice: { name: 'Ice on Navy', fg: '#bfeaf5', bg: '#0b1630' },
@@ -250,6 +254,7 @@
       this.arenaKey = null;
       this.time = 0;
       this.vignette = 0;
+      this.spDark = { k: 0, on: false, real: 0, world: 0, beat: 0, x: 0, y: 0 }; // see spiritDark
       this.wipe = 0;
       this.dust = [];
       for (let i = 0; i < 46; i++) this.dust.push({ x: Math.random() * 1280, y: Math.random() * 800, vx: (Math.random() - 0.5) * 8, vy: -4 - Math.random() * 8, s: 1 + Math.random() * 2, g: 0.18 + Math.random() * 0.25, ph: Math.random() * 10 });
@@ -374,6 +379,7 @@
       this.handBursts.length = 0; this.sweepFan = null; this.snatchAt = -1;
       this.kingText = null; this.spikes = null; // no decree outlives its floor
       this.intro = null; this.barsK = 0;
+      this.spDark.k = 0; this.spDark.on = false;
     }
 
     // ------------------------------------------------------------------ caches
@@ -876,9 +882,6 @@
             if (!ev.enemy) { cam.punch(0.04); cam.addTrauma(0.2); A.possess(); }
             break;
           }
-          case 'windup':
-            if (ev.frenzy) fx.ring(ev.x, ev.y, 6, 40, 0.25, 2, 1, true);
-            break;
           case 'strike': {
             const a = this.anims.get(ev.id);
             if (ev.kind === 'arc') fx.smear(ev.x, ev.y, ev.ang, ev.R, ev.half, 0.16, 0.95);
@@ -939,6 +942,12 @@
             fx.burst(ev.x, ev.y, 12, 120, 0.5, 2.5, 0.8, { grav: -200 });
             this.pendingPop.set(ev.id, 0.2);
             if (ev.ring !== undefined) this.riseFx(ev.x, ev.y, ev.r);
+            break;
+          case 'bombland': // a thrown Bomb comes down
+            A.bombland();
+            fx.ring(ev.x, ev.y, 10, 30, 0.22, 2, 0.8);
+            fx.burst(ev.x, ev.y, 8, 140, 0.3, 2, 0.7, { drag: 5, kind: 1 });
+            this.pendingPop.set(ev.id, 0.75);
             break;
           case 'raisemark': // a ring marks where something will climb out (drawn from s.raises while it waits)
             A.scrape();
@@ -1405,6 +1414,7 @@
       // vignette follows time scale
       const vt = X ? X.vig || 0 : s && mode === 'play' ? V.clamp(1 - ts, 0, 1) : 0;
       this.vignette += (vt - this.vignette) * (1 - Math.exp(-dtReal * 6));
+      this.spiritDark(s, alpha, dtReal, dtW, mode, !!(X || NC));
       this.mark('setup');
 
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1489,6 +1499,7 @@
       // ---- husks
       this.drawHusks(ctx, s, U);
       if (s.raises.length || this.riseRings.length) this.drawRaiseRings(ctx, s, U);
+      if (s.raises.length) this.drawThrown(ctx, s, alpha, U, true);
       if (s.necro) this.drawNecroUnder(ctx, s, alpha, U);
       if (X && X.M.under) X.M.under(this, ctx, s, X, U);
       this.mark('world');
@@ -1508,6 +1519,7 @@
       this.mark('ents');
       // ---- projectiles
       this.drawProjectiles(ctx, s, alpha, U);
+      if (s.raises.length) this.drawThrown(ctx, s, alpha, U, false);
       this.mark('bolts');
       // ---- fx
       this.updateMotes(dtReal);
@@ -1568,6 +1580,23 @@
       this.wiping = false;
     }
 
+    // While you are a spirit the dark closes in on you (the post pass draws it). It closes over SPIRIT_DARK.build
+    // seconds of world time, so standing still to think costs nothing; its heartbeat runs in real time.
+    spiritDark(s, alpha, dtReal, dtW, mode, scene) {
+      const S = this.spDark, p = s && s.player;
+      if (mode !== 'play' || !s) { if (mode === 'title' || !s) S.k = 0; return; } // (held behind a menu)
+      const on = !scene && p.alive && p.body === 'spirit' && !s.startPhase && !s.outcome;
+      if (on) {
+        if (!S.on) S.real = S.world = S.beat = 0;
+        S.real += dtReal; S.world += dtW;
+        S.x = V.lerp(p.px, p.x, alpha); S.y = V.lerp(p.py, p.y, alpha);
+      }
+      S.on = on;
+      S.k += ((on ? 1 : 0) - S.k) * (1 - Math.exp(-dtReal * (on ? 14 : 9)));
+      if (!on && S.k < 0.004) S.k = 0;
+      S.beat = (S.beat + dtReal * (1 + 0.5 * Math.min(1, S.world / SPIRIT_DARK.build))) % 1; // 60 to 90 a minute
+    }
+
     present() {
       const cam = this.camera;
       const fgbg = PALETTES[this.settings.palette] || PALETTES.ink;
@@ -1613,13 +1642,23 @@
         D[0] = cam.toScreenX(this.darkAt.x) * f; D[1] = cam.toScreenY(this.darkAt.y) * f; D[2] = (this.darkR ? this.darkR[0] : 140) * kk; D[3] = (this.darkR ? this.darkR[1] : 560) * kk; D[4] = (this.darkK || 0.82) * this.darkT;
         dark = D;
       }
+      let spirit = null;
+      const S = this.spDark;
+      if (S.k > 0) {
+        const kk = cam.k() * f, D = this._spirit || (this._spirit = new Float32Array(5)), calm = this.settings.reduceMotion;
+        const b1 = (S.beat - 0.15) / 0.08, b2 = (S.beat - 0.42) / 0.09, beat = calm ? 0 : Math.exp(-b1 * b1) + 0.55 * Math.exp(-b2 * b2);
+        const r = V.lerp(SPIRIT_DARK.far, SPIRIT_DARK.near, Math.min(1, S.world / SPIRIT_DARK.build)) - SPIRIT_DARK.beat * beat;
+        D[0] = cam.toScreenX(S.x) * f; D[1] = cam.toScreenY(S.y) * f; D[2] = r * kk; D[3] = (r + SPIRIT_DARK.fade) * kk;
+        D[4] = S.k * SPIRIT_DARK.k * (1 + (S.on && !calm ? 0.3 * Math.exp(-S.real * 4) : 0)); // (it lands harder than it stays)
+        spirit = D;
+      }
       const t0 = performance.now();
       this.post.render(this.scene, {
         fg: this._fg, bg: this._bg,
         offX: ((ox % period) + period) % period, offY: ((oy % period) + period) % period, cell,
         nInv: ni, nWaves: nw,
         vignette: this.settings.reduceMotion ? this.vignette * 0.5 : this.vignette,
-        wipe: this.wipe, dim: this.dim || 0, time: this.time, dark,
+        wipe: this.wipe, dim: this.dim || 0, time: this.time, dark, spirit,
       });
       this.postMs = performance.now() - t0; // the upload and the dither pass (CPU side), for the perf overlay
     }
@@ -1791,6 +1830,21 @@
       return pat;
     }
 
+    // A circle's fill and its rim, in pieces once it is wide (an explosion with Payload and Long Reach): one path wider
+    // than a quarter of the view is drawn on the CPU in Firefox. (The wedges overlap a hair, so no seam shows: the
+    // hatching is opaque.)
+    discFill(ctx, x, y, R, U) {
+      if (!this.gecko || R / U <= 200) { ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.fill(); return; }
+      for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.moveTo(x, y); ctx.arc(x, y, R, TAU * i / 4, TAU * (i + 1) / 4 + 0.01); ctx.closePath(); ctx.fill(); }
+    }
+    rimStroke(ctx, x, y, R, U) {
+      if (!this.gecko || R / U <= 200) { ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.stroke(); return; }
+      const n = Math.ceil(R * TAU / (110 * U)), cap = ctx.lineCap;
+      ctx.lineCap = 'butt';
+      for (let i = 0; i < n; i++) { ctx.beginPath(); ctx.arc(x, y, R, TAU * i / n, TAU * (i + 1) / n); ctx.stroke(); }
+      ctx.lineCap = cap;
+    }
+
     fillAnnulus(ctx, x, y, r0, r1, style, U) {
       ctx.fillStyle = style;
       ctx.beginPath(); ctx.arc(x, y, r1, 0, TAU); ctx.arc(x, y, r0, TAU, 0, true); ctx.fill();
@@ -1910,8 +1964,7 @@
         const p = e.state === 'windup' ? V.clamp(e.st / (a.windup * (e.wmul || 1)), 0, 1) : 1;
         const x = V.lerp(e.px, e.x, alpha), y = V.lerp(e.py, e.y, alpha);
         const late = p > 0.82;
-        const dense = (e.wmul || 1) < 1;
-        const pat = this.hatchPattern(dense);
+        const pat = this.hatchPattern(false);
         const ang = e.adir;
         ctx.save();
         ctx.lineWidth = (late ? 2.8 : 1.5) * U;
@@ -1970,8 +2023,8 @@
           case 'blast': case 'detonate': {
             const R = a.R * (e.scale || 1);
             ctx.fillStyle = pat;
-            ctx.beginPath(); ctx.arc(x, y, R * ep, 0, TAU); ctx.fill();
-            ctx.beginPath(); ctx.arc(x, y, R, 0, TAU); ctx.stroke();
+            this.discFill(ctx, x, y, R * ep, U);
+            this.rimStroke(ctx, x, y, R, U);
             break;
           }
           case 'ring': {
@@ -2004,6 +2057,13 @@
             ctx.fillStyle = pat;
             ctx.fillRect(0, -w, L * ep, w * 2);
             ctx.beginPath(); ctx.rect(0, -w, L, w * 2); ctx.stroke();
+            break;
+          }
+          case 'lob': {
+            // where the Bomb will come down: a ring its size, and a cross
+            const q = PZ.Game.lobSpot(s, e, a, ang, e.lobD);
+            ctx.beginPath(); ctx.arc(q.x, q.y, 15 * ep + 2, 0, TAU); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(q.x - 6, q.y); ctx.lineTo(q.x + 6, q.y); ctx.moveTo(q.x, q.y - 6); ctx.lineTo(q.x, q.y + 6); ctx.stroke();
             break;
           }
           case 'summon': {
@@ -2252,10 +2312,37 @@
           ctx.beginPath(); ctx.moveTo(px + Math.cos(ang) * 20, py + Math.sin(ang) * 20); ctx.lineTo(px + Math.cos(ang) * Math.min(260, a.range), py + Math.sin(ang) * Math.min(260, a.range)); ctx.stroke(); break;
         case 'detonate': case 'blast':
           ctx.beginPath(); ctx.arc(px, py, a.R, 0, TAU); ctx.stroke(); break;
+        case 'lob': {
+          // where it will land, and what its explosion will reach
+          const q = PZ.Game.lobSpot(s, p, a, ang, Math.hypot(this.aimX - px, this.aimY - py));
+          ctx.beginPath(); ctx.arc(q.x, q.y, PZ.BODIES.bomb.attack.R * s.mods.rangeMul * (s.mods.payload || 1), 0, TAU); ctx.stroke();
+          ctx.beginPath(); ctx.arc(q.x, q.y, PZ.BODIES.bomb.r, 0, TAU); ctx.stroke(); break;
+        }
         case 'summon':
           ctx.beginPath(); ctx.arc(px + Math.cos(ang) * (a.spawnDist + p.r), py + Math.sin(ang) * (a.spawnDist + p.r), 12, 0, TAU); ctx.stroke(); break;
       }
       ctx.restore();
+    }
+
+    // Bombs in the air (the Bombardier's throws). under: on the floor, the rim of the explosion to come and a shadow;
+    // then, over the bodies, the bomb itself, tumbling upright as it comes down.
+    drawThrown(ctx, s, alpha, U, under) {
+      const BB = PZ.BODIES.bomb, a = s.hitStop > 0 ? 1 : alpha;
+      for (let i = 0; i < s.raises.length; i++) {
+        const r = s.raises[i], L = r.opts.lob;
+        if (!L) continue;
+        const k = V.clamp(1 - V.lerp(r.pt, r.t, a) / r.max, 0, 1), x = V.lerp(L.x0, r.x, k), y = V.lerp(L.y0, r.y, k), h = 4 * k * (1 - k), ally = r.team === 'ally';
+        if (under) {
+          const R = BB.attack.R * (ally ? s.mods.rangeMul * (s.mods.payload || 1) : 1);
+          ctx.strokeStyle = G(ally ? 0.4 : 0.7); ctx.lineWidth = 1.5 * U;
+          this.rimStroke(ctx, r.x, r.y, R, U);
+          ctx.fillStyle = G(0.3);
+          ctx.beginPath(); ctx.ellipse(x, y + 8, BB.r * (1 - 0.35 * h), BB.r * 0.5 * (1 - 0.35 * h), 0, 0, TAU); ctx.fill();
+        } else {
+          THROWN.fill = G(ally ? 0 : 1); THROWN.detail = G(ally ? 0.9 : 0); THROWN.outline = ally ? G(0.9) : null; THROWN.lw = 1.6 * U;
+          PZ.Rigs.bomb(ctx, x, y - h * 64, BB.r * (1 + 0.3 * h), THROWN, Math.sin(k * Math.PI * 2) * 0.5, !ally, 1, this.time); // (it leaves the hands this size: rigs.js bombardier)
+        }
+      }
     }
 
     // a body climbing out of its ring: the ring flares and fades, bone shards kick up
@@ -2273,6 +2360,7 @@
       let n = 0;
       for (let i = 0; i < s.raises.length && n < MAX_RINGS; i++, n++) {
         const r = s.raises[i];
+        if (r.opts.lob) continue; // (a thrown Bomb, still in the air: drawThrown)
         this.raiseRing(ctx, r.x, r.y, r.r, 1 - r.t / r.max, r.team === 'ally', r.id, U);
       }
       const rr = this.riseRings;
@@ -3057,6 +3145,7 @@
     [3.6, 0.6, -50, 1.2], [4.2, 0, -60, 1.65], [5.0, 0, -45, 1.5], [6.4, 0, -55, 1.45], [8.0, 0, -45, 1.25]];
   // the grave hands' fingers: where each stands in its ring (x, y: fractions of the radius), and its height
   const FINGERS = [[-0.55, 0.1], [-0.22, -0.25], [0.12, -0.3], [0.45, -0.1], [0.62, 0.3], [-0.3, 0.45]].flatMap(([x, y]) => [x, y, 20 + 8 * Math.abs(Math.sin(x * 9))]);
+  const THROWN = { fill: null, detail: null, outline: null, lw: 1 }; // a flying Bomb's paint (one object, reused: drawThrown)
   const PAL_MARK = { y: 0 }; // where the Necromancer's procession sits in the depth sort
 
   // Monotone chain convex hull over n points; writes indices into out; returns count

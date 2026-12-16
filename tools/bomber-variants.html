@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>POSSESSION · bomber variants</title>
+<title>POSSESSION · bomb variants</title>
 <style>
   body { background: #111; color: #e8e0cc; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 24px; }
   h1 { letter-spacing: .3em; font-size: 15px; margin: 0 0 4px; }
@@ -19,7 +19,7 @@
 </style>
 </head>
 <body>
-<h1>BOMBER · VARIANTS</h1>
+<h1>BOMB · VARIANTS</h1>
 <p class="note">Each card shows the same animation loop: it idles, then winds up to detonate (the fuse burns down and it rattles), then rests.
 Top left: enemy colours. Top right: as your host. Bottom: actual game size, mixed in with a rat, an archer, a hound and a brute. Judge by the bottom one.</p>
 <p class="note">Enemy body colour:
@@ -192,7 +192,7 @@ Top left: enemy colours. Top right: as your host. Bottom: actual game size, mixe
   ];
 
   const DEFS = {
-    bomber: { r: 15, speed: 165, spring: { f: 3, z: 0.3, r: 1 } },
+    bomb: { r: 15, speed: 165, spring: { f: 3, z: 0.3, r: 1 } },
     rat: { r: 11, speed: 265, spring: { f: 6, z: 0.6, r: 2 } },
     hound: { r: 14, speed: 225, spring: { f: 4.5, z: 0.45, r: 1.5 } },
     archer: { r: 13, speed: 175, spring: { f: 3.5, z: 0.5, r: 1 } },
@@ -210,7 +210,7 @@ Top left: enemy colours. Top right: as your host. Bottom: actual game size, mixe
   // the loop: idle (or wander) 2.2 s, wind up 1 s, rest 0.8 s
   function step(e, dt, bounds) {
     e.clock += dt;
-    const isB = e.body === 'bomber';
+    const isB = e.body === 'bomb';
     const cyc = 4.0, ph = e.clock % cyc;
     if (isB && ph > 2.2 && ph < 3.2) {
       if (e.state !== 'windup') { e.state = 'windup'; e.st = 0; e.adir = e.facing; }
@@ -241,7 +241,7 @@ Top left: enemy colours. Top right: as your host. Bottom: actual game size, mixe
 
   function drawEnt(ctx, e, P) {
     const a = e.anim, v = e.variant;
-    if (e.body !== 'bomber' || !v || v.game) { PZ.Rigs.draw(ctx, a, e, P, P.U); return; }
+    if (e.body !== 'bomb' || !v || v.game) { PZ.Rigs.draw(ctx, a, e, P, P.U); return; }
     const r = a.r;
     drawFuse(ctx, a.fuse, a, P, r, P.outline || P.fill, v.fuseW);
     ctx.save();
@@ -276,14 +276,14 @@ Top left: enemy colours. Top right: as your host. Bottom: actual game size, mixe
     const l2 = document.createElement('div'); l2.className = 'lbl'; l2.textContent = 'game size'; card.append(l2);
     grid.append(card);
 
-    const ZW = 147 / 5; // zoom: 5 CSS px per world unit -> 29 units across... centred bomber
-    const zb1 = makeEnt('bomber', 0, 0, 0.6, { still: true }); zb1.variant = v; zb1.clock = 0;
-    const zb2 = makeEnt('bomber', 0, 0, 2.2, { still: true }); zb2.variant = v; zb2.clock = 0;
+    const ZW = 147 / 5; // zoom: 5 CSS px per world unit -> 29 units across... centred bomb
+    const zb1 = makeEnt('bomb', 0, 0, 0.6, { still: true }); zb1.variant = v; zb1.clock = 0;
+    const zb2 = makeEnt('bomb', 0, 0, 2.2, { still: true }); zb2.variant = v; zb2.clock = 0;
     const bounds = { x0: 25, x1: 300 / GAME - 25, y0: 30, y1: 190 / GAME - 20 };
     const ents = [];
-    for (const [b, n] of [['bomber', 2], ['rat', 1], ['archer', 1], ['hound', 1], ['brute', 1]]) for (let i = 0; i < n; i++) {
+    for (const [b, n] of [['bomb', 2], ['rat', 1], ['archer', 1], ['hound', 1], ['brute', 1]]) for (let i = 0; i < n; i++) {
       const e = makeEnt(b, bounds.x0 + Math.random() * (bounds.x1 - bounds.x0), bounds.y0 + Math.random() * (bounds.y1 - bounds.y0), Math.random() * TAU);
-      if (b === 'bomber') { e.variant = v; e.clock = i * 2; }
+      if (b === 'bomb') { e.variant = v; e.clock = i * 2; }
       ents.push(e);
     }
     scenes.push({ z1, z2, g, zb1, zb2, ents, bounds });
@@ -310,7 +310,7 @@ Top left: enemy colours. Top right: as your host. Bottom: actual game size, mixe
       ctx = s.z2.getContext('2d'); frame(ctx, s.z2, Z, 73, 112); drawEnt(ctx, s.zb2, hostP());
       ctx = s.g.getContext('2d'); frame(ctx, s.g, GAME, 0, 0);
       const order = s.ents.slice().sort((p, q) => p.y - q.y);
-      for (const e of order) drawEnt(ctx, e, e.body === 'bomber' ? enemyP() : { fill: G(1), detail: G(0), outline: null, lw: 2 * U, U });
+      for (const e of order) drawEnt(ctx, e, e.body === 'bomb' ? enemyP() : { fill: G(1), detail: G(0), outline: null, lw: 2 * U, U });
     }
     requestAnimationFrame(tick);
   }

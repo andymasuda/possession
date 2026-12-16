@@ -85,7 +85,7 @@ const smart = {
       combat: 1.0,
       elite: f >= 0.6 ? 1.2 : f > 0 ? 0.6 : 0.2, // a draft with a sure rare in it (and more essence), if you're fit for the fight
       shrine: (ess >= perkCost ? 0.6 + 0.12 * Math.floor(ess / perkCost) : 0.1) + (f > 0 && f < 0.6 ? 0.6 : 0) + (run.curses.length && ess >= PZ.Run.shrinePrice(run, 'shrinePurge') ? 0.5 : 0),
-      pact: 1.0 - 0.15 * run.curses.length, // three bargains fitted to the build (one a relic), or essence to walk away
+      pact: 1.0 - 0.15 * run.curses.length, // three bargains (rare perks, now and then a relic), or essence to walk away
       // a crowd and its essence, a level on a perk you own, then a draft of 2 instead of 3; not for a hurt host
       ossuary: (f >= 0.6 ? 1.1 : f > 0 ? 0.6 : 0.2) + 0.6 * Math.max(0, ...PZ.Run.upgradable(run).map((id) => upgradeValue(run, id))),
       boss: 99,

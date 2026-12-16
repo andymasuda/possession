@@ -36,6 +36,12 @@
     if (d.settings && !d.settings.taper) Object.assign(out.settings, { volume: 0.5, music: 0.5, taper: true });
     // a deed done before it had a reward (Skewered, Puppeteer's Feast, Untouched) opens that reward now
     for (const dd of PZ.DEEDS || []) if (dd.reward && out.meta.deeds[dd.id] && out.meta.deeds[dd.id].done) out.meta.open[dd.reward.id] = true;
+    // renamed bodies (the Bomber is the Bomb, the Sapper the Bombardier): what you did with them carries over
+    const M = out.meta, RENAMED = { bomber: 'bomb', sapper: 'bombardier' };
+    for (const was in RENAMED) {
+      for (const o of [out.codex.bodies, M.bodyStats]) if (was in o) { if (!(RENAMED[was] in o)) o[RENAMED[was]] = o[was]; delete o[was]; }
+      if (M.revenant && M.revenant.body === was) M.revenant = Object.assign({}, M.revenant, { body: RENAMED[was] });
+    }
     // a palette that was retired (Amber) falls back to the first one
     if (PZ.PALETTES && !PZ.PALETTES[out.settings.palette]) out.settings.palette = 'ink';
     delete out.settings.intros; // boss entrances lost their toggle: they always play
@@ -56,7 +62,7 @@
     if (iconCache[body]) return iconCache[body];
     const c = document.createElement('canvas');
     c.width = c.height = 96;
-    const ctx = c.getContext('2d');
+    const ctx = c.getContext('2d', { willReadFrequently: true }); // (drawn once, then read back: keep it on the CPU)
     const def = B[body] || B.rat;
     const r = Math.min(26, 30 * 14 / Math.max(14, def.r * (body === 'lancer' || body === 'twin' ? 1.7 : 1.15)));
     const e = { id: -1, body, def, r, x: 48, y: 48, facing: 0, vx: 0, vy: 0, state: 'move', atk: null, dist: 0, speed: 1, st: 0 };
@@ -67,11 +73,12 @@
     a.facing.y = body === 'lancer' || body === 'twin' ? -0.6 : -0.35;
     if (a.chain) { for (let i = 0; i < 60; i++) PZ.Rigs.updateAnim(a, e, x, 50, 1 / 60); a.facing.y = body === 'lancer' || body === 'twin' ? -0.6 : -0.35; }
     a.stretch.y = 1; a.off.y = 0; a.lean.y = 0; a.pop.y = 1; a.bob = 0;
-    PZ.Rigs.draw(ctx, a, e, { fill: '#fff', detail: 'rgba(0,0,0,0)', outline: null, lw: 2 }, 1);
-    // punch details out as transparent
-    ctx.globalCompositeOperation = 'destination-out';
-    PZ.Rigs.draw(ctx, a, e, { fill: 'rgba(0,0,0,0)', detail: '#000', outline: null, lw: 2 }, 1);
-    ctx.globalCompositeOperation = 'source-over';
+    PZ.Rigs.draw(ctx, a, e, { fill: '#fff', detail: '#000', outline: null, lw: 2 }, 1);
+    // dark to transparent: the icon is used as a mask (one readback per body, then cached). Done on the finished
+    // picture, so a line hidden under another part stays hidden.
+    const img = ctx.getImageData(0, 0, 96, 96), d = img.data;
+    for (let i = 0; i < d.length; i += 4) { d[i + 3] = d[i + 3] * d[i] / 255; d[i] = d[i + 1] = d[i + 2] = 255; }
+    ctx.putImageData(img, 0, 0);
     iconCache[body] = c.toDataURL();
     return iconCache[body];
   }
@@ -157,7 +164,7 @@
   const LESSONS = {
     possess: 'Kill the crowned Keyholder to open the portal',
     rot: 'Rot costs your host 1 HP every 9 s · swap to reset it',
-    eject: 'Enemies attack your spirit twice as fast · reach a husk',
+    eject: 'Enemies now attack more often · reach a husk',
   };
   const lesson = { text: '', until: 0 };
   function teach(run, events) {
@@ -203,7 +210,7 @@
     }
     // status
     let st;
-    if (p.body === 'spirit') st = s.startPhase ? 'choose a husk' : 'one hit kills · enemies attack twice as fast';
+    if (p.body === 'spirit') st = s.startPhase ? 'choose a husk' : s.mods.calmDead ? 'one hit kills' : 'one hit kills · enemies attack more often';
     else if (s.mods.noSwap) st = 'can\'t swap' + (s.mods.carrion ? ' · E eats husks' : '');
     else st = s.swapCd > 0 ? `swap in ${Math.ceil(s.swapCd)} s` + (s.mods.carrion ? ' · E eats husks' : '') : 'swap ready'; // (Carrion: while it recharges, E on a husk eats it)
     if (hud.status !== st) { hud.status = st; $('hud-status').textContent = st; }
@@ -432,7 +439,7 @@
     setScreen(`<div class="scr"><h2>${titleTxt}</h2>
       ${app.run.lastClean ? `<div class="sub">all enemies killed · +${app.run.lastClean} ◆</div>` : ''}
       <div class="row">${ids.map((id, i) => cardHTML(id, i, `<div class="c-key dim">[${i + 1}]${PZ.perkMax(id) > 1 ? ` · ${PZ.perkMax(id)} levels` : ''}${app.run.revenant && app.run.revenant.gift === id ? ' · ' + esc(app.run.revenant.name) + '\'s perk' : ''}</div>`, app.run)).join('')}</div>
-      <div class="draft-btns">${relic ? '' : `<button class="btn ghost" data-a="skip">Skip · +${app.run.bal.skipDraftEssence} ◆</button>`}</div></div>`);
+      <div class="draft-btns">${relic ? '' : `<button class="btn ghost" data-a="skip">Skip · +${PZ.Run.refuseEssence(app.run, 'skipDraftEssence')} ◆</button>`}</div></div>`);
     screen().querySelectorAll('.card').forEach(tilt);
     const pick = (i) => {
       const c = screen().querySelector(`.card[data-i="${i}"]`);
@@ -525,7 +532,7 @@
         <button class="offer" data-i="${i}" style="border-style:dashed"><span class="o-glyph">☍</span><span class="o-body"><div class="o-name">${esc(c.name)}</div><div class="o-desc">${esc(c.desc)}</div></span><span class="o-cost">curse</span></button>
       </div>`;
     });
-    setScreen(`<div class="scr deep"><h2>Choose a pact</h2>${h}<button class="btn ghost" data-a="leave">Refuse · +${app.run.bal.pactRefuseEssence} ◆</button></div>`);
+    setScreen(`<div class="scr deep"><h2>Choose a pact</h2>${h}<button class="btn ghost" data-a="leave">Refuse · +${PZ.Run.refuseEssence(app.run, 'pactRefuseEssence')} ◆</button></div>`);
     screen().onclick = (ev) => {
       const t = ev.target.closest('[data-i]'); if (t) onPick(offers[parseInt(t.dataset.i, 10)]);
       if (ev.target.closest('[data-a="leave"]')) onLeave();
@@ -855,8 +862,9 @@
           <li>Kill the crowned Keyholder to open the portal.</li>
           <li>Enemies glint just before they hit. Parry then to stun them and reset your attack cooldown. You can't parry while time is stopped.</li>
           <li>The more a husk has faded, the less HP your host starts with.</li>
+          <li>Your Rats, Bombs and other allies have your perks too, as if each were your host.</li>
           <li>Rot costs your host 1 HP every 9 s. Swapping resets it.</li>
-          <li>Your spirit dies in one hit, and enemies attack it about twice as fast.</li>
+          <li>Your spirit dies in one hit. While you are a spirit, enemy cooldowns run ${PZ.BALANCE_BASE.spiritCdRate} times as fast and ${PZ.BALANCE_BASE.spiritAttackers} more enemies can attack at once.</li>
           <li>After ${app.run ? app.run.bal.dreadDelay : PZ.BALANCE_BASE.dreadDelay} s on a floor, Shades appear. They can't be killed.</li>
         </ul>
       </div>

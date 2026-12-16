@@ -16,7 +16,7 @@
     // player movement
     accelTime: 0.07,
     decelTime: 0.09,
-    spiritSpeed: 330,
+    spiritSpeed: 275, // just faster than a Rat
     spiritRadius: 10,
     hostSpeedMul: 1.0,
 
@@ -29,10 +29,12 @@
     mirrorFades: true, // Mirror: every husk fades but never disappear (spent, they wake at 1 HP; Hunger wakes them whole)
     ejectInvuln: 0.5,
     ejectSlowmo: 0.3, // real seconds
+    bombInvuln: 1, // ...and after your own Bomb's explosion (ejectInvuln if that is longer)
     possessTime: 0.35, // real seconds of choreography (world frozen-ish)
     possessInvuln: 0.35,
-    frenzyMul: 0.45, // enemy wind-ups vs. your exposed spirit
-    frenzyMulAct1: 0.55, // ...on act I's ordinary floors, where you are still learning to run (her boss floor keeps frenzyMul)
+    // while you are a spirit, enemies attack more often, never faster: a wind-up takes the same time against a host
+    spiritCdRate: 2, // enemy cooldowns run this many times as fast...
+    spiritAttackers: 2, // ...and this many more enemies can attack at once (see maxAttackersBase)
     swiftGrace: 2, // Swift Possession: s of grace after you possess
     freshPause: 10, // Fresh Start: world s rot waits after you possess
     chainHp: 2, // Chain Husk: possessing kills the nearest enemy with this much HP or less
@@ -58,7 +60,6 @@
     parryHost: true, // hosts parry too (right-click / K); their reward is a readied counterattack
     misdirectTime: 10, // Misdirect: world s a parried enemy fights its own side (3 without it)...
     misdirectDmg: 2, // ...and the extra damage its blows deal them
-    spiteDmg: 3, // En Garde: your next strike after a parry
     standFastHeal: 1, // Stand Fast: what a host's parry heals it (and its rot starts over)
     parryHostDamage: 0, // a host's parry stuns and knocks back but deals this much (the counter is yours to land)
 
@@ -86,6 +87,7 @@
     shadeRadius: 15,
 
     // essence
+    startEssence: 2, // in hand as a run begins: with floor 1 cleared, a shrine on floor 2 always has a common you can afford
     essenceNormal: 1,
     essenceElite: 3,
     cleanBonus: 2,
@@ -127,11 +129,12 @@
     shrinePurge: 6,
     shrineActMul: [0, 1, 1.5, 2], // shrine prices by act: income per floor roughly doubles by act 2, triples by act 3
     shrineRareMul: 1.5, // rare perks cost this much more than commons
-    skipDraftEssence: 3,
+    skipDraftEssence: 3, // (this and pactRefuseEssence rise by act with shrineActMul: 3, 5, 6)
     draftRareWeight: 12, // vs 70 for commons: about one card in ten is rare
     eliteRareSlots: 1, // an elite floor's draft: this many of its cards are sure to be rare (the rest are a normal draft's)
     shrineRareWeight: 0.5, // rares are stocked half as often as commons
-    pactOffers: 3, // bargains on the table (one is a relic, when one is left)
+    pactOffers: 3, // bargains on the table...
+    pactRelic: 1 / 6, // ...each this likely to be for a relic instead of a rare perk
     pactRefuseEssence: 3, // walking away isn't wasted
     ossuaryOffers: 3, // an ossuary offers this many of your perks, to raise one by a level (data/perks.js levels)...
     ossuaryDraft: 2, // ...before its crowd; and after it, a draft of this many cards
@@ -144,7 +147,9 @@
     finalBoss: 'necro', // act III's boss: 'necro' (the Necromancer) or 'king' (the Bone King alone); ?finalBoss=king for the old fight
     finalHpMul: 1, // the final boss's HP multiplier (Grave 9 raises it)
     kingWindupMul: 0.85, // the Bone King's wind-ups
-    reaperWindupMul: 1, // the Reaper's (the Mother keeps act I's windupMulByAct; Graves 5 and 8 shorten all three)
+    reaperWindupMul: 0.7, // the Reaper's...
+    reapMinWindup: 0.35, // ...but its spin after a charge never takes less than this (longer than the glint: parryCueLead)
+    motherWindupMul: 0.65, // the Mother's, on top of act I's windupMulByAct (so Graves 5 and 8 shorten all three)
 
     // relics
     lanternRadius: 160, // Grave Lantern: husks this close to you do not fade

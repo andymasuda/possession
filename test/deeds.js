@@ -76,4 +76,32 @@ function parryChain(count, gap) {
   check('7 palettes are deed rewards, none twice', pal.length === 7 && new Set(pal).size === 7, pal.join(','));
 }
 
+// ---------------------------------------------------------------- Tether: a 1 HP Rat that Bulwark grows
+{
+  const r = PZ.Run.newRun('tether-scn', 0, { nature: 'tether' });
+  check('Tether starts in a Rat with 1 HP, and owns Bulwark', r.carry.body === 'rat' && r.carry.hp === 1 && r.carry.maxHp === 1 && r.perks.join() === 'bulwark' && r.mods.bulwark > 0 && r.mods.noSwap, JSON.stringify(r.carry) + ' ' + r.perks);
+  check('  it counts toward Bedrock, and an ossuary can raise it', r.mods.tags.anchor === 1 && PZ.Run.upgradable(r).indexOf('bulwark') >= 0);
+  const s = PZ.Run.beginFloor(r), p0 = s.player;
+  check('  the Rat is yours from the first step, with no husk to choose', p0.body === 'rat' && p0.hp === 1 && !s.startPhase);
+  s.outcome = 'exit'; PZ.Run.endFloor(r, s);
+  check('  after a floor it has 2 max HP, healed, and still does not rot', r.carry.maxHp === 2 && r.carry.hp === 2 && r.carry.noRot === true, r.carry.hp + '/' + r.carry.maxHp);
+  r.floor = 2; const s2 = PZ.Run.beginFloor(r);
+  PZ.Game.kill(s2, s2.player, null, 'x');
+  s2.husks.push({ id: 900, body: 'brute', elite: null, x: s2.player.x, y: s2.player.y, facing: 0, r: 22, t: 2, max: 2 });
+  PZ.Game.possess(s2, s2.husks[s2.husks.length - 1]);
+  check('  a later host does rot', s2.player.body === 'brute' && !s2.player.noRot);
+}
+
+// ---------------------------------------------------------------- old saves: the Bomber and the Sapper were renamed
+{
+  // (the save code is in ui.js: loaded here with a made-up save, never a real one)
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const old = { v: 2, codex: { bodies: { rat: true, bomber: true, sapper: true } }, meta: { bodyStats: { bomber: { possessed: 7 } }, revenant: { name: 'Testa', body: 'sapper', runNo: 3 } } };
+  globalThis.localStorage = { getItem: () => JSON.stringify(old), setItem() {} };
+  vm.runInThisContext(fs.readFileSync(path.join(__dirname, '../src/ui.js'), 'utf8'), { filename: 'src/ui.js' });
+  const d = PZ.UI.load();
+  check('an old save keeps its Bomb and Bombardier: codex, record and revenant', d.codex.bodies.bomb && d.codex.bodies.bombardier && d.codex.bodies.rat && d.meta.bodyStats.bomb.possessed === 7 && d.meta.revenant.body === 'bombardier' && d.meta.revenant.name === 'Testa', JSON.stringify([d.codex.bodies, d.meta.bodyStats, d.meta.revenant]));
+  check('  and nothing is left under the old names', !('bomber' in d.codex.bodies) && !('sapper' in d.codex.bodies) && !('bomber' in d.meta.bodyStats));
+}
+
 summary('deed scenarios');

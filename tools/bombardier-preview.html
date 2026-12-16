@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · Bombardier preview</title>
+<style>
+  body { background: #111; color: #ddd; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 24px; }
+  h1 { letter-spacing: .3em; font-size: 15px; margin: 0 0 4px; }
+  .note { opacity: .7; font-size: 12px; margin: 0 0 10px; max-width: 980px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 16px; }
+  .card { border: 1px solid #333; padding: 10px; width: 560px; }
+  .card h2 { font-size: 13px; letter-spacing: .12em; margin: 0 0 2px; }
+  .card p { margin: 0 0 8px; opacity: .75; font-size: 12px; min-height: 38px; }
+  canvas { display: block; background: #000; margin-bottom: 4px; }
+  .lbl { font-size: 11px; opacity: .55; margin: 2px 0 8px; }
+  .zooms { display: flex; gap: 8px; }
+  .bar { position: sticky; top: 0; background: #111; padding: 8px 0; margin-bottom: 10px; z-index: 1; }
+  button { background: none; color: inherit; border: 1px solid #ddd; font: inherit; padding: 3px 10px; margin-left: 4px; cursor: pointer; }
+  button.on { background: #ddd; color: #111; }
+</style>
+</head>
+<body>
+<h1>BOMBARDIER · LOOKS</h1>
+<p class="note">Picked: B's keg with C's big bomb, hooded. Each card loops the whole cycle: hold, wind up, throw, take the next bomb. Top: zoomed, as an enemy (light) and as your host (dark).
+Bottom: game size, among other bodies. Timings are the game's. The new ones have dark contours between their parts, arms that bend,
+a back load that swings as they turn, and a fuse that lights during the wind-up.</p>
+<div class="bar" id="bar"></div>
+<div class="grid" id="grid"></div>
+
+<script src="../src/vec.js"></script>
+<script src="../src/data/bodies.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script>
+// The looks. Each draw(ctx, r, P, a, e) takes what a rig in src/anim/rigs.js takes (local space, facing +x).
+globalThis.LOOKS = (function () {
+  const V = PZ.V, TAU = Math.PI * 2, RG = PZ.Rigs, ease = V.ease.outCubic;
+  const circle = (ctx, x, y, r) => { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, TAU); };
+  const ellipse = (ctx, x, y, rx, ry, rot) => { ctx.moveTo(x + rx * Math.cos(rot), y + rx * Math.sin(rot)); ctx.ellipse(x, y, rx, ry, rot, 0, TAU); };
+  const lerp = (a, b, k) => a + (b - a) * k;
+
+  // one part over another: a light body gets a dark contour round each part, a dark one its light outline
+  function layer(ctx, P, r) {
+    if (!P.outline) { ctx.strokeStyle = P.detail; ctx.lineWidth = 0.2 * r; ctx.stroke(); }
+    ctx.fillStyle = P.fill; ctx.fill();
+    if (P.outline) { ctx.strokeStyle = P.outline; ctx.lineWidth = P.lw; ctx.stroke(); }
+  }
+
+  // where its hands and its bomb are. idle, up: the bomb's x (×r) at rest and overhead; back: where it reaches for the next
+  const Q = { x: 0, y: 0, bomb: 0, p: 0, got: 1 };
+  function pose(e, idle, up, back, grip) {
+    const p = e.state === 'windup' ? ease(RG.attackProgress(e)) : 0;
+    const cd = e.state === 'recover' || e.state === 'strike' ? 1 : e.cd > 0 && e.atk ? Math.min(1, e.cd / e.atk.cd) : 0;
+    const got = Math.min(1, (1 - cd) * 1.6);
+    Q.p = p; Q.got = got; Q.bomb = 1; Q.x = idle; Q.y = grip;
+    if (e.state === 'windup') { Q.x = lerp(idle, up, p); Q.bomb = 1 + 0.25 * p; Q.y = grip * Q.bomb; }
+    else if (e.state === 'strike' || e.state === 'recover') { Q.x = 1.2; Q.y = 0.45; Q.bomb = 0; }
+    else if (got < 1) { // back for the next bomb, then forward with it
+      const k = Math.sin(got * Math.PI);
+      Q.x = lerp(lerp(1.2, idle, got), back, k * k); Q.y = lerp(lerp(0.45, grip, got), 0.95, k);
+      Q.bomb = got > 0.5 ? lerp(0.55, 1, (got - 0.5) * 2) : 0;
+    }
+    return Q;
+  }
+  // the load on its back lags behind a turn and rocks as it walks
+  const sway = (a, e) => V.clamp(-a.lean.y * 0.9, -0.3, 0.3) + Math.sin((e.dist || 0) / (e.r * 1.4)) * 0.05;
+
+  // both arms: shoulder (sx, sy), hand (Q.x, Q.y), the elbow pushed out
+  function arms(ctx, P, r, sx, sy, out, w) {
+    const rim = P.outline || P.detail;
+    ctx.lineCap = 'round'; ctx.beginPath();
+    for (let s = -1; s <= 1; s += 2) { ctx.moveTo(sx * r, s * sy * r); ctx.quadraticCurveTo((sx + Q.x) / 2 * r, s * (Math.max(sy, Q.y) + out) * r, Q.x * r, s * Q.y * r); }
+    ctx.strokeStyle = rim; ctx.lineWidth = w * r + (P.outline ? 2 * P.lw : 0.2 * r); ctx.stroke();
+    ctx.strokeStyle = P.fill; ctx.lineWidth = w * r; ctx.stroke();
+  }
+  function mitts(ctx, P, r, k) {
+    for (let s = -1; s <= 1; s += 2) { ctx.beginPath(); ellipse(ctx, Q.x * r, s * Q.y * r, k * 1.15 * r, k * r, 0); layer(ctx, P, r); }
+  }
+  // the bomb in its hands, upright on screen: the game's Bomb, with a short fuse that burns down through the wind-up
+  function held(ctx, P, r, size, a, e) {
+    if (!Q.bomb) return;
+    const R = size * Q.bomb * r;
+    ctx.save(); ctx.translate(Q.x * r, 0); ctx.rotate(a.axis - a.facing.y - a.lean.y);
+    ctx.scale(1 / a.stretch.y, Math.max(0.6, a.stretch.y)); ctx.rotate(-a.axis); // iron doesn't stretch: undo the body's squash
+    RG.bomb(ctx, 0, 0, R, P, 0, !P.outline, Q.p, a.t);
+    ctx.restore();
+  }
+  // a bare skull, for comparison (HEAD.skull: the button at the top)
+  function skull(ctx, P, r, x, k) {
+    ctx.save(); ctx.translate((x + 0.04) * r, 0); r *= k;
+    ctx.beginPath(); ctx.moveTo(0.84 * r, -0.28 * r); ctx.lineTo(0.52 * r, -0.4 * r); ctx.bezierCurveTo(0.35 * r, -0.78 * r, -0.66 * r, -0.78 * r, -0.66 * r, 0);
+    ctx.bezierCurveTo(-0.66 * r, 0.78 * r, 0.35 * r, 0.78 * r, 0.52 * r, 0.4 * r); ctx.lineTo(0.84 * r, 0.28 * r); ctx.closePath(); layer(ctx, P, r / k);
+    if (P.outline) { ctx.fillStyle = P.outline; ctx.fill(); } // (bone, on a dark body too)
+    ctx.fillStyle = P.outline ? P.fill : P.detail; ctx.beginPath(); ellipse(ctx, 0.2 * r, -0.3 * r, 0.21 * r, 0.15 * r, 1.1); ellipse(ctx, 0.2 * r, 0.3 * r, 0.21 * r, 0.15 * r, -1.1);
+    ctx.moveTo(0.6 * r, 0); ctx.lineTo(0.42 * r, -0.08 * r); ctx.lineTo(0.42 * r, 0.08 * r); ctx.fill();
+    ctx.restore();
+  }
+  const HEAD = globalThis.HEAD = { skull: false };
+  // a pointed hood, its peak behind; the dark under it; two slanted eyes. (x: where, k: size)
+  function hood(ctx, P, r, x, k) {
+    if (HEAD.skull) { skull(ctx, P, r, x, k); return; }
+    ctx.save(); ctx.translate(x * r, 0); r *= k;
+    ctx.beginPath(); ctx.moveTo(0.82 * r, 0);
+    ctx.bezierCurveTo(0.82 * r, -0.5 * r, 0.4 * r, -0.72 * r, 0, -0.6 * r); ctx.quadraticCurveTo(-0.5 * r, -0.42 * r, -1.0 * r, 0);
+    ctx.quadraticCurveTo(-0.5 * r, 0.42 * r, 0, 0.6 * r); ctx.bezierCurveTo(0.4 * r, 0.72 * r, 0.82 * r, 0.5 * r, 0.82 * r, 0); ctx.closePath(); layer(ctx, P, r / k);
+    ctx.beginPath(); ctx.moveTo(0.7 * r, 0);
+    ctx.quadraticCurveTo(0.66 * r, -0.46 * r, 0.22 * r, -0.44 * r); ctx.quadraticCurveTo(0.02 * r, -0.2 * r, 0.02 * r, 0);
+    ctx.quadraticCurveTo(0.02 * r, 0.2 * r, 0.22 * r, 0.44 * r); ctx.quadraticCurveTo(0.66 * r, 0.46 * r, 0.7 * r, 0); ctx.closePath();
+    if (P.outline) { ctx.strokeStyle = P.outline; ctx.lineWidth = P.lw * 0.7; ctx.stroke(); } else { ctx.fillStyle = P.detail; ctx.fill(); } // (dark under the hood either way: lit eyes, never a white mask)
+    ctx.fillStyle = P.outline || P.fill; ctx.beginPath(); ellipse(ctx, 0.42 * r, -0.2 * r, 0.155 * r, 0.085 * r, 1.1); ellipse(ctx, 0.42 * r, 0.2 * r, 0.155 * r, 0.085 * r, -1.1); ctx.fill();
+    ctx.restore();
+  }
+  const shoulders = (ctx, P, r, x, rx, ry) => { ctx.beginPath(); ellipse(ctx, x * r, 0, rx * r, ry * r, 0); layer(ctx, P, r); };
+
+  // ---- A: today's idea, drawn properly
+  function sack(ctx, r, P, a, e) {
+    pose(e, 1.26, -0.05, -0.75, 0.5);
+    ctx.save(); ctx.rotate(sway(a, e));
+    ctx.beginPath(); ctx.moveTo(-0.3 * r, -0.32 * r); // one outline: the tied neck, and three bombs bulging in the cloth
+    ctx.bezierCurveTo(-0.45 * r, -1.2 * r, -1.3 * r, -1.35 * r, -1.5 * r, -0.62 * r);
+    ctx.bezierCurveTo(-2.1 * r, -0.62 * r, -2.1 * r, 0.62 * r, -1.5 * r, 0.62 * r);
+    ctx.bezierCurveTo(-1.3 * r, 1.35 * r, -0.45 * r, 1.2 * r, -0.3 * r, 0.32 * r); ctx.closePath(); layer(ctx, P, r);
+    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.085 * r; ctx.lineCap = 'round'; ctx.beginPath(); // folds, running from the neck between the bombs
+    for (let s = -1; s <= 1; s += 2) { ctx.moveTo(-1.42 * r, s * 0.58 * r); ctx.quadraticCurveTo(-1.1 * r, s * 0.5 * r, -0.8 * r, s * 0.24 * r); ctx.moveTo(-0.98 * r, s * 0.86 * r); ctx.quadraticCurveTo(-0.8 * r, s * 0.78 * r, -0.66 * r, s * 0.56 * r); }
+    ctx.moveTo(-1.62 * r, -0.14 * r); ctx.quadraticCurveTo(-1.7 * r, 0, -1.62 * r, 0.14 * r); ctx.stroke();
+    ctx.restore();
+    shoulders(ctx, P, r, 0, 0.5, 0.88);
+    hood(ctx, P, r, 0.02 - 0.12 * Q.p, 0.86);
+    arms(ctx, P, r, 0.1, 0.78, 0.22, 0.24);
+    held(ctx, P, r, 0.52, a, e); mitts(ctx, P, r, 0.2);
+  }
+
+  // ---- B: a powder keg lashed across its back
+  function keg(ctx, r, P, a, e) {
+    pose(e, 1.26, -0.05, -0.7, 0.5);
+    ctx.save(); ctx.rotate(sway(a, e)); ctx.translate(-0.92 * r, 0);
+    ctx.beginPath(); ctx.moveTo(-0.42 * r, -1.1 * r); ctx.quadraticCurveTo(-0.86 * r, 0, -0.42 * r, 1.1 * r); ctx.lineTo(0.42 * r, 1.1 * r); ctx.quadraticCurveTo(0.86 * r, 0, 0.42 * r, -1.1 * r); ctx.closePath(); layer(ctx, P, r);
+    ctx.strokeStyle = P.detail; ctx.lineCap = 'butt'; ctx.lineWidth = 0.13 * r; ctx.beginPath(); // its iron hoops
+    for (let s = -1; s <= 1; s += 2) { ctx.moveTo(-0.6 * r, s * 0.66 * r); ctx.lineTo(0.6 * r, s * 0.66 * r); } ctx.stroke();
+    ctx.lineWidth = 0.06 * r; ctx.beginPath(); ctx.moveTo(-0.16 * r, -1.02 * r); ctx.quadraticCurveTo(-0.32 * r, 0, -0.16 * r, 1.02 * r); ctx.stroke(); // a seam between staves
+    ctx.restore();
+    shoulders(ctx, P, r, 0, 0.48, 0.84);
+    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.1 * r; ctx.beginPath(); for (let s = -1; s <= 1; s += 2) { ctx.moveTo(-0.4 * r, s * 0.6 * r); ctx.lineTo(0.38 * r, s * 0.66 * r); } ctx.stroke(); // the straps
+    hood(ctx, P, r, 0.04 - 0.12 * Q.p, 0.86);
+    arms(ctx, P, r, 0.1, 0.78, 0.22, 0.24);
+    held(ctx, P, r, 0.52, a, e); mitts(ctx, P, r, 0.2);
+  }
+
+  // ---- C: a small hooded thing hugging a bomb its own size
+  function hugger(ctx, r, P, a, e) {
+    pose(e, 1.0, 0.0, -0.1, 0.74);
+    if (e.state === 'move' && Q.got < 1) { Q.x = lerp(1.2, 1.0, ease(Q.got)) - 0.75 * Math.sin(Q.got * Math.PI); Q.y = lerp(0.45, 0.74, Q.got); }
+    ctx.save(); ctx.rotate(sway(a, e) * 0.6);
+    ctx.beginPath(); ctx.moveTo(0.3 * r, 0); // the cloak, torn into three tails
+    ctx.bezierCurveTo(0.3 * r, -0.75 * r, -0.2 * r, -1.02 * r, -0.6 * r, -0.92 * r); ctx.quadraticCurveTo(-1.1 * r, -0.85 * r, -1.6 * r, -0.95 * r); ctx.lineTo(-1.32 * r, -0.42 * r);
+    ctx.lineTo(-1.85 * r, 0); ctx.lineTo(-1.32 * r, 0.42 * r); ctx.lineTo(-1.6 * r, 0.95 * r); ctx.quadraticCurveTo(-1.1 * r, 0.85 * r, -0.6 * r, 0.92 * r);
+    ctx.bezierCurveTo(-0.2 * r, 1.02 * r, 0.3 * r, 0.75 * r, 0.3 * r, 0); ctx.closePath(); layer(ctx, P, r);
+    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.08 * r; ctx.lineCap = 'round'; ctx.beginPath(); for (let s = -1; s <= 1; s += 2) { ctx.moveTo(-1.2 * r, s * 0.42 * r); ctx.lineTo(-0.82 * r, s * 0.46 * r); } ctx.stroke();
+    ctx.restore();
+    hood(ctx, P, r, -0.5 - 0.25 * Q.p, 0.84);
+    arms(ctx, P, r, -0.35, 0.72, 0.24, 0.24);
+    held(ctx, P, r, 0.74, a, e); mitts(ctx, P, r, 0.24);
+  }
+
+  // ---- D: a grenadier with its bombs on a belt round its back
+  function bandolier(ctx, r, P, a, e) {
+    pose(e, 1.26, -0.05, -0.75, 0.5);
+    ctx.save(); ctx.rotate(sway(a, e));
+    for (const i of [0, 2, 1]) {
+      const an = Math.PI + (i - 1) * 0.95, k = i === 1 && Q.got > 0.45 && Q.got < 1 ? 0 : 1; if (!k) continue;
+      ctx.save(); ctx.rotate(an);
+      ctx.beginPath(); ctx.rect(1.45 * r, -0.17 * r, 0.36 * r, 0.34 * r); layer(ctx, P, r);
+      ctx.beginPath(); circle(ctx, 1.08 * r, 0, 0.5 * r); layer(ctx, P, r);
+      ctx.strokeStyle = P.detail; ctx.lineWidth = 0.08 * r; ctx.lineCap = 'round'; ctx.beginPath(); ctx.arc(1.08 * r, 0, 0.3 * r, -1.1, 0.0); ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+    shoulders(ctx, P, r, -0.08, 0.72, 0.86);
+    hood(ctx, P, r, 0.04 - 0.12 * Q.p, 0.86);
+    arms(ctx, P, r, 0.1, 0.78, 0.22, 0.24);
+    held(ctx, P, r, 0.52, a, e); mitts(ctx, P, r, 0.2);
+  }
+
+  // ---- what it looked like before
+  const fillLine = (ctx, P) => { ctx.fillStyle = P.fill; ctx.fill(); if (P.outline) { ctx.strokeStyle = P.outline; ctx.lineWidth = P.lw; ctx.stroke(); } };
+  const LUMPS = [[-1.0, -0.62, 0.46], [-1.35, 0, 0.5], [-1.0, 0.62, 0.46]];
+  const before = (ctx, r, P, a, e) => {
+    const ink = P.outline || P.fill, p = e.state === 'windup' ? ease(RG.attackProgress(e)) : 0;
+    // how far through its reach back it is (0..1; 1: a bomb in hand)
+    const cd = e.state === 'recover' ? 1 : e.cd > 0 && e.atk ? Math.min(1, e.cd / e.atk.cd) : 0, got = Math.min(1, (1 - cd) * 1.6);
+    const holds = e.state === 'windup' || (e.state === 'move' && got >= 1);
+    ctx.beginPath(); for (const l of LUMPS) circle(ctx, l[0] * r, l[1] * r, l[2] * r); fillLine(ctx, P);
+    ctx.beginPath(); ellipse(ctx, -0.85 * r, 0, 0.62 * r, 0.85 * r, 0); fillLine(ctx, P);
+    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.09 * r; ctx.lineCap = 'round'; ctx.beginPath();
+    for (const l of LUMPS) { // the bombs' edges, showing through the cloth
+      const an = Math.atan2(l[1], l[0] + 0.5);
+      ctx.moveTo((l[0] + Math.cos(an - 0.8) * 0.28) * r, (l[1] + Math.sin(an - 0.8) * 0.28) * r); ctx.arc(l[0] * r, l[1] * r, 0.28 * r, an - 0.8, an + 0.8);
+    }
+    ctx.stroke();
+    ctx.beginPath(); ellipse(ctx, 0.05 * r, 0, 0.75 * r, 0.82 * r, 0); fillLine(ctx, P);
+    ctx.strokeStyle = P.detail; ctx.lineWidth = 0.1 * r; ctx.beginPath(); ctx.arc(0.05 * r, 0, 0.72 * r, Math.PI - 0.95, Math.PI + 0.95); ctx.stroke();
+    ctx.fillStyle = P.detail; ctx.beginPath(); ellipse(ctx, 0.36 * r, 0, 0.32 * r, 0.4 * r, 0); ctx.fill();
+    ctx.fillStyle = ink; ctx.beginPath(); circle(ctx, 0.48 * r, -0.15 * r, 0.07 * r); circle(ctx, 0.48 * r, 0.15 * r, 0.07 * r); ctx.fill();
+    let hx = (1.2 - 1.35 * p) * r, hy = 0.5 * r;
+    if (e.state === 'strike' || e.state === 'recover') hx = 1.45 * r;
+    else if (!holds) { const k = Math.sin(got * Math.PI); hx = (1.35 - 1.95 * k) * r; hy = (0.5 + 0.35 * k) * r; }
+    if (Math.hypot(hx - 0.05 * r, hy - 0.72 * r) > 0.1 * r) { // (a hand passing its shoulder hides the arm: no near-zero round-capped line, Firefox)
+      ctx.strokeStyle = ink; ctx.lineWidth = 0.24 * r; ctx.beginPath();
+      for (let s = -1; s <= 1; s += 2) { ctx.moveTo(0.05 * r, s * 0.72 * r); ctx.lineTo(hx, s * hy); }
+      ctx.stroke();
+    }
+    ctx.beginPath(); circle(ctx, hx, -hy, 0.2 * r); circle(ctx, hx, hy, 0.2 * r); fillLine(ctx, P);
+    if (holds) RG.bomb(ctx, hx, 0, (0.46 + 0.16 * p) * r, P, -(a.facing.y + a.lean.y), !P.outline);
+  };
+
+  return [
+    { name: 'PICKED · Keg and big bomb', desc: 'The keg of B with the bomb of C. In the game now (RIG.bombardier in src/anim/rigs.js).', draw: null },
+    { name: 'BEFORE', desc: 'What it replaced.', draw: before },
+    { name: 'A · Sack, redrawn', desc: 'The same idea: one lumpy sack with folds, a pointed hood, real shoulders and arms.', draw: sack },
+    { name: 'B · Keg', desc: 'A hooped powder keg strapped across its back.', draw: keg },
+    { name: 'C · Big bomb', desc: 'A small hooded figure hugging a bomb nearly as big as itself. Empty hands are easy to see.', draw: hugger },
+    { name: 'D · Bomb belt', desc: 'Three bombs strapped to its back. One leaves the belt when it reloads.', draw: bandolier },
+  ];
+})();
+</script>
+<script>
+// The scenes: each look through its whole cycle, zoomed and at game size.
+(function () {
+  const TAU = Math.PI * 2, R = PZ.Rigs, G = R.G, B = PZ.BODIES, LOB = B.bombardier.attack, GAME = 1.4;
+  const clamp = PZ.V.clamp, lerp = PZ.V.lerp;
+  const opt = { speed: 1, skull: 0 };
+  const paints = (U) => ({ enemy: { fill: G(1), detail: G(0), outline: null, lw: 2 * U }, host: { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 * U } });
+
+  function makeEnt(body, x, y, o) {
+    const d = B[body];
+    const e = Object.assign({ id: Math.random(), body, def: d, r: d.r, speed: d.speed, atk: d.attack, x, y, vx: 0, vy: 0, facing: 0, adir: 0, state: 'move', st: 0, cd: 0, rest: 0.9, dist: 0, tx: x, ty: y, shieldHp: 3, shieldMax: 3 }, o);
+    e.anim = R.createAnim(e); return e;
+  }
+  function walk(e, dt, b) {
+    if (Math.hypot(e.tx - e.x, e.ty - e.y) < 12) { e.tx = lerp(b.x0, b.x1, Math.random()); e.ty = lerp(b.y0, b.y1, Math.random()); }
+    const dx = e.tx - e.x, dy = e.ty - e.y, d = Math.hypot(dx, dy) || 1, q = Math.min(1, dt * 6), sp = e.speed * 0.4;
+    e.vx += (dx / d * sp - e.vx) * q; e.vy += (dy / d * sp - e.vy) * q;
+    e.x += e.vx * dt; e.y += e.vy * dt; e.dist += Math.hypot(e.vx, e.vy) * dt;
+    if (Math.hypot(e.vx, e.vy) > 5) e.facing = Math.atan2(e.vy, e.vx);
+  }
+  // the game's cycle: wind up, throw, recover, then the cooldown while it takes the next bomb
+  function cycle(S, e, dt) {
+    e.st += dt;
+    if (e.state === 'move') {
+      if (e.still) e.vx = e.vy = 0; else walk(e, dt, e.area);
+      if (e.cd > 0) e.cd = Math.max(0, e.cd - dt * S.hurry); else if ((e.rest -= dt) <= 0) { e.state = 'windup'; e.st = 0; if (e.still) e.turn = e.facing + (Math.random() < 0.5 ? -1 : 1) * (0.5 + Math.random()); }
+      return;
+    }
+    e.vx = e.vy = 0;
+    if (e.state === 'windup') {
+      const q = S.target && S.target !== e ? S.target : null;
+      e.facing = e.adir = q ? Math.atan2(q.y - e.y, q.x - e.x) : e.turn;
+      if (e.st < LOB.windup) return;
+      const c = Math.cos(e.facing), s = Math.sin(e.facing), L = q ? Math.min(LOB.range, Math.hypot(q.x - e.x, q.y - e.y)) : 110;
+      S.bombs.push({ x0: e.x, y0: e.y, x: e.x + c * L, y: e.y + s * L, t: 0, P: e.P, rim: !!q });
+      e.state = 'strike'; e.st = 0;
+    } else if (e.state === 'strike' && e.st > LOB.strike) { e.state = 'recover'; e.st = 0; }
+    else if (e.state === 'recover' && e.st > LOB.recover) { e.state = 'move'; e.st = 0; e.cd = LOB.cd; e.rest = 0.9; }
+  }
+  function step(S, dt) {
+    for (const e of S.ents) {
+      if (e.look) cycle(S, e, dt); else walk(e, dt, e.area);
+      for (const o of S.ents) if (o !== e) { const dx = e.x - o.x, dy = e.y - o.y, d = Math.hypot(dx, dy) || 1, m = e.r + o.r + 10; if (d < m) { e.x += dx / d * (m - d) * 0.3; e.y += dy / d * (m - d) * 0.3; } }
+      R.updateAnim(e.anim, e, e.x, e.y, dt);
+    }
+    for (let i = S.bombs.length - 1; i >= 0; i--) { const b = S.bombs[i]; b.t += dt; if (b.t > LOB.fly + 0.35) S.bombs.splice(i, 1); }
+  }
+  // placed as Rigs.draw places a rig
+  function drawOne(ctx, e, U) {
+    if (!e.look || !e.look.draw) { R.draw(ctx, e.anim, e, e.P, U); return; }
+    const a = e.anim, s = a.stretch.y;
+    ctx.save(); ctx.translate(a.x, a.y + a.bob);
+    ctx.rotate(a.axis); ctx.scale(s, 1 / Math.max(0.6, s)); ctx.translate(a.off.y, 0); ctx.rotate(-a.axis); ctx.rotate(a.facing.y + a.lean.y);
+    ctx.lineJoin = 'round'; e.look.draw(ctx, e.r, e.P, a, e); ctx.restore();
+  }
+  function draw(S) {
+    const ctx = S.ctx, k = S.dpr * S.scale;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = G(0); ctx.fillRect(0, 0, S.c.width, S.c.height);
+    ctx.setTransform(k, 0, 0, k, S.ox * S.dpr, S.oy * S.dpr);
+    for (const b of S.bombs) if (b.rim) { ctx.strokeStyle = G(0.7); ctx.lineWidth = 1.5 / S.scale; ctx.beginPath(); ctx.arc(b.x, b.y, B.bomb.attack.R, 0, TAU); ctx.stroke(); }
+    for (const e of S.ents) drawOne(ctx, e, 1 / S.scale);
+    for (const b of S.bombs) {
+      const q = clamp(b.t / LOB.fly, 0, 1), h = 4 * q * (1 - q);
+      ctx.globalAlpha = clamp((LOB.fly + 0.35 - b.t) / 0.35, 0, 1);
+      R.bomb(ctx, lerp(b.x0, b.x, q), lerp(b.y0, b.y, q) - h * 64, B.bomb.r * (1 + 0.3 * h), b.P, Math.sin(q * TAU) * 0.5, !b.P.outline, 1, b.t);
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  const scenes = [], el = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text) n.textContent = text; return n; };
+  function scene(w, h, scale, o) {
+    const c = document.createElement('canvas'), dpr = window.devicePixelRatio || 1;
+    c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); c.style.width = w + 'px'; c.style.height = h + 'px';
+    const S = Object.assign({ c, dpr, ctx: c.getContext('2d'), scale, ox: 0, oy: 0, ents: [], bombs: [], target: null, hurry: 1 }, o);
+    scenes.push(S); return S;
+  }
+  for (const look of LOOKS) {
+    const n = el('div', 'card'), zooms = el('div', 'zooms');
+    n.append(el('h2', '', look.name), el('p', '', look.desc), zooms); document.getElementById('grid').append(n);
+    ['enemy', 'host'].forEach((who, i) => {
+      const S = scene(276, 210, 3, { ox: 138, oy: 105 });
+      S.ents.push(makeEnt('bombardier', 0, 0, { still: true, look, P: paints(1 / 3)[who], facing: i ? 2.6 : 0.5, rest: 0.8 + i * 1.5 })); zooms.append(S.c);
+    });
+    n.append(el('div', 'lbl', 'enemy · your host (zoomed ×3)'));
+    const S = scene(560, 300, GAME), P = paints(1 / GAME), W = 560 / GAME, H = 300 / GAME, all = { x0: 130, x1: W - 30, y0: 30, y1: H - 30 };
+    const you = makeEnt('bombardier', 330, 130, { look, P: P.host, area: { x0: 250, x1: W - 35, y0: 45, y1: H - 35 }, rest: 2 }); // (yours throws ahead of it)
+    you.turn = Math.PI * 0.9; S.target = you;
+    S.ents.push(makeEnt('bombardier', 60, 70, { look, P: P.enemy, area: { x0: 35, x1: 130, y0: 35, y1: H - 35 } }), you);
+    for (const [b, x, y] of [['rat', 180, 60], ['archer', 160, 160], ['digger', 230, 100], ['bomb', 240, 180]]) S.ents.push(makeEnt(b, x, y, { P: P.enemy, area: all }));
+    n.append(S.c, el('div', 'lbl', 'game size, with a Rat, an Archer, a Gravedigger and a Bomb; the dark one is you'));
+  }
+
+  const bar = document.getElementById('bar');
+  for (const [label, key, choices] of [['Speed', 'speed', [['×1', 1], ['×½', 0.5], ['×¼', 0.25], ['stop', 0]]], ['  Head', 'skull', [['hood', 0], ['skull', 1]]]]) {
+    const g = el('span', '', label + ' '), bs = []; g.style.marginRight = '26px';
+    for (const [text, v] of choices) { const b = el('button', opt[key] === v ? 'on' : '', text); b.onclick = () => { opt[key] = v; HEAD.skull = !!opt.skull; bs.forEach((q) => { q.className = q === b ? 'on' : ''; }); }; bs.push(b); g.append(b); }
+    bar.append(g);
+  }
+  let last = performance.now();
+  function tick(now) {
+    const dt = clamp((now - last) / 1000, 0, 0.05) * opt.speed; last = now;
+    for (const S of scenes) { if (dt > 0) step(S, dt); draw(S); }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

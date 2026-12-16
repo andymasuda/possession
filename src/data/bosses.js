@@ -109,25 +109,25 @@
     e.angry = true;
     PZ.Game.ev(s, 'bossphase', { x: e.x, y: e.y, r: e.r, id: e.id, phase, title, sub });
   }
-  // begin a scripted boss attack (an exposed soul makes it strike faster, as every enemy does)
+  // begin a scripted boss attack
   function bossBegin(s, e, atk, pattern) {
     const p = s.player;
     e.atk = atk; e.pattern = pattern;
-    const frenzy = p.body === 'spirit' ? PZ.Game.frenzy(s) : 1;
-    PZ.Game.beginAttack(s, e, Math.atan2(p.y - e.y, p.x - e.x), frenzy);
+    PZ.Game.beginAttack(s, e, Math.atan2(p.y - e.y, p.x - e.x));
   }
 
+  const motherWm = (s) => s.bal.windupMulByAct[1] * s.bal.motherWindupMul;
   // the Mother's lurch, unlocked when she screams: she throws her whole bulk along a line. It leads its aim
   // (where you are going, not where you are), so circling her doesn't dodge it.
   function lurchAtk(s) {
-    return { kind: 'dash', dist: 300, width: 30, windup: 1.05 * s.bal.windupMulByAct[1], strike: 0.38, recover: 0.7, cd: 1.6, dmg: 2, knock: 380, pierce: true, lead: 0.35, turn: 4.0 };
+    return { kind: 'dash', dist: 300, width: 30, windup: 1.05 * motherWm(s), strike: 0.38, recover: 0.7, cd: 1.6, dmg: 2, knock: 380, pierce: true, lead: 0.35, turn: 4.0 };
   }
   // once she screams, any attack may be a lurch; dodging her blast by hugging her makes it likelier each time
   const LURCH = { chance: 0.3, perCloseBlast: 0.25, max: 0.85 };
 
   function ringAtk(s) {
     // longer than her close blast: escaping the band takes more travel than escaping the blast
-    return { kind: 'ring', r0: 105, r1: 280, windup: 1.35 * s.bal.windupMulByAct[1], strike: 0.12, recover: 0.6, cd: 1.6, dmg: 2, knock: 320 };
+    return { kind: 'ring', r0: 105, r1: 280, windup: 1.35 * motherWm(s), strike: 0.12, recover: 0.6, cd: 1.6, dmg: 2, knock: 320 };
   }
 
   // ------------------------------------------------------------------ act 2: the Reaper (Waking) & the Widow (Still)
@@ -146,7 +146,7 @@
       case 'sweep': return { kind: 'arc', R: 118, half: 80 * Math.PI / 180, windup: 0.95 * wm, strike: 0.12, recover: 0.45, cd: 1.1, dmg: 2, knock: 320, lunge: 30 };
       case 'charge': return { kind: 'dash', dist: 340, width: 22, windup: 1.0 * wm, strike: 0.26, recover: 0.5, cd: 1.1, dmg: 2, knock: 300 };
       // after a charge (never the fight's first), if you're close: a full turn of the scythe
-      case 'reap': return { kind: 'arc', R: 150, half: Math.PI, windup: 0.55 * wm, strike: 0.14, recover: 0.6, cd: 1.2, dmg: 2, knock: 360, lunge: 0 };
+      case 'reap': return { kind: 'arc', R: 150, half: Math.PI, windup: Math.max(s.bal.reapMinWindup, 0.55 * wm), strike: 0.14, recover: 0.6, cd: 1.2, dmg: 2, knock: 360, lunge: 0 };
       // wounded, from range: a crescent of wide blades
       case 'wave': return { kind: 'shot', count: 5, spread: 0.24, range: 720, projSpeed: 320, projR: 11, windup: 0.9 * wm, strike: 0.05, recover: 0.35, cd: 1.6, dmg: 2, knock: 220 };
     }
@@ -154,8 +154,7 @@
   function wakingBegin(s, e, name) {
     const p = s.player;
     e.atk = wakingAtk(s, e, name); e.pattern = name;
-    const frenzy = p.body === 'spirit' ? PZ.Game.frenzy(s) : 1;
-    PZ.Game.beginAttack(s, e, Math.atan2(p.y - e.y, p.x - e.x), frenzy);
+    PZ.Game.beginAttack(s, e, Math.atan2(p.y - e.y, p.x - e.x));
   }
   function wakingUpdate(s) {
     const e = s.bossUnits[0], p = s.player;
@@ -813,7 +812,7 @@
     if (s.act === 1) {
       const m = s.bossUnits[0];
       if (!m.alive) return;
-      if (!m.blastAtk) { m.blastAtk = m.atk; m.ringAtk = ringAtk(s); m.lurchAtk = lurchAtk(s); }
+      if (!m.blastAtk) { m.blastAtk = Object.assign({}, m.atk, { windup: B.mother.attack.windup * motherWm(s) }); m.ringAtk = ringAtk(s); m.lurchAtk = lurchAtk(s); }
       if (m.phase === 1 && m.hp <= m.maxHp / 2) {
         m.phase = 2;
         phaseTurn(s, m, 2, 'SHE SCREAMS', 'she lunges at you now');
@@ -868,5 +867,5 @@
   }
 
   PZ.Bosses = { INTRO, introFor, introId, setup, update, updateStill, allDead, onBossDeath, parried, crawl, label, hint, bar, focus, tileOf, hallSetup, hallUpdate, NAMES, SUBTITLES, DESCS, GRAB, BLINK, WATCH, KING, DECREES,
-    phaseTurn, kingBegin, kingStrike, kingStrikeEnd, hazardsUpdate }; // (the last five: the Necromancer's champions fight with the King's patterns)
+    wakingBegin, phaseTurn, kingBegin, kingStrike, kingStrikeEnd, hazardsUpdate }; // (the last five: the Necromancer's champions fight with the King's patterns)
 })();

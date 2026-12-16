@@ -114,7 +114,7 @@
         if (!d.length) return;
         const id = pol.draft(run, d, kind);
         if (id) { PZ.Run.takePerk(run, id); log('  ' + (kind === 'relic' ? 'relic' : 'gift') + ': <b>' + pname(id) + '</b> <span class="dim">(of ' + d.map(pname).join(', ') + ')</span>'); }
-        else { run.essence += run.bal.skipDraftEssence; log('  gift skipped for essence', 'dim'); }
+        else { PZ.Run.skipDraft(run); log('  gift skipped for essence', 'dim'); }
       };
       const takeDoor = () => {
         const doors = PZ.Run.makeDoors(run);

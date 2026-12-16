@@ -85,16 +85,48 @@ const bossFloor = (floor, body) => {
   check('  but not for long: after ' + BASE.parryHold + ' s it is refused', has(ev2, 'toostill') && !has(ev2, 'parry'));
 }
 
-// ---------------------------------------------------------------- frenzy
+// ---------------------------------------------------------------- frenzy: a spirit is attacked more often, never faster
 {
-  const ratio = (floor, type, perk) => {
-    const r = PZ.Run.newRun('fz', 0); r.floor = floor; r.nextType = type;
-    const s = PZ.Run.beginFloor(r); if (perk) { PZ.Run.takePerk(r, perk); s.mods = r.mods; }
-    return G.frenzy(s);
+  // world seconds from the start of a wind-up (chosen by the enemy itself) to its strike
+  const wind = (who, body, dx, act) => {
+    const s = setup(who); s.act = act;
+    const e = enemy(s, body, dx, 0), evs = []; e.cd = 0;
+    let from = null, to = null;
+    run(s, () => { s.player.invuln = 1; return {}; }, () => { if (from === null && e.state === 'windup') from = s.t; if (from !== null && e.state !== 'windup') to = s.t; return to !== null; }, 900, evs);
+    return to === null ? NaN : to - from;
   };
-  check('against a bare spirit wind-ups are shorter; less so on act I\'s floors', ratio(2, 'combat') === BASE.frenzyMulAct1 && ratio(6, 'combat') === BASE.frenzyMul, ratio(2, 'combat') + ' / ' + ratio(6, 'combat'));
-  check('  (not before the Mother)', ratio(4, 'boss') === BASE.frenzyMul);
-  check('  Calm Dead takes a third of it back', Math.abs(1 - ratio(6, 'combat', 'calm') - (1 - BASE.frenzyMul) * 2 / 3) < 1e-9, ratio(6, 'combat', 'calm').toFixed(3));
+  for (const [body, dx] of [['rat', 45], ['hound', 120], ['archer', 300], ['brute', 80]]) {
+    const r = [1, 2, 3].map((act) => [wind('brute', body, dx, act), wind('spirit', body, dx, act)]);
+    check('the ' + body + ' winds up for as long against a spirit as against a host', r.every(([h, sp]) => Math.abs(h - sp) < 0.02), r.map((x) => x.map((v) => v.toFixed(2)).join('/')).join('  '));
+  }
+  const boss = (who, floor, start) => { const s = bossFloor(floor, who), e = start(s); return e.atk.windup * e.wmul; };
+  const king = (s) => { const h = G.makeEntity(s, 'kingRisen', 300, 400, 'enemy'); h.scripted = true; PZ.Bosses.kingBegin(s, h, 'cleave'); return h; };
+  const reap = (s) => { const w = s.bossUnits.find((u) => u.body === 'waking'); w.enraged = true; PZ.Bosses.wakingBegin(s, w, 'reap'); return w; };
+  check('  the Reaper\'s spin always outlasts the glint, even enraged', boss('spirit', 8, reap) > BASE.parryCueLead, boss('spirit', 8, reap).toFixed(2) + ' s');
+  check('  so does a boss', boss('brute', 12, king) === boss('spirit', 12, king), boss('spirit', 12, king).toFixed(2) + ' s');
+}
+{
+  // how much of a cooldown runs off in a world second
+  const rate = (who, body, perk) => {
+    const s = setup(who); if (perk) grant(s, perk);
+    const e = enemy(s, body, 500, 0), t0 = s.t;
+    run(s, null, () => s.t - t0 >= 1, 600);
+    return (99 - e.cd) / (s.t - t0);
+  };
+  const near = (a, b) => Math.abs(a - b) < 0.01;
+  check('while you are a spirit, enemy cooldowns run ' + BASE.spiritCdRate + ' times as fast', near(rate('brute', 'hound'), 1) && near(rate('spirit', 'hound'), BASE.spiritCdRate), rate('spirit', 'hound').toFixed(2));
+  check('  (a Caller\'s doesn\'t: its Rats keep their pace)', near(rate('spirit', 'caller'), 1));
+  check('  nor any, with Calm Dead', near(rate('spirit', 'hound', 'calm'), 1));
+  // attackers at once: a ring of Brutes, all ready
+  const most = (who, perk) => {
+    const s = setup(who); if (perk) grant(s, perk);
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2, e = enemy(s, 'brute', Math.cos(a) * 95, Math.sin(a) * 95); e.cd = 0; }
+    let n = 0;
+    run(s, () => { s.player.invuln = 1; return {}; }, () => { n = Math.max(n, s.entities.filter((e) => e.alive && e.team === 'enemy' && (e.state === 'windup' || e.state === 'strike')).length); return s.t > 0.6; }, 600);
+    return n;
+  };
+  const cap = BASE.maxAttackersBase + 1;
+  check(BASE.spiritAttackers + ' more enemies attack a spirit at once; not with Calm Dead', most('brute') === cap && most('spirit') === cap + BASE.spiritAttackers && most('spirit', 'calm') === cap, [most('brute'), most('spirit'), most('spirit', 'calm')].join(' / '));
 }
 
 // ---------------------------------------------------------------- deaths with a name
@@ -172,7 +204,7 @@ const bossFloor = (floor, body) => {
   const r = PZ.Run.newRun('ward', 0);
   check('Ward is a relic: never in a draft or a shrine', PZ.PERK_BY_ID.ward.rarity === 'relic' && PZ.RELICS.some((p) => p.id === 'ward') && !PZ.PERKS.some((p) => p.id === 'ward'));
   PZ.Run.takePerk(r, 'marked');
-  check('Marked adds 2 elites; Thin Veil takes a second off husks', r.mods.extraElites === 2 && (PZ.Run.takePerk(r, 'thinveil'), r.mods.huskTimeAdd === -1));
+  check('Marked adds 2 elites; Thin Veil takes 1.25 s off husks', r.mods.extraElites === 2 && (PZ.Run.takePerk(r, 'thinveil'), r.mods.huskTimeAdd === -1.25));
 }
 
 // ---------------------------------------------------------------- the ossuary

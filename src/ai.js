@@ -75,7 +75,7 @@
     if (e.colHit) ai.millT = 0; // bumped a wall: pick another spot
   }
 
-  const LOCK = { arc: 0.65, dash: 0.7, shot: 0.75, hook: 0.75, blast: 0, detonate: 0, summon: 0, ring: 0, cast: 0 };
+  const LOCK = { arc: 0.65, dash: 0.7, shot: 0.75, hook: 0.75, blast: 0, detonate: 0, summon: 0, ring: 0, cast: 0, lob: 0.75 };
 
   function inRange(e, t, d) {
     const a = e.atk;
@@ -88,6 +88,7 @@
       case 'ring': return d <= a.r1 * 0.85 && d >= a.r0 * 0.6;
       case 'detonate': return d <= a.R * 0.55;
       case 'summon': return d <= 750;
+      case 'lob': return d <= a.range * 0.95; // (over pillars: it needs no line to you)
     }
     return false;
   }
@@ -129,7 +130,8 @@
         } else {
           // some attacks lead their aim: they track where you are going (atk.lead seconds ahead), and turn faster
           const lead = e.atk.lead || 0;
-          const want = Math.atan2(t.y + (t.vy || 0) * lead - e.y, t.x + (t.vx || 0) * lead - e.x);
+          const wx = t.x + (t.vx || 0) * lead - e.x, wy = t.y + (t.vy || 0) * lead - e.y, want = Math.atan2(wy, wx);
+          if (e.atk.kind === 'lob') e.lobD = Math.sqrt(wx * wx + wy * wy); // how far to throw
           const d = V.angDiff(e.adir, want);
           const maxTurn = (e.atk.turn || 2.6) * wdt;
           e.adir += V.clamp(d, -maxTurn, maxTurn);
@@ -153,14 +155,12 @@
     // ---- decide to attack
     if (e.atk && e.cd <= 0 && !e.scripted && inRange(e, t, d)) { // scripted bosses choose their own attacks
       const isToken = e.team === 'enemy' && !e.def.boss && e.body !== 'shade' && !PZ.Game.fooled(s, e); // (a fooled one fights for you: it takes no turn)
-      const maxA = s.bal.maxAttackersBase + s.act;
+      const maxA = s.bal.maxAttackersBase + s.act + (PZ.Game.frenzy(s) ? s.bal.spiritAttackers : 0);
       const needLos = e.atk.kind === 'shot' || e.atk.kind === 'hook' || e.atk.kind === 'dash' || e.atk.kind === 'arc';
       if ((!isToken || s.attackers < maxA) && (!needLos || hasLos(s, e, t))) {
         let ang = Math.atan2(dy, dx);
         if (e.atk.kind === 'summon') ang += e.ai.side * 1.2;
-        // Frenzy: an exposed soul makes enemies strike faster
-        const frenzy = t.isPlayer && t.body === 'spirit' && e.team === 'enemy' ? PZ.Game.frenzy(s) : 1;
-        PZ.Game.beginAttack(s, e, ang, frenzy);
+        PZ.Game.beginAttack(s, e, ang);
         if (isToken) s.attackers++;
         return;
       }
@@ -212,7 +212,7 @@
     mx /= ml; my /= ml;
     if (d < e.r + t.r + 2 && ai.style !== 'kite') speedMul = 0;
 
-    const sp = e.speed * speedMul;
+    const sp = e.speed * speedMul * (ai.pace || 1);
     const tvx = mx * sp, tvy = my * sp;
     const accel = e.def.accel || 0.08;
     const maxDv = (e.speed / accel) * wdt;
