@@ -143,11 +143,11 @@ function makeLegacyBot(s) {
         if ((a.kind === 'shot' || a.kind === 'summon' || a.kind === 'lob') && d < 220 && !s.portalOpen) { gx = p.x - (fightT.x - p.x); gy = p.y - (fightT.y - p.y); }
       }
       // swap to a fresh husk if hurt
-      if (p.hp <= KN.swapAt && s.swapCd <= 0 && !s.mods.noSwap) for (const h of s.husks) if (V.dist(h.x, h.y, p.x, p.y) < 160) { gx = h.x; gy = h.y; inp.possess = true; }
+      if (p.hp <= KN.swapAt && s.swapCd <= 0 && !s.mods.noSwap) for (const h of s.husks) if (V.dist(h.x, h.y, p.x, p.y) < 160 && !(h.own && h.own.hp <= p.hp)) { gx = h.x; gy = h.y; inp.possess = true; }
       // Carrion: while the swap recharges, eat a husk close by (it heals, and brings the next swap sooner)
       if (s.mods.carrion && (s.swapCd > 0 || s.mods.noSwap) && !inp.possess) {
         let eat = null, ed = 120;
-        for (const h of s.husks) { const d = V.dist(h.x, h.y, p.x, p.y); if (!h.start && d < ed) { ed = d; eat = h; } }
+        for (const h of s.husks) { const d = V.dist(h.x, h.y, p.x, p.y); if (!h.start && !h.mine && d < ed) { ed = d; eat = h; } }
         if (eat) { gx = eat.x; gy = eat.y; if (ed < eat.r + p.r + 6) inp.possess = true; }
       }
       // trade up: a much sturdier body within reach
@@ -574,10 +574,10 @@ function makeSmartBot(s) {
         }
       }
       // swap to a fresh husk if hurt
-      if (p.hp <= KN.swapAt && s.swapCd <= 0 && !s.mods.noSwap) for (const h of s.husks) if (V.dist(h.x, h.y, p.x, p.y) < 160) { gx = h.x; gy = h.y; inp.possess = true; }
+      if (p.hp <= KN.swapAt && s.swapCd <= 0 && !s.mods.noSwap) for (const h of s.husks) if (V.dist(h.x, h.y, p.x, p.y) < 160 && !(h.own && h.own.hp <= p.hp)) { gx = h.x; gy = h.y; inp.possess = true; }
       if (s.mods.carrion && p.hp < p.maxHp && s.husks.length > 1 && (s.swapCd > 0 || s.mods.noSwap) && !inp.possess) { // (hurt, and with a husk to spare)
         let eat = null, ed = 120;
-        for (const h of s.husks) { const d = V.dist(h.x, h.y, p.x, p.y); if (!h.start && d < ed) { ed = d; eat = h; } }
+        for (const h of s.husks) { const d = V.dist(h.x, h.y, p.x, p.y); if (!h.start && !h.mine && d < ed) { ed = d; eat = h; } }
         if (eat) { gx = eat.x; gy = eat.y; if (ed < eat.r + p.r + 6) inp.possess = true; }
       }
       if (KN.swapUp && s.swapCd <= 0 && !s.mods.noSwap && !inp.possess && !s.boss) {

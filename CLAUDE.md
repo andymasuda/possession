@@ -16,7 +16,7 @@ itself to `globalThis.PZ`. The tests load the same sim files into Node with `vm.
 
 ## Commands
 ```
-node test/parry.js        # each scenario file: parry, bosses, economy, twins, king, necromancer, deeds, levels, gravedigger, bombardier, intro, rules, synergies
+node test/parry.js        # each scenario file: parry, bosses, economy, twins, king, necromancer, deeds, levels, gravedigger, bombardier, intro, rules, synergies, relics
 node test/sim.js [runs=150] [tier=0]
 ```
 Scenario files print `PASS`/`FAIL` lines and exit nonzero on failure. `test/sim.js` exits nonzero on a

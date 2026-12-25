@@ -825,6 +825,11 @@
             A.echo(ev.kind);
             break;
           }
+          case 'hostleft': // Open Grave: your old host lies down
+            fx.ring(ev.x, ev.y, ev.r, ev.r + 22, 0.3, 2, 0.7, false);
+            fx.burst(ev.x, ev.y, 8, 90, 0.5, 2.5, 0.5, { drag: 4 });
+            A.clang();
+            break;
           case 'crumble':
             A.clang();
             fx.shatter(ev.x, ev.y, ev.r, 0, 0, false, 8);
@@ -1497,7 +1502,7 @@
       // ---- dust
       this.drawDust(ctx, dtW, U);
       // ---- husks
-      this.drawHusks(ctx, s, U);
+      this.drawHusks(ctx, s, alpha, U);
       if (s.raises.length || this.riseRings.length) this.drawRaiseRings(ctx, s, U);
       if (s.raises.length) this.drawThrown(ctx, s, alpha, U, true);
       if (s.necro) this.drawNecroUnder(ctx, s, alpha, U);
@@ -1877,7 +1882,7 @@
       ctx.lineCap = cap;
     }
 
-    drawHusks(ctx, s, U) {
+    drawHusks(ctx, s, alpha, U) {
       const p = s.player;
       // Soul Leap: the husk a leap would take now (aimed with the mouse, or ahead of you with keyboard aim)
       let leap = null;
@@ -1885,6 +1890,7 @@
         const ax = this.aimX !== undefined ? this.aimX : p.x + Math.cos(p.aim || p.facing) * 100, ay = this.aimY !== undefined ? this.aimY : p.y + Math.sin(p.aim || p.facing) * 100;
         leap = PZ.Game.leapTarget(s, p, ax, ay);
       }
+      const hands = PZ.Game.handHusk(s); // Dead Hands: the husk that attacks when you do
       for (const h of s.husks) {
         const vit = h.marked || h.infinite ? 1 : V.clamp(h.t / h.max, 0, 1);
         const age = s.t - (h.born || 0);
@@ -1896,37 +1902,50 @@
         const he = this.huskE || (this.huskE = { body: 'rat', def: null, state: 'move', atk: null, vx: 0, vy: 0, dist: 0 });
         he.body = h.body; he.def = PZ.BODIES[h.body];
         const lum = (h.marked ? 0.55 : 0.25 + 0.42 * vit) * fadeIn;
-        PZ.Rigs.draw(ctx, a, he, { fill: G(lum), detail: G(0), outline: h.marked ? G(0.9) : null, lw: 1.5 * U }, U);
-        if (h.elite === 'royal') PZ.Rigs.drawCrown(ctx, h.x, h.y - h.r - 16 + Math.sin(this.time * 4) * 2, 15, G(Math.min(1, lum + 0.4)), G(0), 1.5 * U);
+        // Open Grave: the host you left is black, as all on your side are, but dimmer than the one you wear
+        // (Dead Hands: a husk in its attack is drawn with the living, as any body is: drawEntities)
+        const acts = h.hand && (PZ.Game.handBusy(h) || h.hand.hookOut);
+        if (!acts) PZ.Rigs.draw(ctx, a, he, h.mine ? { fill: G(0), detail: G(0.6), outline: G(0.6), lw: 2 * U } : { fill: G(lum), detail: G(0), outline: h.marked ? G(0.9) : null, lw: 1.5 * U }, U);
+        if (!acts && h.elite === 'royal') PZ.Rigs.drawCrown(ctx, h.x, h.y - h.r - 16 + Math.sin(this.time * 4) * 2, 15, G(Math.min(1, lum + 0.4)), G(0), 1.5 * U);
+        // (a husk in its attack moves: what is drawn around it keeps to its body, which is drawn between steps)
+        const hx = acts ? V.lerp(h.hand.px, h.hand.x, alpha) : h.x, hy = acts ? V.lerp(h.hand.py, h.hand.y, alpha) : h.y;
         // vitality ring
         ctx.lineWidth = 2 * U;
         ctx.strokeStyle = G(0.95);
         if (!h.marked && !h.infinite) {
-          if (TAU * vit * (h.r + 12) > 1.5) { ctx.beginPath(); ctx.arc(h.x, h.y, h.r + 12, -Math.PI / 2, -Math.PI / 2 + TAU * vit); ctx.stroke(); } // (no zero-length arc: see the rot ring)
+          if (TAU * vit * (h.r + 12) > 1.5) { ctx.beginPath(); ctx.arc(hx, hy, h.r + 12, -Math.PI / 2, -Math.PI / 2 + TAU * vit); ctx.stroke(); } // (no zero-length arc: see the rot ring)
           else if (h.kept) { // Mirror: spent, but it stays (a dim, still dashed ring)
             ctx.strokeStyle = G(0.45); ctx.setLineDash([3 * U, 6 * U]);
-            ctx.beginPath(); ctx.arc(h.x, h.y, h.r + 12, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+            ctx.beginPath(); ctx.arc(hx, hy, h.r + 12, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
             ctx.strokeStyle = G(0.95);
           }
           // hp preview pips
-          const mx = PZ.BODIES[h.body].hp;
-          const hp = s.mods.hunger ? mx : Math.max(1, Math.ceil(mx * vit)); // (Hunger: it wakes whole however faded)
-          this.pips(ctx, h.x, h.y + h.r + 22, hp, mx, U, 0.95);
+          const mx = h.own ? h.own.maxHp : PZ.BODIES[h.body].hp;
+          const hp = h.own ? PZ.Game.ownHp(h) : s.mods.hunger ? mx : Math.max(1, Math.ceil(mx * vit)); // (Hunger: it wakes whole however faded)
+          this.pips(ctx, hx, hy + h.r + 22, hp, mx, U, 0.95);
+        } else if (h.mine) { // (it doesn't fade: no ring)
+          this.pips(ctx, hx, hy + h.r + 22, h.own.hp, h.own.maxHp, U, 0.95);
         } else {
           ctx.setLineDash([4 * U, 5 * U]); ctx.lineDashOffset = -this.time * 12 * U;
-          ctx.beginPath(); ctx.arc(h.x, h.y, h.r + 14, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+          ctx.beginPath(); ctx.arc(hx, hy, h.r + 14, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+        }
+        if (h === hands && !acts) { // a notch that points where it will attack: at your cursor
+          const R = h.r + 14, c = Math.cos(h.facing), sn = Math.sin(h.facing);
+          ctx.fillStyle = G(1); ctx.beginPath();
+          ctx.moveTo(hx + c * (R + 11), hy + sn * (R + 11)); ctx.lineTo(hx + c * (R + 1) - sn * 6, hy + sn * (R + 1) + c * 6); ctx.lineTo(hx + c * (R + 1) + sn * 6, hy + sn * (R + 1) - c * 6);
+          ctx.closePath(); ctx.fill();
         }
         if (h.start || (h.marked && !h.infinite) || (h.marked && s.type === 'ossuary')) {
-          this.fx.label(ctx, PZ.BODIES[h.body].name.toUpperCase(), 11, h.x, h.y + h.r + 32, 1, U, 400);
+          this.fx.label(ctx, PZ.BODIES[h.body].name.toUpperCase(), 11, hx, hy + h.r + 32, 1, U, 400);
         }
         // swap prompt: over the husk you touch, or with Soul Leap over the one a leap would take
         // (Carrion: while the swap recharges, or always under Tether, E on the husk you touch eats it: a white
         // E box with a bite out of its corner, the countdown small beside it)
-        const touch = p.alive && p.body !== 'spirit' && V.dist(p.x, p.y, h.x, h.y) < h.r + p.r + 6;
+        const touch = p.alive && p.body !== 'spirit' && V.dist(p.x, p.y, hx, hy) < h.r + p.r + 6;
         const bare = p.body === 'spirit'; // (Soul Leap as a spirit: no cooldown, whatever the nature)
-        const ready = bare || (s.swapCd <= 0 && !s.mods.noSwap), eat = touch && !ready && s.mods.carrion && !h.start;
+        const ready = bare || (s.swapCd <= 0 && !s.mods.noSwap), eat = touch && !ready && s.mods.carrion && !h.start && !h.mine;
         if ((leap ? h === leap : touch) && (eat || bare || !s.mods.noSwap)) {
-          const bx = h.x, by = h.y - h.r - 26, light = ready || eat;
+          const bx = hx, by = hy - h.r - 26, light = ready || eat;
           ctx.save(); ctx.translate(bx, by);
           ctx.strokeStyle = G(1); ctx.lineWidth = 1.5 * U;
           ctx.fillStyle = light ? G(1) : '#000';
@@ -2415,6 +2434,7 @@
       // the Necromancer's procession is drawn as one thing at its depth: its carriers, the palanquin, him on it
       const N = s.necro, pal = N && N.phase === 1 ? N.pal : null;
       for (const e of s.entities) if (e.alive && !e.hidden && !(pal && (e.carrier !== undefined || e === N.unit))) list.push(e);
+      if (s.mods.deadHands) for (const h of s.husks) if (h.hand && (PZ.Game.handBusy(h) || h.hand.hookOut)) list.push(h.hand); // a husk in its attack
       if (pal) { PAL_MARK.y = pal.y; list.push(PAL_MARK); }
       list.sort(byY);
       // purge dead anims
@@ -2654,8 +2674,8 @@
         } else {
           P = flash ? { fill: G(1), detail: G(0), outline: G(1), lw: 2.4 * U } : { fill: G(0), detail: G(1), outline: G(blink ? 0.45 : 1), lw: 2.4 * U };
         }
-      } else if (e.team === 'ally' || PZ.AI.turned(s, e)) {
-        // black: it isn't after you (a blow of its can still catch you). Your raised allies, and any enemy turned on its
+      } else if (e.team === 'ally' || e.hand || PZ.AI.turned(s, e)) {
+        // black: it isn't after you (a blow of its can still catch you). Your raised allies, a husk in its attack (Dead Hands), and any enemy turned on its
         // own: fooled, provoked, parried or lured. Asked every frame, so it is white again the moment it turns back.
         P = flash ? { fill: G(1), detail: G(0), outline: G(1), lw: 1.6 * U } : { fill: G(0), detail: G(0.9), outline: G(0.9), lw: 1.6 * U };
       } else if (e.body === 'shade') {

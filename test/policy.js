@@ -22,6 +22,7 @@ const PRIOR = {
   // relics: the older measurement, each granted alone
   eternal: 1.82, lantern: 1.04, mirror: 0.94, throes: 0.93, heart: 0.89, thorns: 0.87, millstone: 0.66,
   knell: 0.57, pallbearer: 0.46, echo: 0.31, legion: 0.1,
+  deadhands: 0.9, opengrave: 0.8, // (guesses: not measured yet)
   // curses: all mild for the bot; kept negative, so a bargain is still weighed as a cost
   marked: -0.1, leaden: -0.1, hollowbones: -0.1, baresoul: -0.1, hungryrot: -0.13, heavy: -0.24, brittle: -0.26,
   thinveil: -0.35,

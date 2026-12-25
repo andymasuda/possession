@@ -64,6 +64,7 @@
       if (e.enraged) { o.windup *= 0.7; o.cd *= 0.7; }
     }
     if (e.scale && o.R) o.R *= e.scale;
+    if ((e.hand || e.byHand) && o.dmg) o.dmg = s.bal.handsDmg; // Dead Hands
     e.atk = o;
   }
 
@@ -156,7 +157,7 @@
       ev(s, 'clang', { x: t.x, y: t.y, id: t.id, ward: true, necro: true });
       return false;
     }
-    if (t.royalWard && !opts.lance && !(src && src.royal && (src.isPlayer || src.team === 'ally' || src.provokeT > 0))) {
+    if (t.royalWard && !opts.lance && !(src && src.royal && (src.isPlayer || src.hand || src.team === 'ally' || src.provokeT > 0))) {
       ev(s, 'clang', { x: t.x, y: t.y, id: t.id, ward: true });
       return false;
     }
@@ -251,7 +252,7 @@
     if (!t.def.boss && t.state === 'windup' && t.team === 'enemy') { t.state = 'recover'; t.st = 0; }
     t.asleep = false;
     const big = amount >= 2 || t.hp <= 0;
-    const involvesPlayer = t.isPlayer || byP || byAlly;
+    const involvesPlayer = t.isPlayer || byP || byAlly || !!(src && src.hand);
     if (involvesPlayer) s.hitStop = Math.max(s.hitStop, big ? s.bal.hitStopBig : s.bal.hitStop);
     ev(s, 'hit', {
       x: t.x, y: t.y, dirx, diry, amount, bonus: Math.max(0, amount - base), id: t.id, big, player: t.isPlayer, byPlayer: byP,
@@ -351,7 +352,7 @@
     }
     if (e.team === 'ally') {
       if (e.thrownBy && e.state === 'move') e.strikeBonus = (e.retaliateReady ? 2 : 0) + (e.spiteReady ? s.mods.spite : 0); // (killed before its attack: it explodes with what it has readied)
-      if (e.thrownBy && !e.noDeathBlast) blast(s, e.x, e.y, e.atk.R, e.atk.dmg, e.atk.knock, e, 'player', e.id, { atk: true, hitsYou: true }); // a Bomb you threw
+      if (e.thrownBy && !e.noDeathBlast) blast(s, e.x, e.y, e.atk.R, e.atk.dmg, e.atk.knock, e, 'player', e.id, { atk: !e.byHand, sized: true, hitsYou: true }); // a Bomb you threw
       if (soul(e) && m.deathThroes && e.atk && !e.thrownBy && cause !== 'its own blast') deathThroes(s, e);
       if (soul(e) && m.haunt) blast(s, e.x, e.y, 110, m.haunt, 260, e, 'player', e.id);
       return;
@@ -381,7 +382,7 @@
     }
     if (e.body !== 'shade') s.stats.kills++;
     if (byPlayer && m.knell) knellCount(s);
-    if (src && src.alive && src.def.healOnKill) { src.hp = Math.min(src.maxHp, src.hp + src.def.healOnKill); ev(s, 'heal', { id: src.id, x: src.x, y: src.y }); }
+    if (src && src.alive && src.def.healOnKill && !src.hand) { src.hp = Math.min(src.maxHp, src.hp + src.def.healOnKill); ev(s, 'heal', { id: src.id, x: src.x, y: src.y }); }
     // Gorge: any kill of yours counts, and heals the host you wear now (with none, the heal waits for your next kill in one)
     if (byPlayer && m.gorge) {
       s.gorgeCount++;
@@ -429,7 +430,7 @@
 
   function makeHusk(s, e, src) {
     const m = s.mods;
-    const fromPlayer = !!(src && (src.isPlayer || src.team === 'ally'));
+    const fromPlayer = !!(src && (src.isPlayer || src.hand || src.team === 'ally'));
     let t = Math.max(1, s.bal.huskTime + m.huskTimeAdd + (fromPlayer ? m.ownHuskAdd : -m.foreignHuskSub));
     if (e.elite === 'fleeting') t = Math.min(t, 1); // Fleeting: grab it now or never
     if (e.elite === 'royal') t = Math.max(t, 6); // a royal body waits for you a while: the court is your key
@@ -483,6 +484,7 @@
     s.hostFloors = 0;
     s.prevBody = host.body;
     s.prevElite = host.elite;
+    fadeOwn(s);
     ev(s, 'eject', { x: host.x, y: host.y, id: sp.id, hostId: host.id, body: host.body });
     if (s.startPhase === false && s.run) s.run.chain.push('✕');
   }
@@ -627,14 +629,31 @@
   function pallbearer(s, old) {
     const a = makeEntity(s, old.body, old.x, old.y, 'ally', { facing: old.facing });
     a.maxHp = old.maxHp; a.hp = old.hp; a.summoned = true; a.pallT = s.bal.pallbearerTime; a.cd = 0.4; a.speed = old.speed;
+    a.hostElite = old.elite; a.hostWarded = old.warded; // (for Open Grave's husk: it fights without them)
     a.px = old.px; a.py = old.py;
     computeAtk(s, a);
     ev(s, 'pallrise', { x: a.x, y: a.y, id: a.id, from: old.id, body: a.body });
   }
   function pallCrumble(s, a) {
     a.alive = false;
-    ev(s, 'crumble', { x: a.x, y: a.y, id: a.id, body: a.body, facing: a.facing, r: a.r });
+    if (s.mods.openGrave) { leaveHost(s, a); if (s.player.body === 'spirit') fadeOwn(s); } // Open Grave: its fight over, it lies down where it stands
+    else ev(s, 'crumble', { x: a.x, y: a.y, id: a.id, body: a.body, facing: a.facing, r: a.r });
     if (s.mods.haunt) blast(s, a.x, a.y, 110, s.mods.haunt, 260, a, 'player', a.id);
+  }
+  // Open Grave: the host you swap out of stays as a husk with the HP it had (h.own: what it takes back when you return
+  // to it). It doesn't fade while you have a host and it is your last one; after that it fades as any husk does.
+  function fadeOwn(s) {
+    for (const h of s.husks) if (h.mine) { h.mine = h.infinite = false; h.t = h.max = Math.max(1, s.bal.huskTime + s.mods.huskTimeAdd); }
+  }
+  function leaveHost(s, old) {
+    fadeOwn(s);
+    const ally = !old.isPlayer;
+    s.husks.push({
+      id: s.nextId++, body: old.body, elite: ally ? old.hostElite : old.elite, x: old.x, y: old.y, facing: old.facing, r: B[old.body].r,
+      t: s.bal.huskTime, max: s.bal.huskTime, infinite: true, kept: !!(s.mods.mirror && s.bal.mirrorFades), marked: false, born: 0, mine: true,
+      own: { hp: old.hp, maxHp: old.maxHp, warded: !!(ally ? old.hostWarded : old.warded), noRot: !!old.noRot },
+    });
+    ev(s, 'hostleft', { x: old.x, y: old.y, id: old.id, body: old.body, r: old.r });
   }
   // Carrion: while the swap recharges, a host eats the husk instead: +1 HP, and the recharge is shorter
   function devour(s, p, h) {
@@ -658,9 +677,11 @@
   }
 
   function huskVitality(h) {
-    if (h.marked || h.infinite) return 1;
-    return V.clamp(h.t / h.max, 0, 1);
+    const v = h.marked || h.infinite ? 1 : V.clamp(h.t / h.max, 0, 1);
+    return h.own ? Math.min(v, h.own.hp / h.own.maxHp) : v;
   }
+  // the HP a host you left (Open Grave) wakes with: what it had, or less once it fades
+  function ownHp(h) { return Math.max(1, Math.min(h.own.hp, Math.ceil(h.own.maxHp * (h.infinite ? 1 : V.clamp(h.t / h.max, 0, 1))))); }
 
   function possess(s, husk) {
     const m = s.mods;
@@ -671,15 +692,16 @@
       s.swapCd = m.swapCdFlat ? Math.min(cd, m.swapCdFlat) : cd;
       s.prevBody = old.body;
       if (m.pallbearer) pallbearer(s, old);
+      else if (m.openGrave) leaveHost(s, old);
       else {
         ev(s, 'crumble', { x: old.x, y: old.y, id: old.id, body: old.body, facing: old.facing, r: old.r });
       }
     }
     old.alive = false;
-    const e = makePlayerHost(s, husk.body, husk.x, husk.y, husk.elite, null);
+    const e = makePlayerHost(s, husk.body, husk.x, husk.y, husk.elite, husk.own || null);
     // a fading husk yields a weaker body
-    e.hp = Math.max(1, Math.ceil(e.maxHp * huskVitality(husk)));
-    if (m.hunger) e.hp = e.maxHp; // Hunger: however faded the husk, it wakes whole
+    e.hp = husk.own ? ownHp(husk) : Math.max(1, Math.ceil(e.maxHp * huskVitality(husk)));
+    if (m.hunger && !husk.own) e.hp = e.maxHp; // Hunger: however faded the husk, it wakes whole
     if (old.body !== 'spirit' && m.haunt && !m.pallbearer) blast(s, old.x, old.y, 110, m.haunt, 260, old, 'player', old.id); // Haunt (now you are in the new host: its kills are that host's)
     e.facing = husk.facing;
     e.px = husk.x; e.py = husk.y;
@@ -741,6 +763,60 @@
     if (e.isPlayer && e.atk.kind === 'lob') e.lobD = e.aimD; // (an enemy's: ai.js)
     useReady(s, e);
     ev(s, 'windup', { id: e.id, x: e.x, y: e.y, ang: dir, kind: e.atk.kind });
+    if (e.isPlayer && s.mods.deadHands) deadHands(s, e);
+  }
+
+  // ---- Dead Hands: the nearest husk within bal.handsRadius attacks when you do, toward your cursor. Its attack is the
+  // real one: the husk gets a stand-in body (h.hand, never in s.entities, so nothing can aim at it or hit it) that runs
+  // the same attack code as a host in that body, so it looks and lands the same, and ends where it ends (a Hound's husk
+  // lies where it pounced to; a Bomb's is gone). It takes the perks that shape attacks (computeAtk; Volley; Riposte), not
+  // the ones that add damage: it deals bal.handsDmg. Its kills are yours.
+  function handHusk(s) {
+    const p = s.player;
+    if (!s.mods.deadHands || !p || !p.alive || p.body === 'spirit') return null;
+    let best = null, bd = s.bal.handsRadius;
+    for (const h of s.husks) {
+      if (h.start || !B[h.body].attack) continue;
+      const d = V.dist(h.x, h.y, p.x, p.y);
+      if (d <= bd) { bd = d; best = h; }
+    }
+    return best;
+  }
+  function handBusy(h) { return !!h.hand && (h.hand.state !== 'move' || h.hand.knockT > 0); }
+  function deadHands(s, p) {
+    const h = handHusk(s);
+    if (!h || handBusy(h) || (h.hand && h.hand.hookOut)) return;
+    const def = B[h.body];
+    if (def.attack.kind === 'summon' && ratsFull(s)) return;
+    const e = h.hand || (h.hand = {
+      id: h.id, body: h.body, def, team: 'player', isPlayer: false, hand: true, royal: h.elite === 'royal',
+      x: h.x, y: h.y, px: h.x, py: h.y, vx: 0, vy: 0, kx: 0, ky: 0, knockT: 0, r: h.r, hp: def.hp, maxHp: def.hp, speed: def.speed,
+      facing: h.facing, state: 'move', st: 0, cd: 0, adir: 0, alive: true, invuln: 0, hitSet: [], wallImpact: 0, slamSrc: null, dist: 0, atk: null,
+    });
+    h.reel = null;
+    e.x = e.px = h.x; e.y = e.py = h.y; e.vx = e.vy = e.kx = e.ky = 0;
+    computeAtk(s, e);
+    const ax = p.x + Math.cos(p.aim) * p.aimD, ay = p.y + Math.sin(p.aim) * p.aimD; // your cursor
+    e.lobD = V.dist(ax, ay, e.x, e.y);
+    beginAttack(s, e, Math.atan2(ay - e.y, ax - e.x));
+  }
+  function updateHands(s, wdt) {
+    for (let i = s.husks.length - 1; i >= 0; i--) {
+      const h = s.husks[i], e = h.hand;
+      if (!handBusy(h)) continue;
+      if (e.state !== 'move') updateAttack(s, e, wdt);
+      if (!e.alive) continue; // (a Bomb's: gone with its explosion)
+      knockMove(s, e, wdt);
+      if (e.state === 'move') e.vx = e.vy = 0;
+      PZ.Physics.move(s, e, 0, 0);
+      h.x = e.x; h.y = e.y; h.facing = e.facing;
+    }
+  }
+  // the husk that would attack now turns to your cursor, in real time, as you do
+  function aimHands(s, dt) {
+    const h = handHusk(s), p = s.player;
+    if (!h || handBusy(h) || p.aim === undefined) return;
+    h.facing = V.lerpAngle(h.facing, Math.atan2(p.y + Math.sin(p.aim) * p.aimD - h.y, p.x + Math.cos(p.aim) * p.aimD - h.x), 1 - Math.exp(-dt * 12));
   }
 
   function spawnProj(s, x, y, ang, speed, r, dmg, team, ownerId, knock) {
@@ -772,7 +848,7 @@
   }
 
   // How many bolts a shot fires (Volley adds two to yours and your allies')
-  function fanCount(s, a, e) { return (a.count || 1) + (carries(e) && s.mods.volley ? 2 : 0); }
+  function fanCount(s, a, e) { return (a.count || 1) + ((carries(e) || e.hand) && s.mods.volley ? 2 : 0); }
 
   function strikeStart(s, e) {
     const a = e.atk;
@@ -791,8 +867,8 @@
             damage(s, t, a.dmg, e, Math.cos(ang), Math.sin(ang), a.knock, { atk: true });
           }
         }
+        if ((carries(e) || e.hand) && s.mods.riposte) riposte(s, e, ox, oy, a);
         if (carries(e)) {
-          if (s.mods.riposte) riposte(s, e, ox, oy, a);
           if (s.mods.echo) s.echoes.push({ t: s.t + 0.3, kind: 'arc', x: ox, y: oy, ang: e.adir, R: a.R, half: a.half, knock: a.knock });
         }
         break;
@@ -847,8 +923,9 @@
       case 'detonate':
         e.noDeathBlast = true;
         // (a Bomb you threw, or Pallbearer's, explodes as yours, for Shrapnel, but like any ally's attack it can hit you)
-        if (carries(e) && !e.isPlayer) blast(s, e.x, e.y, a.R, a.dmg, a.knock, e, 'player', e.id, { atk: true, hitsYou: true });
+        if (carries(e) && !e.isPlayer) blast(s, e.x, e.y, a.R, a.dmg, a.knock, e, 'player', e.id, { atk: !e.byHand, sized: true, hitsYou: true });
         else blast(s, e.x, e.y, a.R, a.dmg, a.knock, e, side, e.id, { atk: true });
+        if (e.hand) { e.alive = false; const i = s.husks.findIndex((h) => h.hand === e); if (i >= 0) s.husks.splice(i, 1); break; } // Dead Hands: the husk is spent
         if (s.mods.echo && carries(e)) s.echoes.push({ t: s.t + 0.3, kind: 'blast', x: e.x, y: e.y, R: a.R });
         kill(s, e, e, 'its own blast');
         break;
@@ -889,7 +966,7 @@
     const r = raise(s, 'bomb', q.x, q.y, sideOf(s, e) === 'enemy' ? 'enemy' : 'ally', {
       delay: a.fly, summoned: true, ev: 'bombland', lob: { by: e.id, x0: e.x + ca * e.r * 1.4, y0: e.y + sa * e.r * 1.4 },
       init: (b) => {
-        b.thrownBy = e.id; b.cd = 0;
+        b.thrownBy = e.id; b.cd = 0; b.byHand = !!e.hand;
         take(b, gives);
         if (b.team === 'ally') { b.maxHp = b.hp = Math.max(1, b.maxHp + s.mods.maxHpAdd); b.speed *= s.mods.hostSpeedMul; } // your max-HP and speed perks (as your rats)
       },
@@ -1308,6 +1385,7 @@
     for (let i = 0; i < s.entities.length; i++) { const e = s.entities[i]; e.px = e.x; e.py = e.y; }
     for (let i = 0; i < s.projs.length; i++) { const p = s.projs[i]; p.px = p.x; p.py = p.y; }
     for (let i = 0; i < s.raises.length; i++) s.raises[i].pt = s.raises[i].t;
+    if (s.mods.deadHands) for (const h of s.husks) if (h.hand) { h.hand.px = h.hand.x; h.hand.py = h.hand.y; }
     // a boss's entrance: only its clock runs (no time passes, nothing moves, your hands are held), so the fight
     // starts from the same state however the entrance ends: played out, skipped (input.skip) or never shown
     if (s.intro) { introStep(s, input, dt); return; }
@@ -1342,6 +1420,7 @@
 
     // -------- player
     updatePlayer(s, input, dt, wdt);
+    if (s.mods.deadHands) aimHands(s, dt);
 
     // -------- world
     if (wdt > 0) {
@@ -1363,6 +1442,7 @@
       if (s.raises.length) updateRaises(s, wdt);
       parryCues(s);
       if (s.echoes.length) updateEchoes(s);
+      if (s.mods.deadHands) updateHands(s, wdt);
       updateProjectiles(s, wdt, false);
       updateHusks(s, wdt);
       updateDread(s, wdt);
@@ -1544,7 +1624,7 @@
           return;
         }
         // Carrion: a host that can't swap eats it instead
-        if (s.mods.carrion && input.possess && p.state === 'move' && !h.start) { s.consumed.possess = true; devour(s, p, h); return; }
+        if (s.mods.carrion && input.possess && p.state === 'move' && !h.start && !h.mine) { s.consumed.possess = true; devour(s, p, h); return; }
       }
 
     }
@@ -1565,6 +1645,7 @@
   function entityById(s, id, alive) {
     const es = s.entities;
     for (let i = 0; i < es.length; i++) if (es[i].id === id && (!alive || es[i].alive)) return es[i];
+    if (s.mods.deadHands) for (const h of s.husks) if (h.hand && h.id === id) return h.hand; // (a husk's attack)
     return null;
   }
   // a stand-in source for a bolt whose owner is gone
@@ -1689,7 +1770,7 @@
       }
       // your hook catches husks too: it drags them to you
       if (!dead && pr.hook && pr.team === 'player') for (const h of s.husks) {
-        if (h.start || V.dist2(h.x, h.y, pr.x, pr.y) > (h.r + pr.r) ** 2) continue;
+        if (h.start || h.id === pr.ownerId || V.dist2(h.x, h.y, pr.x, pr.y) > (h.r + pr.r) ** 2) continue;
         reelHusk(s, pr, h); dead = true; break;
       }
       if (dead) { pr.alive = false; if (pr.hook) { const o = entityById(s, pr.ownerId, true); if (o && !o.tether) o.hookOut = false; } }
@@ -1717,7 +1798,7 @@
     t.kx -= ux * v; t.ky -= uy * v; t.knockT = Math.max(t.knockT || 0, 0.3);
     ev(s, 'haul', { id: t.id, to: o.id });
     // your hook: what it drags in arrives stunned
-    if (o.isPlayer && !t.def.unkillable) {
+    if ((o.isPlayer || o.hand) && !t.def.unkillable) {
       const stun = s.bal.hookStun + stunAdd(s);
       t.state = 'move'; t.st = 0; t.cd = Math.max(t.cd, stun); t.stunT = Math.max(t.stunT || 0, stun);
     }
@@ -1856,6 +1937,6 @@
   PZ.Game = {
     createFloor, step, makeEntity, computeAtk, applyElite, damage, kill, blast, beginAttack,
     updateAttack, spawnProj, summonRat, throwBomb, lobSpot, fooled, raise, landRaise, cancelRaises, pendingRaises, makeHusk, canHit, ev, openPortal, possess, huskVitality, spawnRevenant, frenzy, nameOf,
-    entityById, makePlayerHost, stunAdd, leapTarget,
+    entityById, makePlayerHost, stunAdd, leapTarget, handHusk, handBusy, ownHp,
   };
 })();

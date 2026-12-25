@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>POSSESSION · new relics preview</title>
+<style>
+  body { background: #111; color: #e8e0cc; font: 13px/1.5 "Cascadia Mono", Consolas, monospace; margin: 24px; }
+  h1 { letter-spacing: .3em; font-size: 15px; margin: 30px 0 4px; }
+  h1:first-child { margin-top: 0; }
+  .note { opacity: .7; font-size: 12px; margin: 0 0 12px; max-width: 980px; }
+  .rule { font-size: 13px; margin: 0 0 6px; max-width: 980px; }
+  .grid { display: flex; flex-wrap: wrap; gap: 16px; }
+  .card { border: 1px solid #333; padding: 10px; width: 600px; }
+  .card h2 { font-size: 13px; letter-spacing: .12em; margin: 0 0 2px; }
+  .card p { margin: 0 0 8px; opacity: .75; font-size: 12px; min-height: 38px; }
+  canvas { display: block; background: #1a1a1a; }
+  .bar { margin: 0 0 12px; display: flex; flex-wrap: wrap; gap: 6px 26px; align-items: center; }
+  input[type=range] { width: 240px; vertical-align: middle; accent-color: #e8e0cc; }
+</style>
+</head>
+<body>
+<h1>OPEN GRAVE</h1>
+<p class="rule">When you swap, your old host stays as a husk and keeps its HP. It doesn't fade until your host dies.</p>
+<p class="note">You are a Brute with 3 of 5 HP. You swap into an Archer, walk off, then swap back. The Hound is an ordinary husk, for comparison.
+Pick how the host you left should look. (The swap cooldown is shortened here.)</p>
+<div class="grid" id="grave"></div>
+
+<h1>DEAD HANDS</h1>
+<p class="rule">When you attack near a husk, it also attacks toward your cursor for 1 damage.</p>
+<p class="note">You attack three times: near the Archer husk, too far from it, then near it again. The cross is your cursor.
+Pick a look, and a range. 160 is the range Grave Lantern uses.</p>
+<div class="bar">
+  <label>Range <input type="range" id="range" min="100" max="260" step="10" value="160"> <b id="rangeVal">160</b></label>
+  <label><input type="checkbox" id="showRange"> Show the range in every look</label>
+</div>
+<div class="grid" id="hands"></div>
+
+<script src="../src/vec.js"></script>
+<script src="../src/data/bodies.js"></script>
+<script src="../src/anim/spring.js"></script>
+<script src="../src/anim/verlet.js"></script>
+<script src="../src/anim/rigs.js"></script>
+<script>
+(function () {
+  const TAU = Math.PI * 2, B = PZ.BODIES, Z = 1.2, W = 500, H = 210, U = 1 / Z;
+  const BG = [0x1a, 0x1a, 0x1a], FG = [0xe8, 0xe0, 0xcc];
+  const G = (v) => 'rgb(' + BG.map((b, i) => Math.round(b + (FG[i] - b) * Math.max(0, Math.min(1, v)))).join(',') + ')';
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), lerp = (a, b, k) => a + (b - a) * k;
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const YOU = { fill: G(0), detail: G(1), outline: G(1), lw: 2.4 * U };
+  const FOE = { fill: G(1), detail: G(0), outline: null, lw: 2 * U };
+  const opt = { range: 160, show: false };
+
+  // ------------------------------------------------------------------ bodies
+  function ent(id, body, x, y, facing) {
+    const e = { id, body, def: B[body], r: B[body].r, speed: B[body].speed, x, y, vx: 0, vy: 0, facing: facing || 0, adir: 0, state: 'move', st: 0, atk: null, dist: 0 };
+    e.a = PZ.Rigs.createAnim(e);
+    return e;
+  }
+  // put a body at x, y this frame. fast: a jump, not a walk
+  function place(e, x, y, dt, jump) {
+    const dx = x - e.x, dy = y - e.y;
+    if (jump || dt <= 0) { e.vx = e.vy = 0; } else { e.vx = dx / dt; e.vy = dy / dt; e.dist += Math.hypot(dx, dy); }
+    e.x = x; e.y = y;
+    if (jump) e.a = PZ.Rigs.createAnim(e);
+    PZ.Rigs.updateAnim(e.a, e, x, y, dt);
+  }
+  // the attack a body started at t0, if it is still in it
+  function attack(e, T, t0, ang) {
+    const d = B[e.body].attack, a = { kind: d.kind, windup: d.pWindup, R: d.R, half: d.half }, u = T - t0;
+    e.atk = a; e.state = 'move'; e.st = 0;
+    if (u < 0 || u > d.pWindup + d.strike + d.recover) return;
+    e.adir = ang; e.facing = ang;
+    if (u < d.pWindup) { e.state = 'windup'; e.st = u; } else if (u < d.pWindup + d.strike) { e.state = 'strike'; e.st = u - d.pWindup; } else { e.state = 'recover'; e.st = u - d.pWindup - d.strike; }
+  }
+  // a path of [time, x, y], eased between its points
+  function along(path, T) {
+    let i = 0;
+    while (i < path.length - 2 && path[i + 1][0] <= T) i++;
+    const p = path[i], q = path[i + 1], u = clamp((T - p[0]) / (q[0] - p[0]), 0, 1), k = u * u * (3 - 2 * u);
+    return { x: lerp(p[1], q[1], k), y: lerp(p[2], q[2], k), moving: (p[1] !== q[1] || p[2] !== q[2]) && u < 1, ang: Math.atan2(q[2] - p[2], q[1] - p[1]) };
+  }
+
+  // ------------------------------------------------------------------ drawing
+  function floor(ctx) {
+    ctx.setTransform(Z, 0, 0, Z, 0, 0);
+    ctx.fillStyle = G(0); ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = G(0.06); ctx.lineWidth = 1; ctx.beginPath();
+    for (let x = 0; x <= W; x += 40) { ctx.moveTo(x, 0); ctx.lineTo(x, H); }
+    for (let y = 0; y <= H; y += 40) { ctx.moveTo(0, y); ctx.lineTo(W, y); }
+    ctx.stroke();
+  }
+  function pips(ctx, x, y, hp, max, lum) {
+    const sz = 5 * U, gap = 2.5 * U, w = max * sz + (max - 1) * gap;
+    ctx.lineWidth = U;
+    for (let i = 0; i < max; i++) {
+      const px = x - w / 2 + i * (sz + gap);
+      if (i < hp) { ctx.fillStyle = G(lum); ctx.fillRect(px, y - sz / 2, sz, sz); } else { ctx.strokeStyle = G(lum * 0.7); ctx.strokeRect(px + 0.5 * U, y - sz / 2 + 0.5 * U, sz - U, sz - U); }
+    }
+  }
+  function ring(ctx, x, y, r, lum, lw, k) {
+    if (k !== undefined && k * TAU * r < 1.5) return;
+    ctx.strokeStyle = G(lum); ctx.lineWidth = lw * U;
+    ctx.beginPath(); ctx.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + TAU * (k === undefined ? 1 : k)); ctx.stroke();
+  }
+  // a husk as the game draws it (scene.js drawHusks). o: { P, ring: false, pop, hp, off }
+  const HA = { x: 0, y: 0, r: 10, axis: 0, stretch: { y: 0.92 }, off: { y: 0 }, facing: { y: 0 }, lean: { y: 0 }, pop: { y: 1 }, bob: 0, t: 0, chain: null, spin: 0, swell: 0 };
+  function husk(ctx, h, t, o) {
+    o = o || {};
+    const r = B[h.body].r, vit = h.vit, max = B[h.body].hp;
+    HA.x = h.x; HA.y = h.y; HA.r = r; HA.axis = h.facing; HA.facing.y = h.facing; HA.t = t; HA.off.y = o.off || 0;
+    HA.pop.y = (1 + 0.035 * Math.sin(t * 3 + h.id)) * (o.pop || 1);
+    const e = { body: h.body, def: B[h.body], state: 'move', atk: null, vx: 0, vy: 0, dist: 0 };
+    PZ.Rigs.draw(ctx, HA, e, o.P || { fill: G(0.25 + 0.42 * vit), detail: G(0), outline: null, lw: 1.5 * U }, U);
+    if (o.ring !== false) ring(ctx, h.x, h.y, r + 12, 0.95, 2, vit);
+    pips(ctx, h.x, h.y + r + 22, o.hp || Math.max(1, Math.ceil(max * vit)), max, 0.95);
+  }
+  // a swing: a crescent that fades
+  function smear(ctx, x, y, ang, R, half, k, lum) {
+    if (k <= 0 || k >= 1) return;
+    ctx.fillStyle = G(lum * (1 - k));
+    ctx.beginPath(); ctx.arc(x, y, R, ang - half, ang + half); ctx.arc(x, y, R * (0.5 + 0.4 * k), ang + half, ang - half, true); ctx.closePath(); ctx.fill();
+  }
+  function star(ctx, x, y, r, k) {
+    if (k <= 0 || k >= 1) return;
+    ctx.strokeStyle = G(1 - k); ctx.lineWidth = 2 * U; ctx.beginPath();
+    for (let i = 0; i < 8; i++) { const a = i * TAU / 8; ctx.moveTo(x + Math.cos(a) * r * 0.4, y + Math.sin(a) * r * 0.4); ctx.lineTo(x + Math.cos(a) * r * (0.6 + k), y + Math.sin(a) * r * (0.6 + k)); }
+    ctx.stroke();
+  }
+
+  // ------------------------------------------------------------------ Open Grave
+  const GRAVE = {
+    len: 7,
+    looks: [
+      { name: 'A · YOUR COLOURS', desc: 'It stays black with a bone outline, as everything on your side is, but dimmer than the host you wear.' },
+      { name: 'B · YOUR FLAME', desc: 'An ordinary husk with a small flame of your spirit burning over it. No ring, because it doesn\'t fade.' },
+      { name: 'C · THE GRAVE', desc: 'It lies in an open grave: a dug plot with a headstone. The easiest to find across a crowded room.' },
+    ],
+    init() { return { brute: ent(1, 'brute', 60, 110, 0), archer: ent(2, 'archer', 330, 100, 0), was: null }; },
+    // the host you left. at: seconds since you left it
+    left(ctx, look, h, hp, t, at) {
+      const r = B[h.body].r, k = clamp(at / 0.3, 0, 1);
+      h.vit = 1;
+      if (look === 0) husk(ctx, h, t, { P: { fill: G(0), detail: G(0.6), outline: G(0.6), lw: 2 * U }, ring: false, hp });
+      else if (look === 1) {
+        husk(ctx, h, t, { ring: false, hp });
+        if (k > 0.2) PZ.Rigs.drawSoul(ctx, h.x, h.y - r - 13, 8 * k, t, G(1));
+      } else {
+        const w = r + 13, top = h.y - r - 13, bot = h.y + r + 13;
+        ctx.globalAlpha = k;
+        ctx.fillStyle = G(0.1); ctx.strokeStyle = G(0.7); ctx.lineWidth = 1.5 * U;
+        ctx.beginPath(); ctx.rect(h.x - w, top, w * 2, bot - top); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = G(0.7); ctx.beginPath(); // the headstone
+        ctx.moveTo(h.x - 9, top + 2); ctx.lineTo(h.x - 9, top - 9); ctx.arc(h.x, top - 9, 9, Math.PI, 0); ctx.lineTo(h.x + 9, top + 2); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = G(0); ctx.fillRect(h.x - 1, top - 14, 2, 10); ctx.fillRect(h.x - 4, top - 11, 8, 2);
+        ctx.globalAlpha = 1;
+        husk(ctx, h, t, { ring: false, hp });
+      }
+    },
+    draw(ctx, S, look, T, t, dt) {
+      const OUT = 1.7, BACK = 4.9, inArcher = T >= OUT && T < BACK;
+      const path = !inArcher ? (T < OUT ? [[0, 60, 110], [1.5, 288, 104], [OUT, 288, 104]] : [[BACK, 288, 104], [BACK + 0.4, 288, 104], [this.len, 60, 110]])
+        : [[OUT, 330, 100], [OUT + 0.4, 330, 100], [3.1, 440, 60], [3.4, 440, 60], [4.7, 328, 100], [BACK, 328, 100]];
+      const p = along(path, T), you = inArcher ? S.archer : S.brute, fresh = S.was !== you;
+      if (p.moving) you.facing = p.ang;
+      place(you, p.x, p.y, dt, fresh); S.was = you;
+      const hv = 1 - T / 2.5;
+      if (hv > 0) husk(ctx, { id: 5, body: 'hound', x: 190, y: 160, facing: 2.4, vit: hv }, t);
+      if (T < OUT) husk(ctx, { id: 6, body: 'archer', x: 330, y: 100, facing: 2.6, vit: 1 - 0.3 * T / OUT }, t);
+      else if (inArcher) this.left(ctx, look, { id: 7, body: 'brute', x: 288, y: 104, facing: 0 }, 3, t, T - OUT);
+      else this.left(ctx, look, { id: 8, body: 'archer', x: 328, y: 100, facing: Math.PI }, 2, t, T - BACK);
+      PZ.Rigs.draw(ctx, you.a, you, YOU, U);
+      pips(ctx, you.x, you.y + you.r + 22, inArcher ? 2 : 3, you.def.hp, 1);
+      // your spirit crosses over
+      for (const [t0, x0, x1] of [[OUT, 288, 330], [BACK, 328, 288]]) {
+        const k = (T - t0) / 0.3;
+        if (k > 0 && k < 1) { PZ.Rigs.drawSoul(ctx, lerp(x0, x1, k), 102 - 26 * Math.sin(k * Math.PI), 10, t, G(1)); star(ctx, x1, 102, 34, k); }
+      }
+    },
+  };
+
+  // ------------------------------------------------------------------ Dead Hands
+  const HANDS = {
+    len: 8.2,
+    looks: [
+      { name: 'A · IT AIMS', desc: 'The husk in range turns to your cursor, and a notch on its ring points the way it will attack.' },
+      { name: 'B · YOUR REACH', desc: 'A faint dashed circle round you shows the range. The husk that will attack gets a second ring.' },
+      { name: 'C · IT WAKES', desc: 'The husk in range gets a bone outline. As it attacks it turns black, as if you wore it, then slumps back.' },
+    ],
+    init() { return { you: ent(1, 'brute', 50, 150, 0), foe: ent(2, 'brute', 395, 72, 2.6), face: 1.2, shots: [], hp: 5, done: 0, woke: -9, hitAt: -9 }; },
+    draw(ctx, S, look, T, t, dt) {
+      if (T < S.last) { S.shots = []; S.hp = 5; S.done = 0; S.woke = S.hitAt = -9; }
+      S.last = T;
+      const you = S.you, foe = S.foe, hk = { id: 4, body: 'archer', x: 200, y: 62, facing: S.face, vit: 0.8 };
+      const p = along([[0, 50, 150], [0.9, 112, 150], [1.7, 112, 150], [3.5, 430, 155], [4.5, 430, 155], [5.6, 285, 152], [6.5, 285, 152], [this.len, 50, 150]], T);
+      const times = [1.0, 3.8, 5.8], cur = { x: foe.x, y: foe.y }, aim = Math.atan2(cur.y - you.y, cur.x - you.x);
+      attack(you, T, T < 2.5 ? times[0] : T < 5 ? times[1] : times[2], aim);
+      if (you.state === 'move') you.facing = aim;
+      place(you, p.x, p.y, dt, T < dt * 1.5);
+      const near = dist(you, hk) <= opt.range, ha = Math.atan2(cur.y - hk.y, cur.x - hk.x);
+      // your attacks: each lands 0.2 s after it starts
+      const n = times.filter((x) => T >= x + 0.2).length;
+      if (n > S.done) {
+        S.done = n;
+        if (dist(you, foe) < 86 + foe.r) { S.hp = Math.max(1, S.hp - 2); S.hitAt = T; }
+        if (near) { S.woke = T; S.shots.push({ x: hk.x + Math.cos(ha) * 18, y: hk.y + Math.sin(ha) * 18, a: ha }); }
+      }
+      const want = near && look === 0 ? ha : 1.2;
+      S.face += PZ.V.angDiff(S.face, want) * (1 - Math.exp(-dt * 12));
+      const wk = T - S.woke, awake = wk >= 0 && wk < 0.35;
+      hk.facing = awake ? ha : S.face;
+      // the range
+      if (look === 1 || opt.show) {
+        ctx.setLineDash([4 * U, 8 * U]); ctx.strokeStyle = G(near ? 0.5 : 0.28); ctx.lineWidth = 1.2 * U;
+        ctx.beginPath(); ctx.arc(you.x, you.y, opt.range, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+      }
+      const o = { pop: awake ? 1 + 0.25 * Math.sin(wk / 0.35 * Math.PI) : 1, off: awake ? 5 * Math.sin(wk / 0.35 * Math.PI) : 0 };
+      if (look === 2 && awake) o.P = YOU;
+      else if (look === 2 && near) o.P = { fill: G(0.25 + 0.42 * hk.vit), detail: G(0), outline: G(1), lw: 2 * U };
+      husk(ctx, hk, t, o);
+      if (near && look === 0) {
+        const R = 13 + 12, c = Math.cos(S.face), s = Math.sin(S.face);
+        ctx.fillStyle = G(1); ctx.beginPath();
+        ctx.moveTo(hk.x + c * (R + 11), hk.y + s * (R + 11)); ctx.lineTo(hk.x + c * (R + 1) - s * 6, hk.y + s * (R + 1) + c * 6); ctx.lineTo(hk.x + c * (R + 1) + s * 6, hk.y + s * (R + 1) - c * 6); ctx.closePath(); ctx.fill();
+      }
+      if (near && look === 1) ring(ctx, hk.x, hk.y, 13 + 17, 0.95, 1.5);
+      // its bolts
+      for (const b of S.shots) {
+        b.x += Math.cos(b.a) * 520 * dt; b.y += Math.sin(b.a) * 520 * dt;
+        if (!b.gone && Math.hypot(b.x - foe.x, b.y - foe.y) < foe.r + 6) { b.gone = true; S.hp = Math.max(1, S.hp - 1); S.hitAt = T; }
+        if (b.gone) continue;
+        ctx.strokeStyle = G(0.85); ctx.lineWidth = 4 * U; ctx.beginPath(); ctx.moveTo(b.x - Math.cos(b.a) * 20, b.y - Math.sin(b.a) * 20); ctx.lineTo(b.x, b.y); ctx.stroke();
+      }
+      foe.facing = Math.atan2(you.y - foe.y, you.x - foe.x);
+      place(foe, 395, 72, dt, false);
+      PZ.Rigs.draw(ctx, foe.a, foe, FOE, U);
+      pips(ctx, foe.x, foe.y + foe.r + 12, S.hp, 5, 0.95);
+      star(ctx, foe.x, foe.y, foe.r + 8, (T - S.hitAt) / 0.22);
+      PZ.Rigs.draw(ctx, you.a, you, YOU, U);
+      for (const x of times) smear(ctx, you.x, you.y, aim, 86, B.brute.attack.half, (T - x - 0.2) / 0.2, 0.9);
+      // your cursor
+      ctx.strokeStyle = G(0); ctx.lineWidth = 2 * U; ctx.beginPath(); ctx.moveTo(cur.x - 7, cur.y); ctx.lineTo(cur.x + 7, cur.y); ctx.moveTo(cur.x, cur.y - 7); ctx.lineTo(cur.x, cur.y + 7); ctx.stroke();
+      ctx.fillStyle = G(0.6); ctx.font = `10px "Cascadia Mono", Consolas, monospace`; ctx.textAlign = 'right';
+      ctx.fillText(Math.round(dist(you, hk)) + ' px from the husk · ' + (near ? 'in range' : 'too far'), W - 8, H - 8);
+    },
+  };
+
+  // ------------------------------------------------------------------ the page
+  const live = [];
+  function section(id, X) {
+    const host = document.getElementById(id);
+    X.looks.forEach((L, i) => {
+      const c = document.createElement('div'); c.className = 'card';
+      const h = document.createElement('h2'); h.textContent = L.name; c.appendChild(h);
+      const p = document.createElement('p'); p.textContent = L.desc; c.appendChild(p);
+      const cv = document.createElement('canvas'); cv.width = W * Z; cv.height = H * Z; c.appendChild(cv);
+      host.appendChild(c);
+      live.push({ X, look: i, ctx: cv.getContext('2d'), S: X.init(), T: 0 });
+    });
+  }
+  section('grave', GRAVE); section('hands', HANDS);
+  const range = document.getElementById('range'), show = document.getElementById('showRange');
+  range.addEventListener('input', () => { opt.range = +range.value; document.getElementById('rangeVal').textContent = range.value; });
+  show.addEventListener('change', () => { opt.show = show.checked; });
+
+  let last = 0, t = 0;
+  function frame(now) {
+    const dt = last ? Math.min(0.05, (now - last) / 1000) : 1 / 60; last = now; t += dt;
+    for (const L of live) {
+      L.T += dt; if (L.T >= L.X.len) L.T -= L.X.len;
+      floor(L.ctx);
+      L.X.draw(L.ctx, L.S, L.look, L.T, t, dt);
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -155,6 +155,8 @@
     { id: 'echo', name: 'Echo', tag: 'relic', rarity: 'relic', desc: 'Your attacks repeat after 0.3 s for 2 damage.', apply: (m) => { m.echo = true; } },
     { id: 'lantern', name: 'Grave Lantern', tag: 'relic', rarity: 'relic', desc: 'Husks near you don\'t fade.', apply: (m) => { m.lantern = true; } },
     { id: 'pallbearer', name: 'Pallbearer', tag: 'relic', rarity: 'relic', desc: 'When you swap, your old host fights for you for 5 s.', apply: (m) => { m.pallbearer = true; } },
+    { id: 'opengrave', name: 'Open Grave', tag: 'relic', rarity: 'relic', desc: 'When you swap, your old host stays as a husk and keeps its HP. It doesn\'t fade until your host dies.', apply: (m) => { m.openGrave = true; } },
+    { id: 'deadhands', name: 'Dead Hands', tag: 'relic', rarity: 'relic', desc: 'When you attack near a husk, it also attacks toward your cursor for 1 damage.', apply: (m) => { m.deadHands = true; } },
     { id: 'millstone', name: 'Millstone', tag: 'relic', rarity: 'relic', desc: 'Your attacks deal double damage, but attack cooldown is doubled.', apply: (m) => { m.dmgMul *= 2; m.cdMul *= 2; } },
   ];
 
@@ -195,7 +197,7 @@
       cleave: 0, riposte: false, gore: false, skewer: false, volley: false, ricochet: 0, shrapnel: false, mercies: false,
       robber: 0, tithe: false,
       carrion: false, pyre: 0, deathThroes: false, soulLeap: false, headhunter: false, secondLook: false, pallbearer: false,
-      legion: false, mirror: false, knell: false, thorns: false, eternal: false, echo: false,
+      legion: false, mirror: false, knell: false, thorns: false, eternal: false, echo: false, openGrave: false, deadHands: false,
       marionette: false, poltergeist: false, reaper: false,
       tags: {}, resonant: {},
     };
