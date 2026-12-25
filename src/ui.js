@@ -812,7 +812,7 @@
         return [h, `${n} / ${total} foes known`];
       },
       gifts() {
-        // grouped: each archetype (its resonance first), then forms, economy, relics, curses
+        // grouped: each archetype (its resonance first), then forms, economy, relics, curses; rares before commons in each
         let h = '', n = 0;
         const all = PZ.PERKS.concat(PZ.RELICS, PZ.CURSES);
         const group = (title, list, res) => {
@@ -820,7 +820,7 @@
           n += seen;
           h += `<div class="cx-head">${esc(title)}<span>${seen} / ${list.length}</span></div>`;
           if (res) h += card(big(PZ.TAG_GLYPH[res.tag]), res.R.name, esc(res.R.desc), `resonance · at ${PZ.RES_AT}`, 'res');
-          for (const p of list) {
+          for (const p of list.slice().sort((x, y) => (y.rarity === 'rare') - (x.rarity === 'rare'))) {
             if (!cx.perks[p.id]) { h += unk; continue; }
             h += card(big(PZ.TAG_GLYPH[p.tag]), p.name, levelsHTML(p), (p.rarity === 'relic' || p.rarity === 'curse' ? '' : p.rarity) + (p.parry ? (p.rarity === 'relic' ? 'parry' : ' · parry') : ''), p.rarity === 'rare' ? 'rare' : '');
           }
