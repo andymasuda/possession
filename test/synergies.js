@@ -352,7 +352,24 @@ for (const [what, [body, own, make]] of Object.entries(KILLS)) {
 }
 {
   const atk = (body, ...perks) => { const s = setup(body); grant(s, ...perks); return s.player.atk; };
-  check('Long Reach + Skewer, Payload, Cleave: all multiply', near(atk('hound', 'reach', 'skewer').dist, 165 * 1.2 * 1.3) && near(atk('bomb', 'reach', 'payload').R, 115 * 1.2 * 1.3) && near(atk('brute', 'reach', 'cleave').R, 86 * 1.2));
+  check('Long Reach + Skewer, Payload, Cleave: all multiply', near(atk('hound', 'reach', 'skewer').dist, 165 * PZ.PERK_BY_ID.reach.levels[0].v * 1.3) && near(atk('bomb', 'reach', 'payload').R, 115 * PZ.PERK_BY_ID.reach.levels[0].v * 1.3) && near(atk('brute', 'reach', 'cleave').R, 86 * PZ.PERK_BY_ID.reach.levels[0].v));
+  {
+    // how far an Archer's bolt flies (with room to: the walls are out of the way unless it bounces), your own, an echo's and Death Throes'
+    const RM = PZ.PERK_BY_ID.reach.levels[0].v, RB = 1.2;
+    const life = (how, ...perks) => {
+      const s = setup('archer'); grant(s, ...(how === 'echo' ? ['echo'] : how === 'throes' ? ['throes'] : []), ...perks);
+      let l = 0; run(s, (q, i) => { if (how === 'throes' && i === 1) G.kill(s, s.player, null, 'rot'); return { attack: how !== 'throes' && i === 1, wait: true, ax: 1200, ay: 400 }; }, () => { const b = s.projs.find((p) => how === 'own' ? !p.ghost : p.ghost); if (b) l = b.life; return !!b; }, 400);
+      return l;
+    };
+    for (const how of ['own', 'echo', 'throes']) check('Long Reach: an Archer\'s bolt flies longer' + ({ own: '', echo: ' (Echo\'s too)', throes: ' (Death Throes\' too)' })[how], near(life(how, 'reach') / life(how), RM, 0.02), life(how).toFixed(2) + ' s -> ' + life(how, 'reach').toFixed(2) + ' s');
+    check('  and Ricochet\'s range multiplies with it', near(life('own', 'reach', 'ricochet') / life('own'), RM * RB, 0.02), life('own', 'reach', 'ricochet').toFixed(2) + ' s');
+    const path = (...perks) => { const s = setup('archer'); grant(s, ...perks); let d = 0, b = null; run(s, (q, i) => ({ attack: i === 1, wait: true, ax: 1200, ay: 400 }), () => { b = b || s.projs[0]; if (b && b.alive) d += Math.hypot(b.x - b.px, b.y - b.py); return !!b && !b.alive; }, 3000); return d; };
+    check('  so a bouncing bolt covers more ground', path('ricochet', 'reach') > path('ricochet') * 1.15, path('ricochet').toFixed(0) + ' -> ' + path('ricochet', 'reach').toFixed(0) + ' px');
+    const foe = setup('rat'); grant(foe, 'reach'); const e = enemy(foe, 'archer', 200, 0);
+    check('  an enemy Archer\'s doesn\'t', !e.atk.reach && e.atk.range === B.archer.attack.range);
+    const c = setup('caller'); grant(c, 'reach'); const rat = G.landRaise(c, G.summonRat(c, 700, 400, 'ally', c.player));
+    check('Long Reach: a Caller\'s Rats bite farther', near(rat.atk.R, B.rat.attack.R * RM), B.rat.attack.R + ' -> ' + rat.atk.R);
+  }
   check('Quickening + Millstone: cooldowns multiply', near(atk('brute', 'quick', 'millstone').cd, B.brute.attack.cd * 1.2));
   const r = (perks) => { const s = setup('brute'); grant(s, ...perks); husk(s, 'rat', 300, 0, 0.1); const b = run(s, null, () => s.t > 0.5, 200).find((e) => e.type === 'blast'); return b.R; };
   check('Payload + Pyre: a bigger explosion', near(r(['pyre', 'payload']), r(['pyre']) * 1.3));
@@ -381,7 +398,7 @@ for (const [what, [body, own, make]] of Object.entries(KILLS)) {
   check('Pallbearer\'s host keeps your Light Step', near(sp, B.hound.speed * 1.15), sp.toFixed(0) + ' px/s');
   const k0 = blow(ally('hound', []), [80, 150]), k1 = blow(ally('hound', ['skewer']), [80, 150]);
   check('  Skewer: its dash pierces', k0.d.join() === '2,0' && k1.d.join() === '2,2', k0.d + ' -> ' + k1.d);
-  check('  Long Reach: its dash goes farther', near(ally('hound', ['reach']).a.atk.dist, B.hound.attack.dist * 1.2));
+  check('  Long Reach: its dash goes farther', near(ally('hound', ['reach']).a.atk.dist, B.hound.attack.dist * PZ.PERK_BY_ID.reach.levels[0].v));
   const v0 = blow(ally('archer', []), [200]), v1 = blow(ally('archer', ['volley']), [200]);
   check('  Volley: it fires 3 bolts', v0.bolts === 1 && v1.bolts === 3, v0.bolts + ' -> ' + v1.bolts);
   const ex = blow(ally('archer', ['executioner', 'provoke']), [200], (s, t) => { t.hp = 40; });

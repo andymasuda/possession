@@ -116,7 +116,7 @@ function throwAt(at, perks, setupFn, until) {
   const f = throwAt([[900, 0]]).bs[0];
   check('  and no farther than its range', f && near(f.x - 640, LOB.range, 2), f ? (f.x - 640).toFixed(0) : 'none');
   const l = throwAt([[290, 0]], ['reach']).bs[0], m = throwAt([[900, 0]], ['reach']).bs[0];
-  check('  (Long Reach throws farther, not past your cursor)', near(l.x, 930, 2) && near(m.x - 640, LOB.range * 1.2, 2), (m.x - 640).toFixed(0));
+  check('  (Long Reach throws farther, not past your cursor)', near(l.x, 930, 2) && near(m.x - 640, LOB.range * PZ.PERK_BY_ID.reach.levels[0].v, 2), (m.x - 640).toFixed(0));
 }
 {
   const until = (s, evs) => evs.some((e) => e.type === 'blast');

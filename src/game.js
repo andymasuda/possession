@@ -45,6 +45,7 @@
       if (o.R) o.R *= m.rangeMul;
       if (o.dist) o.dist *= m.rangeMul;
       if (o.range) o.range *= m.rangeMul * (o.kind === 'shot' ? m.boltRange : 1);
+      if (o.kind === 'shot') o.reach = m.rangeMul; // (an Archer's bolt has no range to end at: Long Reach keeps it flying longer)
       if (o.kind === 'arc' && m.cleave) o.half = Math.min(Math.PI * 0.95, o.half * m.cleave);
       if (o.kind === 'dash' && m.skewer) { o.pierce = true; o.dist *= 1.3; o.strike *= 1.15; }
       if (o.kind === 'detonate' && m.payload) o.R *= m.payload;
@@ -56,6 +57,7 @@
       if (o.R) o.R *= m.rangeMul;
       if (o.dist) o.dist *= m.rangeMul;
       if (o.range) o.range *= m.rangeMul * (o.kind === 'shot' ? m.boltRange : 1);
+      if (o.kind === 'shot') o.reach = m.rangeMul; // (an Archer's bolt has no range to end at: Long Reach keeps it flying longer)
       if (o.kind === 'dash' && m.skewer) { o.pierce = true; o.dist *= 1.3; o.strike *= 1.15; }
       if (o.kind === 'arc' && m.cleave) o.half = Math.min(Math.PI * 0.95, o.half * m.cleave);
       if (o.kind === 'detonate' && m.payload) o.R *= m.payload;
@@ -887,10 +889,10 @@
           const ang = e.adir + (i - (n - 1) / 2) * spread;
           const p = spawnProj(s, e.x + Math.cos(ang) * (e.r + 4), e.y + Math.sin(ang) * (e.r + 4), ang, a.projSpeed, a.projR, dmg, side, e.id, a.knock);
           p.range = a.range; p.glinted = e.glinted;
-          if (a.count > 1) p.life = a.range / a.projSpeed;
+          if (a.count > 1) p.life = a.range / a.projSpeed; else if (a.reach) p.life *= a.reach;
           if (carries(e)) { p.atk = true; p.bonus = swingBonus(s, e); } // (kept in flight, whatever you do next)
         }
-        if (carries(e) && s.mods.echo) s.echoes.push({ t: s.t + 0.3, kind: 'shot', x: e.x + ca * (e.r + 4), y: e.y + sa * (e.r + 4), ang: e.adir, speed: a.projSpeed, r: a.projR, n, spread, life: a.count > 1 ? a.range / a.projSpeed : 0 });
+        if (carries(e) && s.mods.echo) s.echoes.push({ t: s.t + 0.3, kind: 'shot', x: e.x + ca * (e.r + 4), y: e.y + sa * (e.r + 4), ang: e.adir, speed: a.projSpeed, r: a.projR, n, spread, life: a.count > 1 ? a.range / a.projSpeed : 0, reach: a.reach });
         break;
       }
       case 'hook': {
@@ -1091,7 +1093,7 @@
     const ec = { kind: a.kind, x: e.x, y: e.y, ang, dmg: a.dmg, by: e };
     if (a.kind === 'arc') { ec.R = a.R; ec.half = a.half; }
     else if (a.kind === 'dash') { ec.x1 = e.x + c * a.dist; ec.y1 = e.y + sn * a.dist; ec.w = e.r + (a.width || 0) * 0.3; }
-    else if (a.kind === 'shot') { ec.x = e.x + c * (e.r + 4); ec.y = e.y + sn * (e.r + 4); ec.speed = a.projSpeed; ec.r = a.projR; ec.n = fanCount(s, a, e); ec.spread = a.spread || 0.17; ec.life = a.count > 1 ? a.range / a.projSpeed : 0; if (s.mods.blackTongue) ec.dmg += 1; }
+    else if (a.kind === 'shot') { ec.x = e.x + c * (e.r + 4); ec.y = e.y + sn * (e.r + 4); ec.speed = a.projSpeed; ec.r = a.projR; ec.n = fanCount(s, a, e); ec.spread = a.spread || 0.17; ec.life = a.count > 1 ? a.range / a.projSpeed : 0; ec.reach = a.reach; if (s.mods.blackTongue) ec.dmg += 1; }
     else if (a.kind === 'blast' || a.kind === 'detonate') { ec.kind = 'blast'; ec.R = a.R / 0.85; }
     else if (a.kind === 'summon') { summonRat(s, e.x + c * (a.spawnDist + e.r), e.y + sn * (a.spawnDist + e.r), 'ally', e, e.gives); return; } // a Caller's last Rat
     else return;
@@ -1123,7 +1125,7 @@
             pr.atk = true; pr.byAlly = !p.isPlayer;
             pr.bonus = swingBonus(s, p) + (p.isPlayer && s.mods.grudge ? Math.min(2, s.hostFloors) : 0);
           }
-          if (ec.life) pr.life = ec.life;
+          if (ec.life) pr.life = ec.life; else if (ec.reach) pr.life *= ec.reach;
         }
         break;
     }

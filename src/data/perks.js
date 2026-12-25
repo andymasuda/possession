@@ -105,9 +105,9 @@
     { id: 'overkill', name: 'Overkill', tag: 'carnage', rarity: 'rare', desc: 'When you kill an enemy, the nearest one takes 1 damage, plus any left over.', apply: (m) => { m.overkill = true; } },
     // ---- Forms: reshape your attacks, most of them one shape ----
     { id: 'reach', name: 'Long Reach', tag: 'form', rarity: 'common', levels: [
-      { v: 1.2, desc: 'Your attacks reach 20% farther.' },
       { v: 1.3, desc: 'Your attacks reach 30% farther.' },
-      { v: 1.4, desc: 'Your attacks reach 40% farther.' },
+      { v: 1.45, desc: 'Your attacks reach 45% farther.' },
+      { v: 1.6, desc: 'Your attacks reach 60% farther.' },
     ], apply: (m, v) => { m.rangeMul *= v; } },
     { id: 'cleave', name: 'Cleave', tag: 'form', kind: 'arc', rarity: 'common', levels: [
       { v: 1.4, desc: 'Arc attacks are 40% wider.' },

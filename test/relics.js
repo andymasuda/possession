@@ -122,7 +122,7 @@ const DIST = { rat: 45, hound: 120, archer: 200, bomb: 70, brute: 70, lancer: 20
 {
   const n = (perks, body) => hands(body || 'archer', { tx: DIST[body || 'archer'], perks });
   check('Perks that add damage don\'t change it', ['executioner', 'ossify', 'millstone', 'tongue', 'mercies'].every((p) => n([p]).dealt === 1) && n(['gore'], 'hound').dealt === 1 && n(['executioner', 'millstone'], 'bombardier').dealt <= 1);
-  check('Perks that shape attacks do: Long Reach, Cleave, Skewer, Payload', n(['reach'], 'brute').strike.R === 86 * 1.2 && n(['cleave'], 'brute').strike.half > B.brute.attack.half && n(['skewer'], 'hound').strike.dist === 165 * 1.3 && n(['payload'], 'bomb').strike.R === 115 * 1.3);
+  check('Perks that shape attacks do: Long Reach, Cleave, Skewer, Payload', n(['reach'], 'brute').strike.R === 86 * PZ.PERK_BY_ID.reach.levels[0].v && n(['cleave'], 'brute').strike.half > B.brute.attack.half && n(['skewer'], 'hound').strike.dist === 165 * 1.3 && n(['payload'], 'bomb').strike.R === 115 * 1.3);
   const s = setup('rat'); grant(s, 'deadhands', 'volley', 'ricochet'); husk(s, 'archer', 0, 80);
   run(s, (q, i) => ({ attack: i === 5, ax: 900, ay: 480 }), () => s.projs.length > 0, 600);
   check('  Volley and Ricochet: 3 bolts, that bounce', s.projs.length === 3 && s.projs.every((p) => p.team === 'player' && p.bounces === 2));
