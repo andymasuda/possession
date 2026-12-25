@@ -18,7 +18,7 @@ const mine = (s) => s.husks.filter((h) => h.mine);
   swapTo(s, h);
   const p = s.player;
   check('  back in it: the HP and max HP it had, its elite trait, its rot started over', p.body === 'brute' && p.hp === 3 && p.maxHp === 7 && p.elite === 'swift' && p.rot < 0.5, p.hp + '/' + p.maxHp + ' ' + p.elite);
-  check('  and the Rat you left is the husk now, the only one', mine(s).length === 1 && mine(s)[0].body === 'rat');
+  check('  once per floor: the Rat you left crumbles', mine(s).length === 0 && !s.husks.some((q) => q.body === 'rat'));
 }
 {
   const s = setup('brute'); grant(s, 'opengrave', 'hunger'); s.player.hp = 2;
@@ -28,19 +28,23 @@ const mine = (s) => s.husks.filter((h) => h.mine);
 {
   const s = setup('brute'); grant(s, 'opengrave');
   swapTo(s, husk(s, 'rat', 10)); const first = mine(s)[0];
-  swapTo(s, husk(s, 'hound', 60));
-  check('  only your last host is kept: the one before it begins to fade', mine(s).length === 1 && mine(s)[0].body === 'rat' && !first.infinite && first.t > 1);
-  run(s, null, () => s.t > 4, 2000);
-  check('    and is gone after ' + BASE.huskTime + ' s', s.husks.indexOf(first) < 0 && mine(s).length === 1);
+  swapTo(s, husk(s, 'hound', 60)); s.player.invuln = 99;
+  run(s, null, () => s.t > BASE.huskTime + 2, 4000);
+  check('  swap again on that floor: the first husk still stays, and the Rat leaves none', mine(s).length === 1 && mine(s)[0] === first && first.infinite && !s.husks.some((q) => q.body === 'rat'));
+  const n = setup('brute'); grant(n, 'opengrave'); swapTo(n, husk(n, 'rat', 10));
+  const used = n.openGraveUsed; n.run.floor = 2;
+  const m = G.createFloor(n.run, 'combat', { body: 'brute', hp: 3, maxHp: 7 }); m.entities = m.entities.filter((e) => e.isPlayer); m.player.hp = 3; m.player.invuln = 99;
+  const r = { id: m.nextId++, body: 'rat', elite: null, x: m.player.x, y: m.player.y, facing: 0, r: B.rat.r, t: 99, max: 99, born: 0 }; m.husks.push(r); swapTo(m, r);
+  check('  the next floor: it works again', used && mine(m).length === 1 && mine(m)[0].body === 'brute' && mine(m)[0].own.hp === 3);
 }
 {
   const s = setup('brute'); grant(s, 'opengrave');
   swapTo(s, husk(s, 'rat', 10)); s.player.invuln = 0;
   G.damage(s, s.player, 9, enemy(s, 'brute', 300, 0), 1, 0, 0, {});
   const h = s.husks.find((q) => q.body === 'brute');
-  check('  your host dies: the husk is there for your spirit, but begins to fade', s.player.body === 'spirit' && !!h && !h.infinite && mine(s).length === 0 && h.t > BASE.huskTime - 0.1);
-  s.player.invuln = 99; run(s, null, () => s.t > BASE.huskTime + 1, 2000);
-  check('    and is gone after ' + BASE.huskTime + ' s', s.husks.indexOf(h) < 0);
+  const out = s.player.body === 'spirit' && !!h, t0 = s.t, isOut = () => s.player.body === 'spirit';
+  s.player.invuln = 99; s.player.x = s.player.px = 900; run(s, null, () => s.t > t0 + 10, 4000); // (your spirit well away: it takes a husk it touches)
+  check('  your host dies: the husk still doesn\'t fade', out && isOut() && s.t > t0 + 10 && s.husks.indexOf(h) >= 0 && h.own.hp === B.brute.hp);
 }
 {
   const s = setup('brute'); grant(s, 'opengrave'); s.player.hp = 3;
@@ -48,7 +52,7 @@ const mine = (s) => s.husks.filter((h) => h.mine);
   G.damage(s, s.player, 9, enemy(s, 'brute', 300, 0), 1, 0, 0, {});
   const h = s.husks.find((q) => q.body === 'brute');
   swapTo(s, h);
-  check('    taken in time, it wakes with the HP it had', s.player.body === 'brute' && s.player.hp === 3, 'hp ' + s.player.hp);
+  check('    your spirit takes it: it wakes with the HP it had', s.player.body === 'brute' && s.player.hp === 3, 'hp ' + s.player.hp);
 }
 {
   const go = (perks) => { const s = setup('brute'); grant(s, 'opengrave', ...perks); s.player.hp = 3; const evs = []; husk(s, 'rat', 12); s.swapCd = 0; run(s, (q, i) => ({ possess: i === 1 }), () => s.player.body === 'rat', 40, evs); return { s, evs }; };
@@ -58,11 +62,14 @@ const mine = (s) => s.husks.filter((h) => h.mine);
   check('Open Grave + Pallbearer: it fights first', mine(b.s).length === 0 && b.s.entities.some((e) => e.alive && e.team === 'ally' && e.body === 'brute'));
   run(b.s, null, () => b.s.t > BASE.pallbearerTime + 0.5, 3000, b.evs);
   check('  then lies down as a husk, with the HP it has left', mine(b.s).length === 1 && mine(b.s)[0].own.hp === 3 && !has(b.evs, 'crumble'));
+  const b2 = go(['pallbearer']); swapTo(b2.s, husk(b2.s, 'hound', 60)); b2.s.player.invuln = 99;
+  run(b2.s, null, () => b2.s.t > BASE.pallbearerTime * 2, 4000, b2.evs);
+  check('  once per floor there too: the second host you leave fights, then crumbles', mine(b2.s).length === 1 && mine(b2.s)[0].body === 'brute' && has(b2.evs, 'crumble'));
   const e = go(['pallbearer']); e.s.player.invuln = 0;
   G.damage(e.s, e.s.player, 9, enemy(e.s, 'brute', 300, 0), 1, 0, 0, {}); e.s.player.invuln = 99;
   run(e.s, null, () => has(e.evs, 'hostleft'), 3000, e.evs);
   const eh = e.s.husks.find((q) => q.body === 'brute');
-  check('  if your host died meanwhile, that husk fades', e.s.player.body === 'spirit' && !!eh && !eh.infinite && !eh.mine);
+  check('  if your host died meanwhile, that husk stays too', e.s.player.body === 'spirit' && !!eh && eh.infinite && eh.own.hp === 3);
   const c = go(['carrion']);
   run(c.s, (q, i) => ({ possess: i % 20 === 1 }), () => c.s.t > 1, 400);
   check('Open Grave + Carrion: E never eats your old host', c.s.swapCd > 0 && mine(c.s).length === 1);

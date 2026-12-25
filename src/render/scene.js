@@ -1935,8 +1935,8 @@
             ctx.strokeStyle = G(0.95);
           }
           // hp preview pips
-          const mx = h.own ? h.own.maxHp : PZ.BODIES[h.body].hp;
-          const hp = h.own ? PZ.Game.ownHp(h) : s.mods.hunger ? mx : Math.max(1, Math.ceil(mx * vit)); // (Hunger: it wakes whole however faded)
+          const mx = PZ.BODIES[h.body].hp;
+          const hp = s.mods.hunger ? mx : Math.max(1, Math.ceil(mx * vit)); // (Hunger: it wakes whole however faded)
           this.pips(ctx, hx, hy + h.r + 22, hp, mx, U, 0.95);
         } else if (h.mine) { // (it doesn't fade: no ring)
           this.pips(ctx, hx, hy + h.r + 22, h.own.hp, h.own.maxHp, U, 0.95);

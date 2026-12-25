@@ -90,10 +90,14 @@ function playRun(seed, tier, opts) {
   const rng = new PZ.RNG(PZ.hashString(seed + '|bot'));
   // between-floor decisions: smart by default, BOTPICK=random for coin flips. DOORPREF=<type>: always take it.
   const pol = process.env.BOTPICK === 'random' ? POLICY.randomPolicy(rng) : POLICY.smart;
+  // RELIC1=<id>: the relic taken after the first boss, whatever is offered (a fairer test of a relic than PERKS, from floor 1)
+  let relic1 = process.env.RELIC1;
+  if (relic1 && !(PZ.PERK_BY_ID[relic1] && PZ.PERK_BY_ID[relic1].rarity === 'relic')) throw new Error('RELIC1: no relic ' + relic1);
   const takeDraft = (kind) => {
     const d = PZ.Run.makeDraft(run, kind);
     if (!d.length) return;
-    const id = pol.draft(run, d, kind);
+    let id = pol.draft(run, d, kind);
+    if (relic1 && kind === 'relic') { if (run.relics.indexOf(relic1) < 0) id = relic1; relic1 = null; }
     for (const o of d) SUM.offered[o] = (SUM.offered[o] || 0) + 1;
     if (id) SUM.taken[id] = (SUM.taken[id] || 0) + 1;
     if (id) PZ.Run.takePerk(run, id); else PZ.Run.skipDraft(run);

@@ -32,7 +32,7 @@ determinism mismatch, invariant errors or a crash. Its environment knobs:
   each cell with the first, run for run. It caps sim jobs at 10 across every lab on the machine. `SUMMARY=1` is the
   JSON line it reads from `test/sim.js`. More overrides: `NECRO_<key>`, `GRAB_<key>`, `BLINK_<key>`,
   `BODY_<body>_<key>`, `BODY_<body>_atk_<key>`.
-- `PERKS=a,b` / `BUILD=<tag>` grant perks from the start (`PERKS=quick:3` at level 3; `LV_<perk>=<n>` tries a number); `NATURE=<id>`; `REVENANT=1`; `STARTFLOOR=<n>`.
+- `PERKS=a,b` / `BUILD=<tag>` grant perks from the start (`PERKS=quick:3` at level 3; `LV_<perk>=<n>` tries a number); `RELIC1=<id>` takes that relic after the first boss; `NATURE=<id>`; `REVENANT=1`; `STARTFLOOR=<n>`.
 - `SEEDBASE=<x>` picks a different seed set; `SEEDS=a,b` runs exactly those seeds.
 - `node test/sweep.js mix <outdir>` measures what each perk level is worth (about 4,000 runs, 20 min).
 - `PERKTEST=K` measures every perk's worth; `BOSSTIME` (boss fight lengths and phase turns in real seconds), `NECROSTAT`, `STILLSTAT`, `DEEDHIST`, `LISTWINS`, `TRACE` print extras.

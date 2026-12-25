@@ -486,7 +486,6 @@
     s.hostFloors = 0;
     s.prevBody = host.body;
     s.prevElite = host.elite;
-    fadeOwn(s);
     ev(s, 'eject', { x: host.x, y: host.y, id: sp.id, hostId: host.id, body: host.body });
     if (s.startPhase === false && s.run) s.run.chain.push('✕');
   }
@@ -628,31 +627,27 @@
   }
 
   // Pallbearer: the host you swap out of stands up at your side a while, then crumbles (Haunt goes off then)
-  function pallbearer(s, old) {
+  function pallbearer(s, old, stays) {
     const a = makeEntity(s, old.body, old.x, old.y, 'ally', { facing: old.facing });
     a.maxHp = old.maxHp; a.hp = old.hp; a.summoned = true; a.pallT = s.bal.pallbearerTime; a.cd = 0.4; a.speed = old.speed;
-    a.hostElite = old.elite; a.hostWarded = old.warded; // (for Open Grave's husk: it fights without them)
+    a.hostElite = old.elite; a.hostWarded = old.warded; a.stays = stays; // (for Open Grave's husk: it fights without them)
     a.px = old.px; a.py = old.py;
     computeAtk(s, a);
     ev(s, 'pallrise', { x: a.x, y: a.y, id: a.id, from: old.id, body: a.body });
   }
   function pallCrumble(s, a) {
     a.alive = false;
-    if (s.mods.openGrave) { leaveHost(s, a); if (s.player.body === 'spirit') fadeOwn(s); } // Open Grave: its fight over, it lies down where it stands
+    if (a.stays) leaveHost(s, a); // Open Grave: its fight over, it lies down where it stands
     else ev(s, 'crumble', { x: a.x, y: a.y, id: a.id, body: a.body, facing: a.facing, r: a.r });
     if (s.mods.haunt) blast(s, a.x, a.y, 110, s.mods.haunt, 260, a, 'player', a.id);
   }
-  // Open Grave: the host you swap out of stays as a husk with the HP it had (h.own: what it takes back when you return
-  // to it). It doesn't fade while you have a host and it is your last one; after that it fades as any husk does.
-  function fadeOwn(s) {
-    for (const h of s.husks) if (h.mine) { h.mine = h.infinite = false; h.t = h.max = Math.max(1, s.bal.huskTime + s.mods.huskTimeAdd); }
-  }
+  // Open Grave: once per floor, the host you swap out of stays as a husk with the HP it had (h.own: what it takes back
+  // when you return to it). It never fades.
   function leaveHost(s, old) {
-    fadeOwn(s);
     const ally = !old.isPlayer;
     s.husks.push({
       id: s.nextId++, body: old.body, elite: ally ? old.hostElite : old.elite, x: old.x, y: old.y, facing: old.facing, r: B[old.body].r,
-      t: s.bal.huskTime, max: s.bal.huskTime, infinite: true, kept: !!(s.mods.mirror && s.bal.mirrorFades), marked: false, born: 0, mine: true,
+      t: s.bal.huskTime, max: s.bal.huskTime, infinite: true, kept: false, marked: false, born: 0, mine: true,
       own: { hp: old.hp, maxHp: old.maxHp, warded: !!(ally ? old.hostWarded : old.warded), noRot: !!old.noRot },
     });
     ev(s, 'hostleft', { x: old.x, y: old.y, id: old.id, body: old.body, r: old.r });
@@ -682,8 +677,6 @@
     const v = h.marked || h.infinite ? 1 : V.clamp(h.t / h.max, 0, 1);
     return h.own ? Math.min(v, h.own.hp / h.own.maxHp) : v;
   }
-  // the HP a host you left (Open Grave) wakes with: what it had, or less once it fades
-  function ownHp(h) { return Math.max(1, Math.min(h.own.hp, Math.ceil(h.own.maxHp * (h.infinite ? 1 : V.clamp(h.t / h.max, 0, 1))))); }
 
   function possess(s, husk) {
     const m = s.mods;
@@ -693,8 +686,10 @@
       const cd = s.bal.swapCooldown * m.swapCdMul;
       s.swapCd = m.swapCdFlat ? Math.min(cd, m.swapCdFlat) : cd;
       s.prevBody = old.body;
-      if (m.pallbearer) pallbearer(s, old);
-      else if (m.openGrave) leaveHost(s, old);
+      const stays = m.openGrave && !s.openGraveUsed;
+      if (stays) s.openGraveUsed = true;
+      if (m.pallbearer) pallbearer(s, old, stays);
+      else if (stays) leaveHost(s, old);
       else {
         ev(s, 'crumble', { x: old.x, y: old.y, id: old.id, body: old.body, facing: old.facing, r: old.r });
       }
@@ -702,7 +697,7 @@
     old.alive = false;
     const e = makePlayerHost(s, husk.body, husk.x, husk.y, husk.elite, husk.own || null);
     // a fading husk yields a weaker body
-    e.hp = husk.own ? ownHp(husk) : Math.max(1, Math.ceil(e.maxHp * huskVitality(husk)));
+    e.hp = husk.own ? husk.own.hp : Math.max(1, Math.ceil(e.maxHp * huskVitality(husk)));
     if (m.hunger && !husk.own) e.hp = e.maxHp; // Hunger: however faded the husk, it wakes whole
     if (old.body !== 'spirit' && m.haunt && !m.pallbearer) blast(s, old.x, old.y, 110, m.haunt, 260, old, 'player', old.id); // Haunt (now you are in the new host: its kills are that host's)
     e.facing = husk.facing;
@@ -1221,7 +1216,7 @@
       stats: { kills: 0, essence: 0, possessions: 0, ejections: 0, damageTaken: 0 },
       hostFloors: carry && carry.hostFloors ? carry.hostFloors : 0,
       prevBody: carry ? carry.prevBody : null,
-      gorgeCount: 0, secondSkinUsed: false,
+      gorgeCount: 0, secondSkinUsed: false, openGraveUsed: false,
       flowT: 0, attackers: 0, bellT: 0,
       consumed: { attack: false, alt: false, parry: false, possess: false },
       legionCd: 0, swapCd: 0, parryCd: 0,
@@ -1939,6 +1934,6 @@
   PZ.Game = {
     createFloor, step, makeEntity, computeAtk, applyElite, damage, kill, blast, beginAttack,
     updateAttack, spawnProj, summonRat, throwBomb, lobSpot, fooled, raise, landRaise, cancelRaises, pendingRaises, makeHusk, canHit, ev, openPortal, possess, huskVitality, spawnRevenant, frenzy, nameOf,
-    entityById, makePlayerHost, stunAdd, leapTarget, handHusk, handBusy, ownHp,
+    entityById, makePlayerHost, stunAdd, leapTarget, handHusk, handBusy,
   };
 })();
