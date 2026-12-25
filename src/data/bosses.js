@@ -9,7 +9,7 @@
   const SUBTITLES = { 1: 'she births the dead', 2: 'she moves when you look away', 3: 'all the dead kneel' };
   // codex lines
   const DESCS = {
-    1: 'Her Rats leave husks. She blasts up close and fires rings from range. Below half HP, she lunges.',
+    1: 'Her Rats leave husks. Other enemies join the fight. She blasts up close and fires rings from range. Below half HP, she lunges.',
     2: 'The Reaper moves when you move. The Widow moves when you stand still or aim away from her.',
     3: 'Only Royal hosts can hurt him. Parry all three blows to break his guard. When his crown falls, reach it first.',
   };
@@ -788,8 +788,8 @@
       if (allDead(s)) { for (const o of s.entities) if (o.alive && o.squire && o.team === 'enemy') { o.summoned = true; PZ.Game.kill(s, o, null); } PZ.Game.cancelRaises(s, (r) => r.team === 'enemy'); }
     }
     if (s.act === 1) {
-      // her brood collapses
-      for (const o of s.entities) if (o.alive && o.summoned && o.team === 'enemy') PZ.Game.kill(s, o, null);
+      // her brood collapses, and her helpers with it (a Bomb among them doesn't explode: she is dead, you have won)
+      for (const o of s.entities) if (o.alive && o.summoned && o.team === 'enemy') { if (o.helper) o.noDeathBlast = true; PZ.Game.kill(s, o, null); }
       PZ.Game.cancelRaises(s, (r) => r.team === 'enemy');
     }
     if (s.act === 3) {
@@ -805,6 +805,21 @@
       if (K) { K.decrees.length = 0; K.cracks.length = 0; K.wave = null; K.crawl = false; }
       s.kneelT = 0;
     }
+  }
+
+  // Other enemies join the Mother's fight, one at a time, from the corner farthest from you: better bodies than her
+  // Rats, but no essence (they never stop coming)
+  function helperUpdate(s, wdt) {
+    const G = PZ.Game, b = s.bal, p = s.player, W = s.arena.W, H = s.arena.H;
+    s.helperT = (s.helperT === undefined ? b.motherHelperFirst : s.helperT) - wdt;
+    if (s.helperT > 0) return;
+    s.helperT = b.motherHelperEvery;
+    let n = G.pendingRaises(s, (r) => !!r.opts.helper);
+    for (const o of s.entities) if (o.alive && o.helper && o.team === 'enemy') n++;
+    if (n >= b.motherHelperMax) return;
+    let c = null, cd = -1;
+    for (const x of [90, W - 90]) for (const y of [90, H - 90]) { const d = V.dist(x, y, p.x, p.y); if (d > cd) { cd = d; c = [x, y]; } }
+    G.raise(s, s.rng.pick(b.motherHelpers), c[0], c[1], 'enemy', { summoned: true, helper: true, init: (e) => { e.cd = 1; e.helper = true; } });
   }
 
   function update(s, wdt) {
@@ -826,6 +841,7 @@
         else if (d < 165) { m.closeBlasts = (m.closeBlasts || 0) + 1; bossBegin(s, m, m.blastAtk, 'blast'); }
         else if (d < 300) { m.closeBlasts = 0; bossBegin(s, m, m.ringAtk, 'ring'); }
       }
+      helperUpdate(s, wdt);
       m.summonT -= wdt;
       if (m.summonT <= 0 && m.state === 'move') {
         m.summonT = m.phase === 2 ? 2.6 : 3.3;

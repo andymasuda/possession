@@ -92,6 +92,13 @@ function parryChain(count, gap) {
   check('  a later host does rot', s2.player.body === 'brute' && !s2.player.noRot);
 }
 
+{
+  // the Phantom doesn't rot; every other host does
+  const { setup, run } = require('./harness');
+  const lost = (body) => { const s = setup(body); s.player.hp = s.player.maxHp = 9; run(s, () => ({ wait: true }), () => s.t > s.bal.rotInterval + 1, 4000); return 9 - s.player.hp; };
+  check('a Phantom host doesn\'t rot, a Lancer does', lost('phantom') === 0 && lost('lancer') === 1, lost('phantom') + ' and ' + lost('lancer') + ' HP lost');
+}
+
 // ---------------------------------------------------------------- old saves: the Bomber and the Sapper were renamed
 {
   // (the save code is in ui.js: loaded here with a made-up save, never a real one)

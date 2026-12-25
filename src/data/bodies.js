@@ -55,11 +55,11 @@
       spring: { f: 3.2, z: 0.5, r: 1.2 }, accel: 0.08,
     },
     phantom: {
-      name: 'Phantom', hp: 2, r: 14, speed: 195, act: 2, cost: 3,
-      desc: 'Moves through pillars.',
+      name: 'Phantom', hp: 2, r: 14, speed: 215, act: 2, cost: 3,
+      desc: 'Moves through pillars. Doesn\'t rot.',
       attack: { kind: 'arc', R: 46, half: 70 * D, windup: 0.6, pWindup: 0.1, strike: 0.1, recover: 0.2, cd: 1.1, dmg: 1, knock: 70, lunge: 16 },
       ai: { engage: 50, style: 'swarm' },
-      ghost: true,
+      ghost: true, noRot: true,
       spring: { f: 1.6, z: 0.25, r: 0.5 }, accel: 0.12,
     },
     leech: {
@@ -97,7 +97,7 @@
       spring: { f: 2.5, z: 0.6, r: 0.5 }, accel: 0.1,
     },
     caller: {
-      name: 'Caller', hp: 3, r: 16, speed: 112, act: 2, cost: 4,
+      name: 'Caller', hp: 3, r: 16, speed: 125, act: 2, cost: 4,
       desc: 'Summons a Rat every 3 s. As your host, it can have 3 at once.',
       attack: { kind: 'summon', windup: 1.0, pWindup: 0.18, strike: 0.05, recover: 0.4, cd: 3.0, count: 1, spawnDist: 50 },
       ai: { engage: 999, keep: 300, style: 'kite' },

@@ -907,11 +907,12 @@
     return n >= 3;
   }
 
-  // A rat rises (for a caller, the Mother, a brood). Returns its raise (see raise), or null at the cap.
+  // A rat rises (for a caller, the Mother, a brood). Returns its raise (see raise), or null at the cap (the Mother's
+  // helpers don't count toward it: they never cost her a Rat).
   function summonRat(s, x, y, team, owner, gives) {
     if (team === 'enemy') {
-      let n = pendingRaises(s, (r) => r.team === 'enemy' && r.opts.summoned && !r.opts.lob);
-      for (const o of s.entities) if (o.alive && o.summoned && !o.thrownBy && o.team === 'enemy') n++;
+      let n = pendingRaises(s, (r) => r.team === 'enemy' && r.opts.summoned && !r.opts.lob && !r.opts.helper);
+      for (const o of s.entities) if (o.alive && o.summoned && !o.thrownBy && !o.helper && o.team === 'enemy') n++;
       if (n >= 6) return null;
     } else {
       if (ratsFull(s)) return null;
@@ -1838,7 +1839,7 @@
 
   function updateRot(s, wdt) {
     const p = s.player;
-    if (!p.alive || p.body === 'spirit' || p.noRot) return;
+    if (!p.alive || p.body === 'spirit' || p.noRot || p.def.noRot) return;
     if (s.startPhase) return;
     if (p.rotPause > 0) { p.rotPause -= wdt; return; }
     const interval = s.bal.rotInterval / (s.bal.rotMul * s.mods.rotMul);

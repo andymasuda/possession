@@ -98,6 +98,35 @@ function firstStrike(s, m, dist) {
   check('after a lurch she charges her next attack at once', ends.length >= 1 && ends.every(([a, b]) => b.state === 'windup' && b.t - a.t < 0.5), ends.map(([a, b]) => b.state + ':' + b.pattern + ' +' + (b.t - a.t).toFixed(2) + 's').join(' '));
   check('  and never a lurch twice in a row', ends.length >= 1 && ends.every(([, b]) => b.pattern !== 'lurch') && !twice, 'windups: ' + windups.join(','));
 }
+{
+  // other enemies join her fight, from the corner farthest from you, and never cost her a Rat
+  const s = bossFloor(4), b = s.bal, m = s.bossUnits[0], p = s.player;
+  const raises = [], held = () => { p.invuln = 1; p.x = p.px = 200; p.y = p.py = s.arena.H - 150; m.hp = m.maxHp; m.x = m.px = 640; m.y = m.py = 300; };
+  let most = 0, rats = 0; const seen = new Set();
+  run(s, () => { held(); return { wait: true }; }, () => {
+    for (const r of s.raises) if (!seen.has(r.id)) { seen.add(r.id); if (r.opts.helper) raises.push({ t: s.t, body: r.body, x: r.x, y: r.y }); else if (r.body === 'rat') rats++; }
+    most = Math.max(most, s.entities.filter((e) => e.alive && e.helper).length + s.raises.filter((r) => r.opts.helper).length);
+    return s.t > 30;
+  }, 12000);
+  check('Mother: another enemy joins after ' + b.motherHelperFirst + ' s', raises.length >= 2 && Math.abs(raises[0].t - b.motherHelperFirst) < 0.1, raises.map((r) => r.body + ' ' + r.t.toFixed(1)).join(', '));
+  check('  never a Rat, always from the corner farthest from you', raises.every((r) => b.motherHelpers.indexOf(r.body) >= 0 && r.body !== 'rat' && r.x > s.arena.W / 2 && r.y < s.arena.H / 2));
+  check('  ' + b.motherHelperMax + ' at once at most', most > 0 && most <= b.motherHelperMax, 'most ' + most);
+  check('  and she still raises Rats', rats >= 4, rats + ' Rats');
+}
+{
+  const s = bossFloor(4), p = s.player;
+  const join = (body) => { const e = G.landRaise(s, G.raise(s, body, p.x + 60, p.y, 'enemy', { summoned: true, helper: true, init: (o) => { o.helper = true; o.cd = 99; } })); return e; };
+  s.entities = s.entities.filter((e) => !e.firstBrood);
+  const hs = [join('brute'), join('bomb')];
+  let n = 0;
+  for (let i = 0; i < 10; i++) if (G.summonRat(s, 600 + i * 20, 200, 'enemy', s.bossUnits[0])) n++;
+  check('  they don\'t count toward her 6 Rats', n === 6, n + ' Rats');
+  const e0 = s.stats.essence, hp0 = p.hp; p.invuln = 0;
+  G.kill(s, hs[0], p);
+  check('  they leave a husk but pay no essence', s.stats.essence === e0 && s.husks.some((h) => h.body === 'brute'));
+  G.kill(s, s.bossUnits[0], p);
+  check('  and fall with her: a Bomb doesn\'t explode', !hs[1].alive && p.hp === hp0 && s.raises.length === 0, 'hp ' + p.hp + '/' + hp0);
+}
 // ---------------------------------------------------------------- phase turns for the other bosses
 {
   const s = bossFloor(8); const [wk, st] = s.bossUnits;

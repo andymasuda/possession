@@ -152,6 +152,12 @@
     reapMinWindup: 0.35, // ...but its spin after a charge never takes less than this (longer than the glint: parryCueLead)
     motherWindupMul: 0.65, // the Mother's, on top of act I's windupMulByAct (so Graves 5 and 8 shorten all three)
 
+    // the enemies that join the Mother's fight, besides the Rats she raises (world seconds)
+    motherHelpers: ['hound', 'archer', 'bomb', 'brute'],
+    motherHelperFirst: 6,
+    motherHelperEvery: 8,
+    motherHelperMax: 2, // this many alive at once
+
     // relics
     lanternRadius: 160, // Grave Lantern: husks this close to you do not fade
     knellEvery: 3, // Death Knell: every 3rd kill of yours in one chain tolls...
