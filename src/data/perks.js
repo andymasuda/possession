@@ -4,7 +4,8 @@
 //   1. Archetype tags (hopper/anchor/puppeteer/wraith/carnage). Owning 3 perks of one tag
 //      awakens its RESONANCE: a rule-breaking capstone.
 //   2. Forms: perks that reshape one attack shape (arc/dash/shot/blast). They only matter in
-//      bodies with that shape, so they change which husks you want to take.
+//      bodies with that shape, so they change which husks you want to take. (Long Reach works
+//      with every shape, so it has no kind.)
 //   3. Chain effects (Corpse Bloom, Overkill, Marionette, Shrapnel, Echo...) that trigger each
 //      other: kills cause bursts, bursts cause kills.
 (function () {
@@ -15,18 +16,14 @@
   // own. A level replaces the one before it. Ossuaries raise them (run.js); run.perkLv holds levels above the first.
   const PERKS = [
     // ---- Hopper: change bodies constantly ----
-    { id: 'swift', name: 'Swift Possession', tag: 'hopper', rarity: 'rare', desc: 'Possessing a husk is instant, and you are invulnerable for 2 s after.', apply: (m) => { m.swiftPossess = true; } },
+    { id: 'swift', name: 'Swift Possession', tag: 'hopper', rarity: 'common', desc: 'Possessing a husk is instant, and you are invulnerable for 2 s after.', apply: (m) => { m.swiftPossess = true; } },
     { id: 'hunger', name: 'Hunger', tag: 'hopper', rarity: 'common', desc: 'Your hosts start at full HP, however faded the husk.', apply: (m) => { m.hunger = true; } },
     { id: 'lingering', name: 'Lingering', tag: 'hopper', rarity: 'common', levels: [
       { v: 2, desc: 'Husks last 2 s longer.' },
       { v: 4, desc: 'Husks last 4 s longer.' },
     ], apply: (m, v) => { m.huskTimeAdd += v; } },
     { id: 'fresh', name: 'Fresh Start', tag: 'hopper', rarity: 'common', desc: 'Possessing a husk pauses rot for 10 s.', apply: (m) => { m.freshStart = true; } },
-    { id: 'entrance', name: 'Grand Entrance', tag: 'hopper', rarity: 'common', levels: [
-      { v: 1, desc: 'Possessing a husk causes a shockwave: 1 damage and heavy knockback.' },
-      { v: 2, desc: 'Possessing a husk causes a shockwave: 2 damage and heavy knockback.' },
-      { v: 3, desc: 'Possessing a husk causes a shockwave: 3 damage and heavy knockback.' },
-    ], apply: (m, v) => { m.entrance = v; } },
+    { id: 'entrance', name: 'Grand Entrance', tag: 'hopper', rarity: 'rare', desc: 'Possessing a husk causes a shockwave: 1 damage and heavy knockback.', apply: (m) => { m.entrance = 1; } },
     { id: 'restless', name: 'Restless', tag: 'hopper', rarity: 'common', desc: 'Swap cooldown is 50% shorter.', apply: (m) => { m.swapCdMul *= 0.5; } },
     { id: 'leap', name: 'Soul Leap', tag: 'hopper', rarity: 'rare', desc: 'Press E to possess a husk from a distance, as a spirit or a host. It picks the one nearest your cursor.', apply: (m) => { m.soulLeap = true; } },
     { id: 'carrion', name: 'Carrion', tag: 'hopper', rarity: 'common', desc: 'While swap is on cooldown, press E on a husk to eat it: heal 1 and shorten the cooldown by 3 s.', apply: (m) => { m.carrion = true; } },
@@ -88,11 +85,6 @@
       { v: 2, desc: 'Your stuns last 2 s longer.' },
     ], apply: (m, v) => { m.concussion = v; } },
     // ---- Carnage: kills that cause kills ----
-    { id: 'reach', name: 'Long Reach', tag: 'carnage', rarity: 'common', levels: [
-      { v: 1.2, desc: 'Your attacks reach 20% farther.' },
-      { v: 1.3, desc: 'Your attacks reach 30% farther.' },
-      { v: 1.4, desc: 'Your attacks reach 40% farther.' },
-    ], apply: (m, v) => { m.rangeMul *= v; } },
     { id: 'quick', name: 'Quickening', tag: 'carnage', rarity: 'common', levels: [
       { v: 0.6, desc: 'Attack cooldown is 40% shorter.' },
       { v: 0.4, desc: 'Attack cooldown is 60% shorter.' },
@@ -111,12 +103,17 @@
       { v: 2, desc: 'Husks that fade explode for 2 damage.' },
     ], apply: (m, v) => { m.pyre = v; } },
     { id: 'overkill', name: 'Overkill', tag: 'carnage', rarity: 'rare', desc: 'When you kill an enemy, the nearest one takes 1 damage, plus any left over.', apply: (m) => { m.overkill = true; } },
-    // ---- Forms: reshape one attack shape ----
+    // ---- Forms: reshape your attacks, most of them one shape ----
+    { id: 'reach', name: 'Long Reach', tag: 'form', rarity: 'common', levels: [
+      { v: 1.2, desc: 'Your attacks reach 20% farther.' },
+      { v: 1.3, desc: 'Your attacks reach 30% farther.' },
+      { v: 1.4, desc: 'Your attacks reach 40% farther.' },
+    ], apply: (m, v) => { m.rangeMul *= v; } },
     { id: 'cleave', name: 'Cleave', tag: 'form', kind: 'arc', rarity: 'common', levels: [
       { v: 1.4, desc: 'Arc attacks are 40% wider.' },
       { v: 2, desc: 'Arc attacks are 100% wider.' },
     ], apply: (m, v) => { m.cleave = v; } },
-    { id: 'riposte', name: 'Riposte', tag: 'form', kind: 'arc', rarity: 'rare', desc: 'Arc attacks reflect enemy bolts.', apply: (m) => { m.riposte = true; } },
+    { id: 'riposte', name: 'Riposte', tag: 'form', kind: 'arc', rarity: 'common', desc: 'Arc attacks reflect enemy bolts.', apply: (m) => { m.riposte = true; } },
     { id: 'gore', name: 'Gore', tag: 'form', kind: 'dash', rarity: 'rare', desc: 'Dash attacks deal +1 damage and knock enemies farther.', apply: (m) => { m.gore = true; } },
     { id: 'juggernaut', name: 'Juggernaut', tag: 'form', kind: 'dash', rarity: 'common', desc: 'Your host parries every hit during a dash attack and its recovery.', apply: (m) => { m.juggernaut = true; } },
     { id: 'skewer', name: 'Skewer', tag: 'form', kind: 'dash', rarity: 'common', desc: 'Dash attacks pierce enemies and go 30% farther.', apply: (m) => { m.skewer = true; } },
@@ -132,7 +129,7 @@
       { v: 1.7, desc: 'Your explosions are 70% larger.' },
     ], apply: (m, v) => { m.payload = v; } },
     { id: 'shrapnel', name: 'Shrapnel', tag: 'form', kind: 'blast', rarity: 'common', desc: 'Your Bombs, Haunt and Grand Entrance also fire 6 bolts.', apply: (m) => { m.shrapnel = true; } },
-    { id: 'mercies', name: 'Small Mercies', tag: 'form', kind: 'small', rarity: 'common', desc: 'In bodies with 2 HP or less, your attacks deal +1 damage.', apply: (m) => { m.mercies = true; } },
+    { id: 'mercies', name: 'Small Mercies', tag: 'form', kind: 'small', rarity: 'rare', desc: 'In bodies with 2 HP or less, your attacks deal +1 damage.', apply: (m) => { m.mercies = true; } },
     // ---- Economy / route ----
     { id: 'robber', name: 'Grave Robber', tag: 'economy', rarity: 'common', levels: [
       { v: 1, desc: '+1 essence for each elite killed and each floor left with no enemies alive.' },

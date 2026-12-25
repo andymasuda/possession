@@ -55,7 +55,7 @@ function value(run, id) {
 // with no resonance progress in it. A form still wants a fitting body.
 // Measured: one more level is worth about a tenth of the perk itself (haunt 1->2 +0.20, lingering +0.04, ricochet +0.07).
 const UPGRADE = {
-  lingering: 0.05, entrance: 0.05, masque: 0.05, bulwark: 0.07, haunt: 0.2, provoke: 0.05, ecto: 0.07,
+  lingering: 0.05, masque: 0.05, bulwark: 0.07, haunt: 0.2, provoke: 0.05, ecto: 0.07,
   afterimage: 0.09, reach: 0.08, quick: 0.1, lightstep: 0.05, concussion: 0.05, executioner: 0.05, pyre: 0.05,
   cleave: 0.06, ricochet: 0.05, payload: 0.05, robber: 0.06,
 };

@@ -18,7 +18,8 @@ const newRun = (seed, perks) => { const r = R.newRun(seed, 0); for (const id of 
   const r = newRun('lv', ['reach']);
   const m1 = r.mods.rangeMul, up = R.upgradePerk(r, 'reach');
   check('Long Reach II replaces I: its own number, not both', up && near(m1, val('reach', 1)) && near(r.mods.rangeMul, val('reach', 2)), m1 + ' -> ' + r.mods.rangeMul);
-  check('  still one perk, and one step of resonance', r.perks.length === 1 && r.mods.tags.carnage === 1);
+  const q = newRun('lv', ['quick']); R.upgradePerk(q, 'quick');
+  check('  still one perk, and (Quickening II) one step of resonance', r.perks.length === 1 && q.perks.length === 1 && q.mods.tags.carnage === 1);
   for (let k = 2; k < PZ.perkMax('reach'); k++) R.upgradePerk(r, 'reach');
   check('  at its highest level it goes no further', !R.upgradePerk(r, 'reach') && R.perkLevel(r, 'reach') === PZ.perkMax('reach') && near(r.mods.rangeMul, val('reach', PZ.perkMax('reach'))));
   check('a perk you don\'t own can\'t be raised', !R.upgradePerk(r, 'quick') && r.perks.indexOf('quick') < 0 && near(r.mods.cdMul, 1));
@@ -123,8 +124,6 @@ const huskAt = (s, body, dx, dy) => { const e = enemy(s, body, dx, dy || 0); G.k
   };
   const h1 = swap('haunt', 1, 60), h2 = swap('haunt', 2, 60);
   check('Haunt: the host you leave explodes for the level\'s damage', h1.p.body === 'rat' && h1.lost === val('haunt', 1) && h2.lost === val('haunt', 2), h1.lost + ', ' + h2.lost);
-  const e1 = swap('entrance', 1, 60), e2 = swap('entrance', 2, 60);
-  check('Grand Entrance: the shockwave deals the level\'s damage', e1.lost === val('entrance', 1) && e2.lost === val('entrance', 2), e1.lost + ', ' + e2.lost);
   const m1 = swap('masque', 1, 300), m2 = swap('masque', 2, 300);
   check('Masquerade: the disguise lasts the level\'s time', Math.abs(m1.p.maskT - val('masque', 1)) < 0.1 && Math.abs(m2.p.maskT - val('masque', 2)) < 0.1, m1.p.maskT.toFixed(2) + ' s, ' + m2.p.maskT.toFixed(2) + ' s');
 }

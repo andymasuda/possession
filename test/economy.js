@@ -53,7 +53,7 @@ const { PZ, G, setup, enemy, run, check, summary } = require('./harness');
 {
   const r = PZ.Run.newRun('econ-rare', 0);
   r.floor = 2;
-  check('in a shrine, a rare costs half again a common (act 1: 9 vs 6)', PZ.Run.shrinePrice(r, 'shrinePerk', null, 'swift') === 9 && PZ.Run.shrinePrice(r, 'shrinePerk', null, 'hunger') === 6);
+  check('in a shrine, a rare costs half again a common (act 1: 9 vs 6)', PZ.Run.shrinePrice(r, 'shrinePerk', null, 'entrance') === 9 && PZ.Run.shrinePrice(r, 'shrinePerk', null, 'hunger') === 6);
   let rare = 0, n = 0;
   for (let i = 0; i < 1500; i++) {
     const x = PZ.Run.newRun('rr' + i, 0);

@@ -20,7 +20,7 @@ const BOTS = { standard: { BOTSTILL: '1' }, clumsy: { BOTSTILL: '1', REACT: '0.4
 const VALUES = {
   quick: [0.6, 0.4, 0.25], reach: [1.2, 1.3, 1.4], lightstep: [1.15, 1.22, 1.3], concussion: [1, 1.5, 2], masque: [2, 3, 4],
   ricochet: [2, 3, 4], lingering: [2, 3, 4], ecto: [1.25, 1.4, 1.55], afterimage: [2, 3, 4], cleave: [1.4, 1.7, 2],
-  payload: [1.3, 1.5, 1.7], provoke: [3, 5, 7], haunt: [2, 3, 4], entrance: [1, 2, 3], pyre: [1, 2, 3], executioner: [1, 2, 3],
+  payload: [1.3, 1.5, 1.7], provoke: [3, 5, 7], haunt: [2, 3, 4], pyre: [1, 2, 3], executioner: [1, 2, 3],
   bulwark: [1, 2, 3], robber: [1, 2, 3], spite: [2, 3, 4],
 };
 const STAGES = {

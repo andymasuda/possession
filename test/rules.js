@@ -203,6 +203,17 @@ const bossFloor = (floor, body) => {
 {
   const r = PZ.Run.newRun('marked', 0), P = PZ.PERK_BY_ID, is = (id, tag, rarity) => P[id].tag === tag && P[id].rarity === rarity && (rarity === 'relic' ? PZ.RELICS : PZ.PERKS).indexOf(P[id]) >= 0;
   check('Momentum is a common Carnage perk, Black Tongue a rare Form perk for shots', is('momentum', 'carnage', 'common') && is('tongue', 'form', 'rare') && P.tongue.kind === 'shot');
+  check('Gore is a rare Form perk for dashes, Long Reach a common one for every attack', is('gore', 'form', 'rare') && P.gore.kind === 'dash' && is('reach', 'form', 'common') && !P.reach.kind);
+  const three = (...ids) => { const x = PZ.Run.newRun('res', 0); ids.forEach((id) => PZ.Run.takePerk(x, id)); return !!x.mods.resonant.carnage; };
+  check('  so neither counts toward Reaper\'s Rhythm', three('executioner', 'quick', 'momentum') && !three('gore', 'quick', 'momentum') && !three('reach', 'quick', 'momentum'));
+  check('Small Mercies is a rare Form perk, Riposte a common one', is('mercies', 'form', 'rare') && is('riposte', 'form', 'common'));
+  check('Swift Possession is a common Hopper perk, Grand Entrance a rare one', is('swift', 'hopper', 'common') && is('entrance', 'hopper', 'rare'));
+  {
+    const s = setup('spirit'); grant(s, 'entrance'); const e = enemy(s, 'brute', 80, 0), hp = e.hp;
+    s.husks.push({ id: 901, body: 'hound', elite: null, x: 640, y: 400, facing: 0, r: 14, t: 2, max: 2 });
+    G.possess(s, s.husks[s.husks.length - 1]);
+    check('  its shockwave deals 1 damage, and it has no levels', hp - e.hp === 1 && PZ.PERK_BY_ID.entrance.desc.indexOf('1 damage') > 0 && PZ.perkMax('entrance') === 1, 'dealt ' + (hp - e.hp));
+  }
   check('Death Throes is a relic', is('throes', 'relic', 'relic'));
   check('Ossify and Stopped Clock are rares, Retaliate a common', is('ossify', 'anchor', 'rare') && is('clock', 'wraith', 'rare') && is('retaliate', 'anchor', 'common'));
   check('Ward and Quicksilver are gone', !P.ward && !P.quicksilver);
