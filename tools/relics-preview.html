@@ -183,7 +183,7 @@ Pick a look, and a range. 160 is the range Grave Lantern uses.</p>
   const HANDS = {
     len: 8.2,
     looks: [
-      { name: 'A · IT AIMS', desc: 'The husk in range turns to your cursor, and a notch on its ring points the way it will attack.' },
+      { name: 'A · IT AIMS', desc: 'The husk in range turns to your cursor, and a notch on its ring points the way it will attack. A thin line joins it to you, thicker as it attacks.' },
       { name: 'B · YOUR REACH', desc: 'A faint dashed circle round you shows the range. The husk that will attack gets a second ring.' },
       { name: 'C · IT WAKES', desc: 'The husk in range gets a bone outline. As it attacks it turns black, as if you wore it, then slumps back.' },
     ],
@@ -191,7 +191,7 @@ Pick a look, and a range. 160 is the range Grave Lantern uses.</p>
     draw(ctx, S, look, T, t, dt) {
       if (T < S.last) { S.shots = []; S.hp = 5; S.done = 0; S.woke = S.hitAt = -9; }
       S.last = T;
-      const you = S.you, foe = S.foe, hk = { id: 4, body: 'archer', x: 200, y: 62, facing: S.face, vit: 0.8 };
+      const you = S.you, foe = S.foe, hk = { id: 4, body: 'archer', x: 200, y: 62, facing: S.face, vit: 0.8, r0: B.archer.r };
       const p = along([[0, 50, 150], [0.9, 112, 150], [1.7, 112, 150], [3.5, 430, 155], [4.5, 430, 155], [5.6, 285, 152], [6.5, 285, 152], [this.len, 50, 150]], T);
       const times = [1.0, 3.8, 5.8], cur = { x: foe.x, y: foe.y }, aim = Math.atan2(cur.y - you.y, cur.x - you.x);
       attack(you, T, T < 2.5 ? times[0] : T < 5 ? times[1] : times[2], aim);
@@ -217,6 +217,10 @@ Pick a look, and a range. 160 is the range Grave Lantern uses.</p>
       const o = { pop: awake ? 1 + 0.25 * Math.sin(wk / 0.35 * Math.PI) : 1, off: awake ? 5 * Math.sin(wk / 0.35 * Math.PI) : 0 };
       if (look === 2 && awake) o.P = YOU;
       else if (look === 2 && near) o.P = { fill: G(0.25 + 0.42 * hk.vit), detail: G(0), outline: G(1), lw: 2 * U };
+      if (near && look === 0) { // (scene.js drawHandLine)
+        const d = dist(you, hk), c = (hk.x - you.x) / d, s = (hk.y - you.y) / d, r0 = you.r + 14, r1 = d - hk.r0 - 14;
+        if (r1 - r0 >= 2) { ctx.strokeStyle = G(1); ctx.lineWidth = (awake ? 3 : 1.5) * U; ctx.beginPath(); ctx.moveTo(you.x + c * r0, you.y + s * r0); ctx.lineTo(you.x + c * r1, you.y + s * r1); ctx.stroke(); }
+      }
       husk(ctx, hk, t, o);
       if (near && look === 0) {
         const R = 13 + 12, c = Math.cos(S.face), s = Math.sin(S.face);

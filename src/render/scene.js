@@ -1882,6 +1882,18 @@
       ctx.lineCap = cap;
     }
 
+    // Dead Hands: a thin line from your host to the husk that attacks when you do, thicker while it attacks. It runs
+    // from ring to ring, under the bodies; with the two rings touching there is none.
+    drawHandLine(ctx, p, h, alpha, U) {
+      const acts = !!h.hand && (PZ.Game.handBusy(h) || !!h.hand.hookOut);
+      const px = V.lerp(p.px, p.x, alpha), py = V.lerp(p.py, p.y, alpha);
+      const hx = acts ? V.lerp(h.hand.px, h.hand.x, alpha) : h.x, hy = acts ? V.lerp(h.hand.py, h.hand.y, alpha) : h.y;
+      const dx = hx - px, dy = hy - py, d = Math.hypot(dx, dy), r0 = p.r + 14, r1 = d - h.r - 14;
+      if (r1 - r0 < 2) return;
+      ctx.strokeStyle = G(1); ctx.lineWidth = (acts ? 3 : 1.5) * U; // (solid: the 1-bit pass breaks a grey this thin into dots)
+      ctx.beginPath(); ctx.moveTo(px + dx / d * r0, py + dy / d * r0); ctx.lineTo(px + dx / d * r1, py + dy / d * r1); ctx.stroke();
+    }
+
     drawHusks(ctx, s, alpha, U) {
       const p = s.player;
       // Soul Leap: the husk a leap would take now (aimed with the mouse, or ahead of you with keyboard aim)
@@ -1891,6 +1903,7 @@
         leap = PZ.Game.leapTarget(s, p, ax, ay);
       }
       const hands = PZ.Game.handHusk(s); // Dead Hands: the husk that attacks when you do
+      if (hands) this.drawHandLine(ctx, p, hands, alpha, U);
       for (const h of s.husks) {
         const vit = h.marked || h.infinite ? 1 : V.clamp(h.t / h.max, 0, 1);
         const age = s.t - (h.born || 0);
