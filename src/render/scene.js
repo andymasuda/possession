@@ -1891,7 +1891,9 @@
       const dx = hx - px, dy = hy - py, d = Math.hypot(dx, dy), r0 = p.r + 14, r1 = d - h.r - 14;
       if (r1 - r0 < 2) return;
       ctx.strokeStyle = G(1); ctx.lineWidth = (acts ? 3 : 1.5) * U; // (solid: the 1-bit pass breaks a grey this thin into dots)
+      const cap = ctx.lineCap; ctx.lineCap = 'butt'; // (a round cap is left over from the last frame: slower in Firefox)
       ctx.beginPath(); ctx.moveTo(px + dx / d * r0, py + dy / d * r0); ctx.lineTo(px + dx / d * r1, py + dy / d * r1); ctx.stroke();
+      ctx.lineCap = cap;
     }
 
     drawHusks(ctx, s, alpha, U) {
